@@ -81,7 +81,8 @@ async function runWatch(w, deps = {}) {
 
   const picked = []
   for (let page = 0; page < MAX_PAGES && picked.length < w.max_per_run; page++) {
-    const out = await cnpj.search({ ...w.params, order: 'novas', limit: PAGE, offset: page * PAGE })
+    // Melhores primeiro (nota pelo perfil de cliente ideal), já filtrando pelo Tier mínimo.
+    const out = await cnpj.search({ ...w.params, order: 'qualidade', profile: prof?.profile || {}, minTier: w.min_tier || undefined, limit: PAGE, offset: page * PAGE })
     if (out?.error) throw new Error(out.error)
     const results = out.results || []
     if (!results.length) break

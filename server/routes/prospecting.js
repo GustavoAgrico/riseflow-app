@@ -218,7 +218,9 @@ router.post('/cnpj/search', guard, async (req, res) => {
   if (used.length >= MAX_CNPJ_SEARCHES_PER_HOUR) return res.status(429).json({ error: `Limite de ${MAX_CNPJ_SEARCHES_PER_HOUR} buscas por hora na base de CNPJ.` })
   recentCnpj.set(userId, [...used, now])
   try {
-    const out = await cnpj.search(req.body || {})
+    // "Melhores primeiro": a nota usa o perfil de cliente ideal salvo na conta.
+    const prof = await quality.getProfile(userId).catch(() => null)
+    const out = await cnpj.search({ ...(req.body || {}), profile: prof?.profile || {} })
     if (out?.error) return res.status(out.notReady ? 503 : 400).json({ error: out.error })
     const screen = await quality.screenFor(userId, out.results)
     const results = out.results.map((l, i) => ({ ...l, inCrm: screen[i].status === 'no_crm', screen: screen[i] }))
@@ -227,7 +229,7 @@ router.post('/cnpj/search', guard, async (req, res) => {
       const label = String(req.body?.label || '').slice(0, 200)
       quality.recordSearch(userId, { source: 'cnpj', query: label || `CNAE ${out.filters.cnaes.join(', ')}`, location: String(req.body?.locationLabel || out.filters.uf || 'Brasil').slice(0, 200), requested: out.filters.limit, ...summary, found: out.results.length })
     }
-    res.json({ results, hasMore: out.hasMore, baseTotal: out.baseTotal, baseCapped: out.baseCapped, summary, offset: out.filters.offset, limit: out.filters.limit })
+    res.json({ results, hasMore: out.hasMore, baseTotal: out.baseTotal, baseCapped: out.baseCapped, ranked: out.ranked || null, summary, offset: out.filters.offset, limit: out.filters.limit })
   } catch (e) { fail(res, e, 'Erro na busca da base de CNPJ.') }
 })
 

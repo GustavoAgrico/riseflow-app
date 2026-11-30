@@ -231,8 +231,9 @@ export const Prospecting = () => {
         resetResults(list, 'cnpj')
         const sm = data.summary
         const base = data.baseTotal ? `${fmtNum(data.baseTotal)}${data.baseCapped ? '+' : ''} empresas ativas no setor e região` : ''
+        const rk = data.ranked ? ` · ${fmtNum(data.ranked.evaluated)}${data.ranked.poolCapped ? ' mais recentes' : ''} avaliadas, ${params.minTier ? `${fmtNum(data.ranked.qualified)} qualificadas (A/B)` : 'melhores primeiro'}` : ''
         setNotice(list.length
-          ? `${base ? `${base} · ` : ''}mostrando ${list.length}${data.hasMore ? ' (tem mais)' : ''}${sm?.in_crm ? ` · ${sm.in_crm} já no CRM` : ''}${sm?.excluded ? ` · ${sm.excluded} na lista de exclusão` : ''}.`
+          ? `${base ? `${base}${rk} · ` : ''}mostrando ${list.length}${data.hasMore ? ' (tem mais)' : ''}${sm?.in_crm ? ` · ${sm.in_crm} já no CRM` : ''}${sm?.excluded ? ` · ${sm.excluded} na lista de exclusão` : ''}.`
           : `Nenhuma empresa com esses filtros${base ? ` (${base}, mas nenhuma passou nos filtros de contato/porte)` : ''}. Tente "Com telefone" em vez de "Só com celular", outro porte ou uma região maior.`)
         if (showLog && logTab === 'searches') loadLog('searches')
       }

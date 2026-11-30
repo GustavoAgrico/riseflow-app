@@ -33,6 +33,22 @@ describe('cliente ideal (Tier A/B/C)', () => {
     expect(scoreLead(base, { ...profile, needWhatsapp: true }).tier).not.toBe('C') // ainda não conferido: não pune
   })
 
+  it('Base CNPJ: sinais da Receita separam empresa boa (A) de fraca (C)', () => {
+    const anos = (n) => new Date(Date.now() - n * 365.25 * 864e5).toISOString().slice(0, 10)
+    const boa = { name: 'Sorriso Odonto', category: 'Atividade odontológica', phone: '+5543999990000', mobile: true, email: 'contato@sorriso.com.br', segmentSearch: true,
+      company: { situacao: 'ATIVA', porte: 'Pequeno porte', abertura: anos(6), capital: 150000, matriz: true } }
+    const fraca = { name: 'Fulano', category: 'Atividade odontológica', phone: '+554333334444', mobile: false, segmentSearch: true,
+      company: { situacao: 'ATIVA', porte: 'MEI', mei: true, abertura: anos(0.2), capital: 1000, matriz: false } }
+    const a = scoreLead(boa, DEFAULT_PROFILE)
+    const c = scoreLead(fraca, DEFAULT_PROFILE)
+    expect(a.tier).toBe('A')
+    expect(a.reasons.map(r => r.text)).toEqual(expect.arrayContaining(['do setor buscado', 'empresa de pequeno porte', '6 anos de mercado', 'capital social alto', 'celular (chance de WhatsApp)']))
+    expect(c.tier).toBe('C')
+    expect(c.reasons.filter(r => !r.ok).map(r => r.text)).toEqual(expect.arrayContaining(['MEI (empresa individual)', 'aberta há poucos meses', 'filial']))
+    // Com segmento no perfil, vale o perfil (e não o "setor buscado").
+    expect(scoreLead(boa, { ...DEFAULT_PROFILE, segments: 'contabilidade' }).reasons.some(r => r.text === 'fora do segmento-alvo')).toBe(true)
+  })
+
   it('CNPJ baixado derruba a nota', () => {
     expect(scoreLead({ ...rich, company: { situacao: 'BAIXADA' } }, profile).tier).not.toBe('A')
   })

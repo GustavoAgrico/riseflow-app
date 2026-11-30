@@ -71,6 +71,8 @@ export function CnpjSearch({ onSearch, searching, disabled }) {
   const [matriz, setMatriz] = useState(true)
   const [age, setAge] = useState('any')
   const [limit, setLimit] = useState(50)
+  const [order, setOrder] = useState('qualidade') // qualidade | novas | antigas
+  const [qualified, setQualified] = useState(false) // só Tier A/B
 
   useEffect(() => {
     if (disabled) return
@@ -87,6 +89,7 @@ export function CnpjSearch({ onSearch, searching, disabled }) {
     if (!canSearch) return
     const params = {
       cnaes: cnaes.map(c => c.code), uf: uf || undefined, cidade: cidade?.code, portes, mei, phone, email, matriz, limit,
+      order, minTier: qualified && order === 'qualidade' ? 'B' : undefined,
       ...AGES[age][1],
     }
     const label = cnaes.length ? cnaes.map(c => c.name).join(', ') : 'Todos os setores'
@@ -162,7 +165,14 @@ export function CnpjSearch({ onSearch, searching, disabled }) {
         </select>
         <button type="button" aria-pressed={email} disabled={!ready} onClick={() => setEmail(v => !v)} style={chipBtn(email, '#38BDF8')}>Com e-mail</button>
         <button type="button" aria-pressed={matriz} disabled={!ready} onClick={() => setMatriz(v => !v)} style={chipBtn(matriz, '#A78BFA')}>Só matriz</button>
-        <select aria-label="Quantidade" value={limit} disabled={!ready} onChange={e => setLimit(Number(e.target.value))} style={{ ...input, width: 'auto', padding: '5px 10px', fontSize: 12, marginLeft: 'auto' }}>
+        <button type="button" aria-pressed={qualified} disabled={!ready || order !== 'qualidade'} onClick={() => setQualified(v => !v)} style={chipBtn(qualified, '#22C55E')}
+          title="Mostra só empresas com nota de cliente ideal A ou B (perfil de cliente ideal + sinais da Receita)">Só qualificados (A/B)</button>
+        <select aria-label="Ordem" value={order} disabled={!ready} onChange={e => setOrder(e.target.value)} style={{ ...input, width: 'auto', padding: '5px 10px', fontSize: 12, marginLeft: 'auto' }}>
+          <option value="qualidade">Melhores primeiro</option>
+          <option value="novas">Mais novas</option>
+          <option value="antigas">Mais antigas</option>
+        </select>
+        <select aria-label="Quantidade" value={limit} disabled={!ready} onChange={e => setLimit(Number(e.target.value))} style={{ ...input, width: 'auto', padding: '5px 10px', fontSize: 12 }}>
           {[25, 50, 100].map(n => <option key={n} value={n}>{n} por vez</option>)}
         </select>
         <button type="submit" disabled={!canSearch}
@@ -172,7 +182,8 @@ export function CnpjSearch({ onSearch, searching, disabled }) {
         </button>
       </div>
       <p style={{ margin: '10px 0 0', fontSize: 11.5, color: 'var(--ink-4)', lineHeight: 1.5 }}>
-        Dados públicos do cadastro na Receita: telefone e e-mail são os informados pela empresa (às vezes são do contador). Use "Validar WhatsApp" e "Enriquecer" para confirmar.
+        "Melhores primeiro" dá nota a cada empresa (celular, e-mail, porte, tempo de mercado, capital, matriz e o seu perfil de cliente ideal) e traz as melhores.
+        Telefone e e-mail são os do cadastro na Receita (às vezes do contador): use "Validar WhatsApp" e "Enriquecer" para confirmar.
       </p>
     </form>
   )

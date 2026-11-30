@@ -8,6 +8,7 @@ import { downloadICS } from '@utils/icalUtils'
 import { usePushNotifications } from '@hooks/usePushNotifications'
 import api, { API_ORIGIN } from '@services/api'
 import { useQueryAction } from '@hooks/useQueryAction'
+import { useIsMobile } from '@hooks/useIsMobile'
 
 const C = { bg: 'var(--bg)', card: 'var(--card)', bd: 'var(--border)', tx: 'var(--ink-1)', mut: 'var(--ink-4)', pur: '#7C3AED', org: '#FF6B35' }
 
@@ -91,6 +92,7 @@ const MiniClientPicker = ({ clients, value, onChange, onNewClient }) => {
 }
 
 export const Agenda = () => {
+  const mobile = useIsMobile()
   const { ownerUserId, isDemoMode } = useAuth()
   const { addNotification } = useApp()
   const notify = (title, message) => addNotification('system', title, message)
@@ -426,24 +428,24 @@ export const Agenda = () => {
       ) : (
         <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
           {/* Calendário */}
-          <div style={{ flex: 2, minWidth: 340 }}>
-            <div style={{ background: C.card, border: `1px solid ${C.bd}`, borderRadius: 14, padding: 20 }}>
+          <div style={{ flex: 2, minWidth: 'min(100%, 340px)' }}>
+            <div style={{ background: C.card, border: `1px solid ${C.bd}`, borderRadius: 14, padding: mobile ? 10 : 20 }}>
               {/* Header */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16, gap: 8 }}>
                 <button onClick={prev} style={{ background: 'none', border: `1px solid ${C.bd}`, borderRadius: 8, padding: '6px 8px', cursor: 'pointer', color: C.tx, display: 'flex' }}><ChevronLeft size={16} /></button>
-                <span style={{ fontSize: 16, fontWeight: 800, minWidth: 160, textAlign: 'center' }}>{MONTHS[month]} {year}</span>
+                <span style={{ fontSize: 16, fontWeight: 800, minWidth: mobile ? 130 : 160, textAlign: 'center' }}>{MONTHS[month]} {year}</span>
                 <button onClick={next} style={{ background: 'none', border: `1px solid ${C.bd}`, borderRadius: 8, padding: '6px 8px', cursor: 'pointer', color: C.tx, display: 'flex' }}><ChevronRight size={16} /></button>
               </div>
 
               {/* Weekday headers */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2, marginBottom: 4 }}>
-                {WEEKDAYS.map(w => <div key={w} style={{ textAlign: 'center', fontSize: 11, color: C.mut, fontWeight: 700, padding: 6 }}>{w}</div>)}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 2, marginBottom: 4 }}>
+                {WEEKDAYS.map(w => <div key={w} style={{ textAlign: 'center', fontSize: 11, color: C.mut, fontWeight: 700, padding: mobile ? '6px 0' : 6 }}>{mobile ? w.slice(0, 1) : w}</div>)}
               </div>
 
               {/* Day cells */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 2 }}>
                 {grid.map((day, i) => {
-                  if (!day) return <div key={`e${i}`} style={{ minHeight: 72 }} />
+                  if (!day) return <div key={`e${i}`} style={{ minHeight: mobile ? 48 : 72 }} />
                   const key = dkey(day)
                   const evts = byDate[key] ?? []
                   const today = isToday(day)
@@ -453,14 +455,21 @@ export const Agenda = () => {
                       key={key}
                       onClick={() => setSelectedDay(key)}
                       style={{
-                        minHeight: 72, borderRadius: 8, padding: 6, cursor: 'pointer',
+                        minHeight: mobile ? 48 : 72, borderRadius: 8, padding: mobile ? 4 : 6, cursor: 'pointer', minWidth: 0,
                         border: selected ? `2px solid ${C.org}` : `1px solid ${C.bd}`,
                         background: today ? C.org + '12' : selected ? C.card : 'transparent',
                         transition: 'all .15s',
                       }}
                     >
-                      <div style={{ fontSize: 12, fontWeight: today ? 800 : 500, color: today ? C.org : C.tx, marginBottom: 4 }}>{day.getDate()}</div>
-                      {evts.slice(0, 3).map(e => {
+                      <div style={{ fontSize: 12, fontWeight: today ? 800 : 500, color: today ? C.org : C.tx, marginBottom: 4, textAlign: mobile ? 'center' : 'left' }}>{day.getDate()}</div>
+                      {/* Celular: bolinhas coloridas (o nome do evento aparece no painel do dia). */}
+                      {mobile && evts.length > 0 && (
+                        <div aria-label={`${evts.length} evento${evts.length !== 1 ? 's' : ''}`} style={{ display: 'flex', gap: 2, flexWrap: 'wrap', justifyContent: 'center' }}>
+                          {evts.slice(0, 4).map(e => <span key={e.id} style={{ width: 6, height: 6, borderRadius: 3, background: (TYPE_COLORS[e.type] || TYPE_COLORS.task).bg }} />)}
+                          {evts.length > 4 && <span style={{ fontSize: 9, color: C.mut, fontWeight: 700, lineHeight: '6px' }}>+</span>}
+                        </div>
+                      )}
+                      {!mobile && evts.slice(0, 3).map(e => {
                         const tc = TYPE_COLORS[e.type] || TYPE_COLORS.task
                         return (
                           <div key={e.id} style={{ fontSize: 10, fontWeight: 600, color: '#fff', background: tc.bg, borderRadius: 4, padding: '1px 5px', marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -468,7 +477,7 @@ export const Agenda = () => {
                           </div>
                         )
                       })}
-                      {evts.length > 3 && <div style={{ fontSize: 9, color: C.mut, fontWeight: 600 }}>+{evts.length - 3}</div>}
+                      {!mobile && evts.length > 3 && <div style={{ fontSize: 9, color: C.mut, fontWeight: 600 }}>+{evts.length - 3}</div>}
                     </div>
                   )
                 })}
@@ -477,8 +486,8 @@ export const Agenda = () => {
           </div>
 
           {/* Painel lateral — eventos do dia */}
-          <div style={{ flex: 1, minWidth: 260 }}>
-            <div style={{ background: C.card, border: `1px solid ${C.bd}`, borderRadius: 14, padding: 20, position: 'sticky', top: 80 }}>
+          <div style={{ flex: 1, minWidth: 'min(100%, 260px)' }}>
+            <div style={{ background: C.card, border: `1px solid ${C.bd}`, borderRadius: 14, padding: mobile ? 14 : 20, position: mobile ? 'static' : 'sticky', top: 80 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                 <p className="rf-section-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
                   <Calendar size={16} color={C.org} />

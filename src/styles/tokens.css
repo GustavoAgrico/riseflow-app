@@ -184,3 +184,11 @@
   --hero-tile-border: #E2E8F0;
   --hero-track: #E2E8F0;
 }
+
+/* ── Celular: texto mínimo legível ─────────────────────────────────────────
+   Selos e legendas usam 9–10px em linha (style); no celular isso fica difícil de
+   ler. Abaixo de 640px sobe para 10.5–11px sem mexer no layout do computador. */
+@media (max-width: 640px) {
+  [style*="font-size: 9px"], [style*="font-size: 9.5px"], .text-\[9px\] { font-size: 10.5px !important; }
+  [style*="font-size: 10px"], [style*="font-size: 10.5px"], .text-\[10px\] { font-size: 11px !important; }
+}
