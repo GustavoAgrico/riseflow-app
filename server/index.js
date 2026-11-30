@@ -43,6 +43,7 @@ const restProxy = require('./routes/restProxy')
 const orgRoutes = require('./routes/org')
 const mfaRoutes = require('./routes/mfa')
 const aiKeysRoutes = require('./routes/aiKeys')
+const memoryRoutes = require('./routes/memory')
 const mfa = require('./mfa')
 const orgs = require('./orgs')
 const accessRequestsRoutes = require('./routes/accessRequests')
@@ -349,6 +350,7 @@ app.use('/api/team', auth, teamRoutes)
 app.use('/api/rest/v1', auth, restProxy)
 app.use('/api/org', auth, orgRoutes)
 app.use('/api/ai-keys', auth, aiKeysRoutes)
+app.use('/api/memory', auth, memoryRoutes)
 app.use('/api/mfa', mfaRoutes) // autentica pelo token do Supabase (ver routes/mfa.js)
 app.use('/api/access-requests', auth, accessRequestsRoutes)
 
@@ -393,6 +395,7 @@ server.listen(PORT, () => {
     campaignEngine.start()
     scheduleEngine.start()
     require('./prospecting/watcher').start() // busca automática do Pino
+    require('./insights/memory').start()      // análise de conversas + memória do cliente
     aiCallQueue.start()
     agentsWorker.start()
   }

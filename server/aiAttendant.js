@@ -34,7 +34,7 @@ function bump(phone) {
   autoCount.set(phone, { count: countFor(phone) + 1, last: Date.now() })
 }
 
-function buildSystemPrompt(config, faqs, historyText, contactName) {
+function buildSystemPrompt(config, faqs, historyText, contactName, memoryText = '') {
   const faqText = (faqs || []).map((f) => `P: ${f.question}\nR: ${f.answer}`).join('\n\n')
   const noAnswer = config.no_answer_action === 'check'
     ? '- Se não souber responder, diga que vai verificar a informação e retorna em breve'
@@ -54,7 +54,10 @@ ${noAnswer}
 BASE DE CONHECIMENTO:
 ${faqText || 'Nenhuma FAQ cadastrada ainda.'}
 
-HISTÓRICO DA CONVERSA:
+${memoryText ? `O QUE JÁ SABEMOS DESTE CLIENTE (memória de conversas anteriores — use para personalizar, sem repetir tudo):
+${memoryText}
+
+` : ''}HISTÓRICO DA CONVERSA:
 ${historyText || '(sem histórico)'}
 
 Cliente se chama: ${contactName || 'Cliente'}`
@@ -146,8 +149,9 @@ async function aiRespond({ jid, text, pushName, fromMe, userId: ownerId }) {
     }
 
     // Histórico recente + FAQ → prompt.
+    // Só mensagens DESTA conta (o mesmo número pode falar com outras contas do RiseFlow).
     const { data: history } = await supabase.from('messages')
-      .select('content, direction').eq('contact_phone', phone)
+      .select('content, direction').eq('user_id', userId).eq('contact_phone', phone)
       .order('created_at', { ascending: false }).limit(10)
     // direction pode vir como 'outbound'/'sent' (dados antigos) — trata os dois.
     const isOut = (d) => d === 'outbound' || d === 'sent'
@@ -157,7 +161,8 @@ async function aiRespond({ jid, text, pushName, fromMe, userId: ownerId }) {
     const { data: faqs } = await supabase.from('knowledge_base')
       .select('question, answer').eq('user_id', userId).limit(20)
 
-    let systemPrompt = buildSystemPrompt(config, faqs, historyText, pushName || phone)
+    const memoryText = await require('./insights/memory').memoryForPrompt(userId, phone)
+    let systemPrompt = buildSystemPrompt(config, faqs, historyText, pushName || phone, memoryText)
 
     // IA que age no CRM (attendant_config.ai_actions_mode): ensina os marcadores de ação.
     const actionsMode = aiActions.modeOf(config)
@@ -235,7 +240,9 @@ async function generateFlowReply(ctx, nodeData = {}, vars = {}) {
       const { data: config } = await supabase.from('attendant_config').select('*').eq('user_id', userId).eq('enabled', true).limit(1).maybeSingle()
       if (config) {
         const { data: faqs } = await supabase.from('knowledge_base').select('question, answer').eq('user_id', userId)
-        systemPrompt = buildSystemPrompt(config, faqs, '', ctx.contact?.name || ctx.pushName || '')
+        const flowPhone = String(ctx.contact?.phone || ctx.phone || String(ctx.jid || '').split('@')[0] || '').replace(/\D/g, '')
+        const flowMemory = flowPhone ? await require('./insights/memory').memoryForPrompt(userId, flowPhone) : ''
+        systemPrompt = buildSystemPrompt(config, faqs, '', ctx.contact?.name || ctx.pushName || '', flowMemory)
       }
     }
     if (!systemPrompt) systemPrompt = 'Você é um assistente prestativo. Responda de forma breve e objetiva.'

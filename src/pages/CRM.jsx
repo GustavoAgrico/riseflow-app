@@ -14,6 +14,7 @@ import { CountUp } from '@components/motion'
 import { Panel, FunnelBars, Donut, AreaTrend, Sparkline, HealthList, EmptyColumn } from '@components/Pipeline/Charts'
 import { leadsPerDay, stageReach, pipelineHealth, ageTone } from '@lib/pipelineStats'
 import { computeSalesMetrics, brl } from '@lib/metrics'
+import { CustomerMemory } from '@components/CustomerMemory'
 
 // Etapas do funil agora são dinâmicas (por conta) — ver @hooks/useStages.
 // stageAt(stages, key) resolve a etapa de um lead com fallback seguro.
@@ -192,7 +193,7 @@ const deriveTemp = (tags, updatedAt) => {
 }
 const TEMP_MAP = { hot: { Icon: Flame, label: 'Quente', color: '#FF6B35' }, warm: { Icon: CloudSun, label: 'Morno', color: '#EAB308' }, cold: { Icon: Snowflake, label: 'Frio', color: '#38BDF8' } }
 
-const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, onAssign, onEdit, startEditing = false, members = [], stages = DEFAULT_STAGES, userId, mobile }) => {
+const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, onAssign, onEdit, startEditing = false, members = [], stages = DEFAULT_STAGES, userId, mobile, demo = false }) => {
   const st = stageAt(stages, contact.stage)
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
@@ -339,6 +340,7 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
             <p key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: val ? C.tx : C.mut, marginBottom: 6 }}><Ic size={14} color={C.mut} /><span>{val || '—'}</span></p>
           ))
         )}
+        {contact.phone && <CustomerMemory phone={contact.phone} name={contact.name} demo={demo} />}
         <LeadScorePanel key={scoreKey} contactId={contact.id} userId={userId} />
         <AiCallPanel clientId={contact.id} phone={contact.phone} onQualified={onCallQualified} />
         <div style={{ marginBottom: 14, marginTop: 14 }}>
@@ -800,7 +802,7 @@ export function CRM() {
             )
           })}
         </div>
-        {selected && <DetailPanel key={`${selected.id}:${editTick}`} startEditing={openInEdit} contact={selected} onClose={() => setSelected(null)} onStageChange={moveContact} onToggleTag={toggleTag} onDelete={deleteContact} onAssign={assignOwner} onEdit={updateContact} members={members} stages={stages} userId={ownerUserId} mobile={isMobile} />}
+        {selected && <DetailPanel demo={isDemoMode} key={`${selected.id}:${editTick}`} startEditing={openInEdit} contact={selected} onClose={() => setSelected(null)} onStageChange={moveContact} onToggleTag={toggleTag} onDelete={deleteContact} onAssign={assignOwner} onEdit={updateContact} members={members} stages={stages} userId={ownerUserId} mobile={isMobile} />}
       </div>
       {modal && <NewContactModal onSave={addContact} onClose={() => setModal(false)} stages={stages} />}
       {stagesOpen && <StageEditor stages={stages} ownerUserId={ownerUserId} isDemoMode={isDemoMode} onClose={() => setStagesOpen(false)} onSaved={reloadStages} />}

@@ -123,6 +123,8 @@ Responda SOMENTE em JSON:
       emitSalesUpdate(userId, 'clients')
     }
   }
+  // Memória do cliente: a transcrição também entra na análise de conversas (não atrapalha a ligação).
+  require('./insights/memory').runForCall(userId, row).catch(e => console.warn('[memória] ligação:', e.message))
   return { score, qualified, temperature, summary: parsed.summary || null }
 }
 

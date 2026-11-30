@@ -19,6 +19,7 @@ import { useAuth } from '@context/AuthContext'
 import { NoteBubble, MentionPicker, NOTE } from '@components/Chat/InternalNotes'
 import { listConversationNotes, getConversationNote, addConversationNote, deleteConversationNote, isTableMissing } from '@services/conversationNotesService'
 import { OWNER_ID, mentionQuery, filterPeople, insertMention, extractMentions } from '@lib/mentions'
+import { CustomerMemory } from '@components/CustomerMemory'
 
 const C = { bg: 'var(--bg)', panel: 'var(--card)', border: 'var(--border)', text: 'var(--ink-1)',
   muted: 'var(--ink-3)', dim: 'var(--ink-4)', purple: '#7C3AED', green: '#22C55E', blue: '#53BDEB' }
@@ -1092,6 +1093,7 @@ export const Chat = () => {
           <div style={{ flex: 1, overflowY: 'auto', padding: 16 }}>
             {panelTab === 'contato' ? (
               <>
+                <CustomerMemory phone={sel.phone} name={sel.name} demo={isDemoMode} />
                 <LeadScorePanel contactId={sel.id} userId={userId} />
                 <NotesPanel contactId={sel.id} userId={userId} />
                 <button onClick={() => nav('/clients')} style={{ display: 'block', textAlign: 'center', background: C.purple, color: '#fff', borderRadius: 10, padding: 11, fontSize: 13, fontWeight: 600, border: 'none', cursor: 'pointer', marginTop: 16, width: '100%', boxSizing: 'border-box' }}>Ver no CRM</button>
