@@ -8,6 +8,7 @@ import { NicheSetup } from '@components/NicheSetup'
 import { AiCallSettings } from '@components/Settings/AiCallSettings'
 import { OrganizationCard } from '@components/Settings/OrganizationCard'
 import { TwoFactorSettings } from '@components/Settings/TwoFactorSettings'
+import { AiKeysSettings } from '@components/Settings/AiKeysSettings'
 import { usePlan } from '@hooks/usePlan'
 import { downloadInvoicePDF } from '@utils/exportUtils'
 import { logger } from '@services/activityLogger'
@@ -235,16 +236,6 @@ export const Settings = () => {
   const [pwdSaving, setPwdSaving]   = useState(false)
   const [sessions, setSessions]     = useState(mockSessions)
 
-  const [geminiKey, setGeminiKey]       = useState('')
-  const [groqKey, setGroqKey]           = useState('')
-  const [openaiKey, setOpenaiKey]       = useState('')
-  const [anthropicKey, setAnthropicKey] = useState('')
-  const [showGem, setShowGem]           = useState(false)
-  const [showGroq, setShowGroq]         = useState(false)
-  const [showOAI, setShowOAI]           = useState(false)
-  const [showAnt, setShowAnt]           = useState(false)
-  const [keysSaving, setKeysSaving]     = useState(false)
-  const [keysMsg, setKeysMsg]           = useState('')
 
   const [webhookUrl, setWebhookUrl]       = useState('')
   const [webhookSaving, setWebhookSaving] = useState(false)
@@ -304,10 +295,6 @@ export const Settings = () => {
       // ainda não tiver sido migrada no banco (mantém o sistema no ar).
       supabase.from('settings').select('*').eq('user_id', user.id).maybeSingle()
         .then(({ data }) => {
-          if (data?.gemini_key)    setGeminiKey(data.gemini_key)
-          if (data?.groq_key)      setGroqKey(data.groq_key)
-          if (data?.openai_key)    setOpenaiKey(data.openai_key)
-          if (data?.anthropic_key) setAnthropicKey(data.anthropic_key)
           if (data?.webhook_url)   setWebhookUrl(data.webhook_url)
           const p = data?.notification_prefs
           if (p) {
@@ -321,29 +308,7 @@ export const Settings = () => {
     }
   }, [user])
 
-  const handleSaveKeys = async () => {
-    if (!user || isDemoMode) return
-    setKeysSaving(true)
-    setKeysMsg('')
-    try {
-      const { error } = await supabase.from('settings').upsert({
-        user_id:       user.id,
-        gemini_key:    geminiKey.trim()    || null,
-        groq_key:      groqKey.trim()      || null,
-        openai_key:    openaiKey.trim()    || null,
-        anthropic_key: anthropicKey.trim() || null,
-        updated_at:    new Date().toISOString(),
-      }, { onConflict: 'user_id' })
-      if (error) throw error
-      logger.log(user.id, 'api_key_updated', { category: 'settings', description: 'Chave de API atualizada' })
-      setKeysMsg('Chaves salvas com segurança')
-      setTimeout(() => setKeysMsg(''), 4000)
-    } catch (e) {
-      setKeysMsg('Erro: ' + e.message)
-    } finally {
-      setKeysSaving(false)
-    }
-  }
+
 
   const handleSaveWebhook = async () => {
     if (!user || isDemoMode) return
@@ -847,185 +812,13 @@ export const Settings = () => {
               <div className="glass-orange rounded-xl p-4 mb-6 flex items-start gap-3">
                 <Shield size={16} className="text-brand-orange shrink-0 mt-0.5" />
                 <p className="text-sm text-slate-300">
-                  As chaves são salvas criptografadas no Supabase e só acessíveis pela sua conta.
-                  Nunca compartilhe com terceiros.
+                  As chaves ficam cifradas no servidor e nunca voltam ao navegador.
+                  Nunca compartilhe com terceiros nem cole em chats.
                 </p>
               </div>
 
-              {/* Google Gemini (gratuito) */}
-              <div className="mb-6 p-4 bg-dark-700 rounded-xl border border-dark-400">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <Sparkles size={18} className="text-brand-orange" />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <p className="text-sm font-semibold text-white">Google Gemini</p>
-                        <span className="text-[9px] font-bold uppercase tracking-wider text-brand-green bg-brand-green/10 border border-brand-green/30 rounded-full px-2 py-0.5">
-                          1.500 req/dia grátis
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-slate-500">Gemini 2.5 Flash</p>
-                    </div>
-                  </div>
-                  <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer"
-                    className="flex items-center gap-1 text-[11px] text-brand-blue hover:underline">
-                    Obter chave grátis <ExternalLink size={10} />
-                  </a>
-                </div>
-                <label className="block text-[10px] text-slate-400 mb-1.5 font-medium uppercase tracking-wider">API Key</label>
-                <div className="relative">
-                  <input
-                    type={showGem ? 'text' : 'password'}
-                    value={geminiKey}
-                    onChange={e => setGeminiKey(e.target.value)}
-                    placeholder="AIza••••••••••••••••••••••••••••••••"
-                    className="input-field w-full font-mono text-xs pr-9"
-                    disabled={isDemoMode}
-                  />
-                  <button onClick={() => setShowGem(v => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white transition-colors">
-                    {showGem ? <EyeOff size={13} /> : <Eye size={13} />}
-                  </button>
-                </div>
-                {geminiKey && (
-                  <p className="text-[10px] text-brand-green mt-1.5 flex items-center gap-1">
-                    <CheckCircle size={10} /> Chave configurada
-                  </p>
-                )}
-              </div>
-
-              {/* Groq (gratuito) */}
-              <div className="mb-6 p-4 bg-dark-700 rounded-xl border border-dark-400">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <Zap size={18} className="text-brand-orange" />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <p className="text-sm font-semibold text-white">Groq Llama 3.3</p>
-                        <span className="text-[9px] font-bold uppercase tracking-wider text-brand-green bg-brand-green/10 border border-brand-green/30 rounded-full px-2 py-0.5">
-                          Grátis e ultrarrápido
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-slate-500">Llama 3.3 70B Versatile</p>
-                    </div>
-                  </div>
-                  <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer"
-                    className="flex items-center gap-1 text-[11px] text-brand-blue hover:underline">
-                    Obter chave grátis <ExternalLink size={10} />
-                  </a>
-                </div>
-                <label className="block text-[10px] text-slate-400 mb-1.5 font-medium uppercase tracking-wider">API Key</label>
-                <div className="relative">
-                  <input
-                    type={showGroq ? 'text' : 'password'}
-                    value={groqKey}
-                    onChange={e => setGroqKey(e.target.value)}
-                    placeholder="gsk_••••••••••••••••••••••••••••••••"
-                    className="input-field w-full font-mono text-xs pr-9"
-                    disabled={isDemoMode}
-                  />
-                  <button onClick={() => setShowGroq(v => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white transition-colors">
-                    {showGroq ? <EyeOff size={13} /> : <Eye size={13} />}
-                  </button>
-                </div>
-                {groqKey && (
-                  <p className="text-[10px] text-brand-green mt-1.5 flex items-center gap-1">
-                    <CheckCircle size={10} /> Chave configurada
-                  </p>
-                )}
-              </div>
-
-              {/* OpenAI */}
-              <div className="mb-6 p-4 bg-dark-700 rounded-xl border border-dark-400">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <Bot size={18} className="text-brand-orange" />
-                    <div>
-                      <p className="text-sm font-semibold text-white">OpenAI</p>
-                      <p className="text-[10px] text-slate-500">GPT-4o Mini · GPT-4o</p>
-                    </div>
-                  </div>
-                  <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer"
-                    className="flex items-center gap-1 text-[11px] text-brand-blue hover:underline">
-                    Obter chave <ExternalLink size={10} />
-                  </a>
-                </div>
-                <label className="block text-[10px] text-slate-400 mb-1.5 font-medium uppercase tracking-wider">API Key</label>
-                <div className="flex gap-2">
-                  <div className="flex-1 relative">
-                    <input
-                      type={showOAI ? 'text' : 'password'}
-                      value={openaiKey}
-                      onChange={e => setOpenaiKey(e.target.value)}
-                      placeholder="sk-proj-••••••••••••••••••••••••••••••••"
-                      className="input-field w-full font-mono text-xs pr-9"
-                      disabled={isDemoMode}
-                    />
-                    <button onClick={() => setShowOAI(v => !v)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white transition-colors">
-                      {showOAI ? <EyeOff size={13} /> : <Eye size={13} />}
-                    </button>
-                  </div>
-                </div>
-                {openaiKey && (
-                  <p className="text-[10px] text-brand-green mt-1.5 flex items-center gap-1">
-                    <CheckCircle size={10} /> Chave configurada
-                  </p>
-                )}
-              </div>
-
-              {/* Anthropic */}
-              <div className="mb-6 p-4 bg-dark-700 rounded-xl border border-dark-400">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <Brain size={18} className="text-brand-orange" />
-                    <div>
-                      <p className="text-sm font-semibold text-white">Anthropic Claude</p>
-                      <p className="text-[10px] text-slate-500">Claude Sonnet · Claude Haiku</p>
-                    </div>
-                  </div>
-                  <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer"
-                    className="flex items-center gap-1 text-[11px] text-brand-blue hover:underline">
-                    Obter chave <ExternalLink size={10} />
-                  </a>
-                </div>
-                <label className="block text-[10px] text-slate-400 mb-1.5 font-medium uppercase tracking-wider">API Key</label>
-                <div className="relative">
-                  <input
-                    type={showAnt ? 'text' : 'password'}
-                    value={anthropicKey}
-                    onChange={e => setAnthropicKey(e.target.value)}
-                    placeholder="sk-ant-••••••••••••••••••••••••••••••••"
-                    className="input-field w-full font-mono text-xs pr-9"
-                    disabled={isDemoMode}
-                  />
-                  <button onClick={() => setShowAnt(v => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white transition-colors">
-                    {showAnt ? <EyeOff size={13} /> : <Eye size={13} />}
-                  </button>
-                </div>
-                {anthropicKey && (
-                  <p className="text-[10px] text-brand-green mt-1.5 flex items-center gap-1">
-                    <CheckCircle size={10} /> Chave configurada
-                  </p>
-                )}
-              </div>
-
-              {keysMsg && (() => {
-                const ok = !keysMsg.startsWith('Erro')
-                return (
-                  <p className={clsx('text-sm mb-3 flex items-center gap-2', ok ? 'text-brand-green' : 'text-brand-red')}>
-                    {ok ? <CheckCircle size={14} /> : <X size={14} />} {keysMsg}
-                  </p>
-                )
-              })()}
-
-              <button onClick={handleSaveKeys} disabled={keysSaving || isDemoMode}
-                className="btn-primary disabled:opacity-50 flex items-center gap-2">
-                {keysSaving ? <Loader2 size={14} className="animate-spin" /> : <Key size={14} />}
-                {keysSaving ? 'Salvando...' : 'Salvar chaves'}
-              </button>
+              {/* Chaves de IA: cifradas no servidor, nunca voltam ao navegador. */}
+              <AiKeysSettings disabled={isDemoMode} />
 
               {/* Divider */}
               <div className="border-t border-dark-400 my-6" />

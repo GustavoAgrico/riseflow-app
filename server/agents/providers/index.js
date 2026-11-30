@@ -22,8 +22,13 @@ class KeysRejectedError extends Error {
   }
 }
 
+// ["claude","openai"] era o padrão antigo do banco (agents_core.sql): pagos primeiro. Tratado
+// como "sem preferência" para os agentes usarem a ordem grátis (Gemini → Groq → pagos).
+const LEGACY_DEFAULT = JSON.stringify(['claude', 'openai'])
+
 function orderFor(chain, keys, adapters) {
-  const first = Array.isArray(chain) && chain.length ? chain : DEFAULT_CHAIN
+  const custom = Array.isArray(chain) && chain.length && JSON.stringify(chain) !== LEGACY_DEFAULT
+  const first = custom ? chain : DEFAULT_CHAIN
   const all = [...first, ...DEFAULT_CHAIN.filter(n => !first.includes(n)), ...Object.keys(adapters)]
   return [...new Set(all)].filter(name => adapters[name] && keys?.[KEY_FIELD[name]])
 }

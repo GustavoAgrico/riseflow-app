@@ -12,7 +12,8 @@
 const axios = require('axios')
 const { supabase, isConfigured } = require('./supabaseClient')
 const { sendText, getWaitingExecution, hasMatchingFlow } = require('./flowEngine')
-const { pickGeminiModel, forgetGeminiModel } = require('./geminiModels')
+const { askGemini, askGroq } = require('./aiFree')
+const { decryptRow } = require('./aiKeys')
 const { parseActions, actionsPrompt } = require('./aiActionParser')
 const aiActions = require('./aiActions')
 const crm = require('./crmActions')
@@ -59,61 +60,7 @@ ${historyText || '(sem histórico)'}
 Cliente se chama: ${contactName || 'Cliente'}`
 }
 
-// Google Gemini — tier gratuito (chave do Google AI Studio). O modelo é o "flash" estável mais
-// novo que a chave enxerga (geminiModels.js): nomes fixos quebram quando o Google aposenta um.
-// Os modelos novos raciocinam antes de responder: +1024 tokens de folga para o raciocínio.
-async function askGemini(key, systemPrompt, userMessage, maxTokens = 300) {
-  if (!key) return null
-  try {
-    const model = await pickGeminiModel(key)
-    const { data } = await axios.post(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-      {
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: userMessage }] }],
-        generationConfig: { maxOutputTokens: maxTokens + 1024, temperature: 0.7 },
-      },
-      { params: { key }, headers: { 'Content-Type': 'application/json' }, timeout: 30_000 }
-    )
-    const text = (data.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim()
-    return text || null
-  } catch (e) {
-    if (e.response?.status === 404) forgetGeminiModel(key)
-    console.warn('[IA] Gemini falhou:', e.response?.data?.error?.message ?? e.message)
-    return null
-  }
-}
-
-// Groq — tier gratuito (API compatível com OpenAI). O limite grátis é por modelo, então tenta
-// três em sequência. O llama-3.3-70b-versatile saiu do Groq. Os gpt-oss raciocinam antes de
-// responder: +300 tokens de folga para o raciocínio não comer a resposta.
-const GROQ_MODELS = [
-  { model: 'openai/gpt-oss-120b', reasoning_effort: 'low' },
-  { model: 'qwen/qwen3.8-27b' },
-  { model: 'openai/gpt-oss-20b', reasoning_effort: 'low' },
-]
-async function askGroq(key, systemPrompt, userMessage, maxTokens = 300) {
-  if (!key) return null
-  for (const opt of GROQ_MODELS) {
-    try {
-      const { data } = await axios.post('https://api.groq.com/openai/v1/chat/completions', {
-        ...opt,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userMessage },
-        ],
-        max_tokens: maxTokens + 300,
-        temperature: 0.7,
-      }, { headers: { Authorization: `Bearer ${key}` }, timeout: 30_000 })
-      const text = data.choices?.[0]?.message?.content?.trim()
-      if (text) return text
-    } catch (e) {
-      console.warn(`[IA] Groq ${opt.model} falhou:`, e.response?.data?.error?.message ?? e.message)
-      if (e.response?.status === 401) return null // chave inválida: os outros modelos também falhariam
-    }
-  }
-  return null
-}
+// askGemini / askGroq (tier gratuito) ficam em aiFree.js — também usados pelo /api/ai/chat.
 
 async function askOpenAI(key, systemPrompt, userMessage, maxTokens = 300) {
   if (!key) return null
@@ -190,8 +137,9 @@ async function aiRespond({ jid, text, pushName, fromMe, userId: ownerId }) {
     }
 
     // select('*'): não quebra enquanto gemini_key/groq_key não forem migradas no banco.
-    const { data: settings } = await supabase.from('settings')
+    const { data: rawSettings } = await supabase.from('settings')
       .select('*').eq('user_id', userId).maybeSingle()
+    const settings = rawSettings ? { ...rawSettings, ...decryptRow(rawSettings) } : rawSettings // chaves cifradas
     if (!settings?.gemini_key && !settings?.groq_key && !settings?.openai_key && !settings?.anthropic_key) {
       console.log('[IA] Nenhuma API key configurada (Configurações → Integrações)')
       return false
@@ -278,8 +226,9 @@ async function generateFlowReply(ctx, nodeData = {}, vars = {}) {
   if (!userId) return null
 
   try {
-    const { data: settings } = await supabase.from('settings').select('*').eq('user_id', userId).maybeSingle()
-    if (!settings) return null
+    const { data: rawSettings } = await supabase.from('settings').select('*').eq('user_id', userId).maybeSingle()
+    if (!rawSettings) return null
+    const settings = { ...rawSettings, ...decryptRow(rawSettings) } // chaves cifradas
 
     let systemPrompt = nodeData.instructions || ''
     if (nodeData.useSavedConfig) {

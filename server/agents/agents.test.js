@@ -31,7 +31,8 @@ describe('runChain (troca automática de modelo)', () => {
   it('usa o Groq como último recurso mesmo fora da cadeia do agente', async () => {
     const auth = () => ({ run: vi.fn().mockRejectedValue(new ProviderError('401', { switchable: true, status: 401 })) })
     const adapters = { claude: auth(), openai: auth(), groq: ok('groq ok') }
-    const r = await runChain({ chain: ['claude', 'openai'], keys: { ...keys, groq_key: 'g' }, system: 's', messages: [], adapters })
+    // Ordem própria (não a padrão antiga ['claude','openai'], que agora vira a ordem grátis).
+    const r = await runChain({ chain: ['claude'], keys: { ...keys, groq_key: 'g' }, system: 's', messages: [], adapters })
     expect(r).toMatchObject({ text: 'groq ok', provider: 'groq', fallbackFrom: 'claude' })
   })
 

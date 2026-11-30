@@ -66,9 +66,9 @@ async function historyForModel(userId, threadId) {
   return rows.filter(r => r.author_kind === 'user' || r.author_kind === 'agent')
 }
 
+// Chaves decifradas (gravadas cifradas pela tela de Configurações — ver aiKeys.js).
 async function getAiKeys(userId) {
-  const { data } = await supabase.from('settings').select('openai_key, anthropic_key, groq_key, gemini_key').eq('user_id', userId).maybeSingle()
-  return data || {}
+  return require('../aiKeys').getKeys(userId)
 }
 
 async function setStatus(userId, agentId, status) {
