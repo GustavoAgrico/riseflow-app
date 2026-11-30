@@ -390,6 +390,7 @@ server.listen(PORT, () => {
   if (process.env.ENGINES_ENABLED !== 'false') {
     campaignEngine.start()
     scheduleEngine.start()
+    require('./prospecting/watcher').start() // busca automática do Pino
     aiCallQueue.start()
     agentsWorker.start()
   }

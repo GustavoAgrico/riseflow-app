@@ -60,15 +60,15 @@ async function importLeads(userId, leadsIn, { call = false, source = 'google_map
   if (call && !el.isConfigured(cfg)) throw httpError(503, 'Ligações não configuradas. Abra Configurações → Ligações com IA.')
   const have = await crmPhones(userId)
   const allowed = el.testNumbers(cfg)
-  const out = { imported: 0, skipped: 0, excluded: 0, queued: 0, notQueued: 0, testMode: allowed.length > 0, clientIds: [] }
+  const out = { imported: 0, skipped: 0, excluded: 0, queued: 0, notQueued: 0, testMode: allowed.length > 0, clientIds: [], items: [] }
   // A lista de exclusão vale também aqui (tela, agentes e importação de lista).
   const excluded = await quality.exclusionMap(userId)
 
-  for (const l of leads) {
+  for (const [i, l] of leads.entries()) {
     const phone = el.toE164(l?.phone)
     const name = String(l?.name || '').trim().slice(0, 200)
-    if (quality.leadKeys({ ...l, phone: l?.phone }).some(k => excluded.has(k))) { out.excluded++; continue }
-    if (!phone || !name || have.has(phone)) { out.skipped++; continue }
+    if (quality.leadKeys({ ...l, phone: l?.phone }).some(k => excluded.has(k))) { out.excluded++; out.items.push({ i, status: 'excluido' }); continue }
+    if (!phone || !name || have.has(phone)) { out.skipped++; out.items.push({ i, status: phone && name ? 'no_crm' : 'invalido' }); continue }
 
     const str = (v, n = 300) => (v == null || v === '' ? null : String(v).slice(0, n))
     const tier = ['A', 'B', 'C'].includes(l.tier) ? l.tier : null
@@ -94,6 +94,7 @@ async function importLeads(userId, leadsIn, { call = false, source = 'google_map
     have.add(phone)
     out.imported++
     out.clientIds.push(client.id)
+    out.items.push({ i, status: 'importado', clientId: client.id })
 
     if (call) {
       // Em modo teste, só entram na fila os números liberados.

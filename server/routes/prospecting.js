@@ -13,6 +13,11 @@
 //   GET  /api/prospecting/searches                                 → histórico de buscas
 //   GET  /api/prospecting/cnpj/status | cnaes?q= | cidades?q=&uf=  → base local da Receita (Fase 2)
 //   POST /api/prospecting/cnpj/search       { cnaes, uf, cidade, portes, mei, phone, … }
+//   "Meus leads" (tudo o que foi prospectado, guardado na conta):
+//   GET    /api/prospecting/saved?status&source&tier&q&offset   POST /saved { leads, source, searchLabel }
+//   PATCH  /api/prospecting/saved { ids, status } | { id, notes }  DELETE /saved { ids }
+//   POST   /api/prospecting/saved/import { ids, call }   POST /saved/check-whatsapp { ids }
+//   Busca automática do Pino: GET /watches · POST /watches · PATCH|DELETE /watches/:id · POST /watches/:id/run
 // As regras de busca e importação ficam em server/prospectingService.js (também usadas pelos agentes).
 const { Router } = require('express')
 const { supabase, isConfigured } = require('../supabaseClient')
@@ -22,6 +27,8 @@ const enrich = require('../prospecting/enrich')
 const quality = require('../prospecting/quality')
 const { baileys } = require('../baileysClient')
 const cnpj = require('../cnpj')
+const saved = require('../prospecting/saved')
+const watcher = require('../prospecting/watcher')
 
 const router = Router()
 
@@ -91,7 +98,14 @@ router.post('/enrich', guard, async (req, res) => {
 router.post('/import', guard, async (req, res) => {
   try {
     const source = ['lista', 'cnpj'].includes(req.body?.source) ? req.body.source : 'google_maps'
-    const { clientIds, ...out } = await prospecting.importLeads(req.user?.sub, req.body?.leads, { call: Boolean(req.body?.call), source })
+    const leadsIn = Array.isArray(req.body?.leads) ? req.body.leads : []
+    const { clientIds, items, ...out } = await prospecting.importLeads(req.user?.sub, leadsIn, { call: Boolean(req.body?.call), source })
+    // Guarda em "Meus leads" como importados (ligados à ficha do CRM). Não atrapalha a importação.
+    const done = (items || []).filter(it => it.status === 'importado' || it.status === 'no_crm')
+    if (done.length) {
+      saved.saveLeads(req.user.sub, done.map(it => leadsIn[it.i]), { source, status: 'importado', searchLabel: req.body?.searchLabel, clientIds: done.map(it => it.clientId || null) })
+        .catch(e => console.warn('[prospecting] meus leads:', e.message))
+    }
     if (source === 'lista' && req.body?.record) {
       quality.recordSearch(req.user?.sub, { source: 'lista', query: req.body.record.name, found: req.body.record.found, new_count: out.imported, excluded: out.excluded })
     }
@@ -215,6 +229,78 @@ router.post('/cnpj/search', guard, async (req, res) => {
     }
     res.json({ results, hasMore: out.hasMore, baseTotal: out.baseTotal, baseCapped: out.baseCapped, summary, offset: out.filters.offset, limit: out.filters.limit })
   } catch (e) { fail(res, e, 'Erro na busca da base de CNPJ.') }
+})
+
+// ── Meus leads ────────────────────────────────────────────────────────────
+router.get('/saved', guard, async (req, res) => {
+  try { res.json(await saved.listLeads(req.user.sub, req.query || {})) } catch (e) { fail(res, e, 'Erro ao carregar os leads.') }
+})
+router.post('/saved', guard, async (req, res) => {
+  const leads = (Array.isArray(req.body?.leads) ? req.body.leads : []).slice(0, 500)
+  if (!leads.length) return res.status(400).json({ error: 'Nenhum lead para salvar.' })
+  try { res.json(await saved.saveLeads(req.user.sub, leads, { source: req.body?.source, status: 'novo', searchLabel: req.body?.searchLabel })) }
+  catch (e) { fail(res, e, 'Erro ao salvar os leads.') }
+})
+router.patch('/saved', guard, async (req, res) => {
+  try {
+    if (req.body?.id && 'notes' in (req.body || {})) return res.json(await saved.setNotes(req.user.sub, String(req.body.id), req.body.notes))
+    res.json(await saved.setStatus(req.user.sub, req.body?.ids, req.body?.status))
+  } catch (e) { fail(res, e, 'Erro ao atualizar os leads.') }
+})
+router.delete('/saved', guard, async (req, res) => {
+  try { res.json(await saved.removeLeads(req.user.sub, req.body?.ids)) } catch (e) { fail(res, e, 'Erro ao excluir os leads.') }
+})
+router.post('/saved/import', guard, async (req, res) => {
+  try { res.json(await saved.importSaved(req.user.sub, req.body?.ids, { call: Boolean(req.body?.call) })) } catch (e) { fail(res, e, 'Erro ao importar os leads.') }
+})
+router.post('/saved/check-whatsapp', guard, async (req, res) => {
+  try { res.json(await saved.checkSavedWhatsApp(req.user.sub, req.body?.ids, { baileys })) } catch (e) { fail(res, e, 'Não foi possível validar os números.') }
+})
+
+// ── Busca automática do Pino ──────────────────────────────────────────────
+const MAX_WATCHES = 10
+const watchMissing = (e) => /schema cache|does not exist/i.test(e?.message || '')
+router.get('/watches', guard, async (req, res) => {
+  const { data, error } = await supabase.from('prospect_watches').select('*').eq('user_id', req.user.sub).order('created_at', { ascending: false })
+  if (error) return watchMissing(error) ? res.json({ watches: [], unavailable: true }) : res.status(500).json({ error: error.message })
+  res.json({ watches: data || [] })
+})
+router.post('/watches', guard, async (req, res) => {
+  const w = watcher.cleanWatch(req.body || {})
+  if (!w.params.cnaes.length && !w.params.cidade) return res.status(400).json({ error: 'Escolha pelo menos um setor ou uma cidade.' })
+  const { count } = await supabase.from('prospect_watches').select('id', { count: 'exact', head: true }).eq('user_id', req.user.sub)
+  if ((count || 0) >= MAX_WATCHES) return res.status(400).json({ error: `Limite de ${MAX_WATCHES} buscas automáticas.` })
+  const { data, error } = await supabase.from('prospect_watches')
+    .insert({ ...w, user_id: req.user.sub, next_run_at: watcher.nextRun(w).toISOString() }).select('*').single()
+  if (error) return res.status(watchMissing(error) ? 503 : 500).json({ error: watchMissing(error) ? 'Rode a migração supabase/prospect_leads.sql para ativar a busca automática.' : error.message })
+  res.json({ watch: data })
+})
+router.patch('/watches/:id', guard, async (req, res) => {
+  const b = req.body || {}
+  const { data: cur } = await supabase.from('prospect_watches').select('*').eq('id', req.params.id).eq('user_id', req.user.sub).maybeSingle()
+  if (!cur) return res.status(404).json({ error: 'Busca não encontrada.' })
+  const w = watcher.cleanWatch({ ...cur, ...b, params: cur.params })
+  const patch = { name: w.name, frequency: w.frequency, hour: w.hour, max_per_run: w.max_per_run, min_tier: 'minTier' in b || 'min_tier' in b ? w.min_tier : cur.min_tier }
+  if (typeof b.active === 'boolean') patch.active = b.active
+  if (patch.active !== false && (b.frequency || b.hour != null || b.active === true)) patch.next_run_at = watcher.nextRun(w).toISOString()
+  const { data, error } = await supabase.from('prospect_watches').update(patch).eq('id', cur.id).eq('user_id', req.user.sub).select('*').single()
+  if (error) return res.status(500).json({ error: error.message })
+  res.json({ watch: data })
+})
+router.delete('/watches/:id', guard, async (req, res) => {
+  const { data, error } = await supabase.from('prospect_watches').delete().eq('id', req.params.id).eq('user_id', req.user.sub).select('id')
+  if (error) return res.status(500).json({ error: error.message })
+  if (!data?.length) return res.status(404).json({ error: 'Busca não encontrada.' })
+  res.json({ ok: true })
+})
+const recentRuns = new Map()
+router.post('/watches/:id/run', guard, async (req, res) => {
+  const last = recentRuns.get(req.params.id) || 0
+  if (Date.now() - last < 120_000) return res.status(429).json({ error: 'Aguarde 2 minutos para rodar de novo.' })
+  const { data: w } = await supabase.from('prospect_watches').select('*').eq('id', req.params.id).eq('user_id', req.user.sub).maybeSingle()
+  if (!w) return res.status(404).json({ error: 'Busca não encontrada.' })
+  recentRuns.set(req.params.id, Date.now())
+  try { res.json(await watcher.execute(w)) } catch (e) { res.status(502).json({ error: e.message }) }
 })
 
 router.get('/searches', guard, async (req, res) => {

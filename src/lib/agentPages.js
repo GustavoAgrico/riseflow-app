@@ -41,7 +41,7 @@ const ROLE_ON_PAGE = {
     default: 'Ajudo a vender: priorizo leads e preparo o próximo passo de cada negócio.',
   },
   prospector: {
-    '/prospeccao': 'Busco leads novos no Google Maps (no crédito grátis) e trago os melhores com telefone.',
+    '/prospeccao': 'Busco empresas na Base CNPJ (grátis) ou no Maps, guardo tudo em Meus leads e, se você quiser, repito a busca sozinho e te aviso quando aparecer empresa nova.',
     default: 'Encontro leads novos e quem quer comprar nas conversas.',
   },
   agenda: {

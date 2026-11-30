@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   Search, Loader2, MapPin, Star, PhoneCall, Download, ExternalLink, CheckSquare, Square, AlertTriangle,
   Mail, Instagram, Globe, MessageCircle, Linkedin, Facebook, Sparkles, Target, ChevronDown, ChevronUp, Upload, FileText, Building2,
-  Ban, History, ShieldCheck, Trash2, EyeOff, Eye,
+  Ban, History, ShieldCheck, Trash2, EyeOff, Eye, Inbox,
 } from 'lucide-react'
 import { Layout } from '@components/Layout/Layout'
 import { CountUp, Segmented } from '@components/motion'
@@ -12,6 +12,9 @@ import { useAuth } from '@context/AuthContext'
 import { DEFAULT_PROFILE, scoreLead, TIER_COLORS } from '@lib/icp'
 import { parseLeadList } from '@lib/leadList'
 import { CnpjSearch } from '@components/Prospecting/CnpjSearch'
+import { SavedLeads } from '@components/Prospecting/SavedLeads'
+import { PinoWatches, PinoWatchForm } from '@components/Prospecting/PinoWatches'
+import { RiserAvatar } from '@components/Agents/RiserAvatar'
 
 // Aquisição de leads:
 //   - busca de empresas por segmento e cidade no Google Maps (servidor → Apify, só crédito grátis);
@@ -106,6 +109,13 @@ export const Prospecting = () => {
   const [searchLog, setSearchLog] = useState(null)
   const [exclusions, setExclusions] = useState(null)
   const [cnpjQuery, setCnpjQuery] = useState(null) // { params, meta, nextOffset, total, capped }
+  const [params, setParams] = useSearchParams()
+  const tab = ['leads', 'pino'].includes(params.get('aba')) ? params.get('aba') : 'buscar'
+  const setTab = (t) => setParams(prev => { const n = new URLSearchParams(prev); if (t === 'buscar') n.delete('aba'); else n.set('aba', t); return n }, { replace: true })
+  const [pinoForm, setPinoForm] = useState(false)
+  const [pinoRefresh, setPinoRefresh] = useState(0)
+  const [savedRefresh, setSavedRefresh] = useState(0)
+  const [saving, setSaving] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const fileRef = useRef(null)
   const profileLoaded = useRef(false)
@@ -339,14 +349,33 @@ export const Prospecting = () => {
   const selectTierA = () => setSel(new Set(rows.filter(r => r.tier === 'A' && selectable(r)).map(r => r.key)))
   const chosen = rows.filter(p => sel.has(p.key) && selectable(p))
 
+  // De qual busca veio (fica gravado em "Meus leads").
+  const searchLabel = () => (resultSource === 'cnpj' && cnpjQuery?.meta ? `${cnpjQuery.meta.label} · ${cnpjQuery.meta.locationLabel}`
+    : resultSource === 'lista' ? listName : [query, location].filter(Boolean).join(' · '))
+  const srcOf = () => (resultSource === 'lista' ? 'lista' : resultSource === 'cnpj' ? 'cnpj' : 'google_maps')
+  const payloadOf = (list) => list.map(p => ({ ...p, phone: p.phone || p.whatsapp, icpReasons: p.icpReasons.map(r => r.text) }))
+
+  // Guarda os selecionados em "Meus leads" sem importar para o CRM.
+  const saveToList = async () => {
+    const list = chosen.length ? chosen : visible.filter(p => !['excluido', 'repetido'].includes(p.screen?.status))
+    if (!list.length || saving) return
+    if (isDemoMode) { setNotice('Modo demo: a lista fica na sua conta.'); return }
+    setSaving(true); setErr(''); setNotice('')
+    try {
+      const { data } = await api.post('/prospecting/saved', { leads: payloadOf(list), source: srcOf(), searchLabel: searchLabel() }, { timeout: 60000 })
+      setNotice(`${data.added} lead${data.added !== 1 ? 's' : ''} salvo${data.added !== 1 ? 's' : ''} em Meus leads${data.updated ? ` · ${data.updated} já estava${data.updated !== 1 ? 'm' : ''} e ${data.updated !== 1 ? 'foram atualizados' : 'foi atualizado'}` : ''}.`)
+      setSavedRefresh(n => n + 1)
+    } catch (e) { setErr(errMsg(e)) }
+    setSaving(false)
+  }
+
   const importLeads = async (call) => {
     if (!chosen.length || importing) return
     setImporting(true); setErr(''); setNotice('')
     try {
-      const payload = chosen.map(p => ({ ...p, phone: p.phone || p.whatsapp, icpReasons: p.icpReasons.map(r => r.text) }))
+      const payload = payloadOf(chosen)
       const record = resultSource === 'lista' ? { name: listName, found: rows.length } : undefined
-      const src = resultSource === 'lista' ? 'lista' : resultSource === 'cnpj' ? 'cnpj' : 'google_maps'
-      const { data } = await api.post('/prospecting/import', { leads: payload, call, source: src, record }, { timeout: 60000 })
+      const { data } = await api.post('/prospecting/import', { leads: payload, call, source: srcOf(), record, searchLabel: searchLabel() }, { timeout: 60000 })
       const parts = [`${data.imported} importado${data.imported !== 1 ? 's' : ''} para o CRM`]
       if (data.excluded) parts.push(`${data.excluded} na lista de exclusão`)
       if (data.skipped) parts.push(`${data.skipped} já existia${data.skipped !== 1 ? 'm' : ''} ou sem telefone`)
@@ -355,6 +384,7 @@ export const Prospecting = () => {
       setNotice(parts.join(' · ') + '.')
       const done = new Set(chosen.map(p => p.key))
       setResults(list => list.map(p => (done.has(p.key) ? { ...p, inCrm: true } : p)))
+      setSavedRefresh(n => n + 1)
       setSel(new Set())
       setConfirmCall(false)
       loadQueue()
@@ -387,6 +417,13 @@ export const Prospecting = () => {
         </p>
       )}
 
+      {/* ── Abas: buscar | meus leads ── */}
+      <div style={{ marginBottom: 16 }}>
+        <Segmented label="Prospecção" accent="#FF6B35" options={[['buscar', 'Buscar'], ['leads', 'Meus leads'], ['pino', 'Pino automático']]} value={tab} onChange={setTab} />
+      </div>
+
+      {tab === 'leads' ? <SavedLeads demo={isDemoMode} refreshKey={savedRefresh} />
+        : tab === 'pino' ? <PinoWatches demo={isDemoMode} refreshKey={pinoRefresh} onSeeLeads={() => setTab('leads')} /> : (<>
       {/* ── Origem dos leads ── */}
       <div className="rf-panel" style={{ padding: 20, marginBottom: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
@@ -638,6 +675,18 @@ export const Prospecting = () => {
                 </table>
               </div>
 
+              {resultSource === 'cnpj' && cnpjQuery?.meta && !isDemoMode && (
+                pinoForm ? (
+                  <PinoWatchForm params={cnpjQuery.params} label={cnpjQuery.meta.label} locationLabel={cnpjQuery.meta.locationLabel}
+                    onCancel={() => setPinoForm(false)}
+                    onCreated={(w) => { setPinoForm(false); setPinoRefresh(n => n + 1); setNotice(`Busca automática "${w.name}" ativada. O Pino avisa quando achar empresas novas (veja na aba Pino automático).`) }} />
+                ) : (
+                  <button type="button" onClick={() => setPinoForm(true)} style={{ ...btn('transparent', '#FF6B35'), border: '1px dashed #FF6B3577', marginTop: 12 }}>
+                    <RiserAvatar kind="prospector" size={20} shadow={false} /> Pino, buscar isso automaticamente
+                  </button>
+                )
+              )}
+
               {resultSource === 'cnpj' && cnpjQuery?.hasMore && (
                 <div style={{ textAlign: 'center', marginTop: 12 }}>
                   <button type="button" onClick={() => searchCnpj(cnpjQuery.params, cnpjQuery.meta, true)} disabled={loadingMore}
@@ -651,6 +700,11 @@ export const Prospecting = () => {
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 16 }}>
                 <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>{chosen.length} selecionado{chosen.length !== 1 ? 's' : ''}</span>
                 <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" onClick={saveToList} disabled={saving || importing || !visible.length}
+                    title="Guarda na aba Meus leads sem importar para o CRM (selecionados, ou todos os visíveis se nada estiver selecionado)"
+                    style={{ ...btn('transparent', '#38BDF8'), border: '1px solid #38BDF866', opacity: (saving || importing || !visible.length) ? 0.5 : 1 }}>
+                    {saving ? <Loader2 size={15} className="animate-spin" /> : <Inbox size={15} />} Salvar em Meus leads{chosen.length ? ` (${chosen.length})` : ''}
+                  </button>
                   <button type="button" onClick={() => discard(chosen)} disabled={!chosen.length || importing}
                     title="Os selecionados vão para a lista de exclusão e não voltam em novas buscas"
                     style={{ ...btn('transparent', '#F87171'), border: '1px solid #EF444455', opacity: (!chosen.length || importing) ? 0.5 : 1 }}>
@@ -793,6 +847,7 @@ export const Prospecting = () => {
           </div>
         )}
       </div>
+      </>)}
     </Layout>
   )
 }
