@@ -89,6 +89,7 @@ export const NAV_GROUPS = [
       { id: 'flows', label: 'Fluxos', icon: 'GitBranch', path: '/flows', badge: 'NEW' },
       { id: 'automation', label: 'Automação', icon: 'Zap', path: '/automation' },
       { id: 'campaigns', label: 'Campanhas', icon: 'Megaphone', path: '/campaigns' },
+      { id: 'comment-dm', label: 'Comente e receba', icon: 'MessageCircleHeart', path: '/comente-receba', badge: 'NEW' },
       { id: 'templates', label: 'Templates', icon: 'FileText', path: '/templates' },
     ],
   },

@@ -52,6 +52,7 @@ export const PAGE_GUIDES = {
   '/agenda': { agent: 'agenda', title: 'Agenda que vende', text: 'Toda reunião deve terminar com o próximo passo marcado. Crie a tarefa de retorno ainda durante a conversa.' },
   '/hoje': { agent: 'agenda', title: 'Ordem do dia', text: 'Faça primeiro o que está atrasado, depois os retornos de leads quentes. Tarefas pequenas: resolva em menos de 2 minutos.' },
   '/prospeccao': { agent: 'prospector', title: 'Prospecção eficiente', text: 'Busque um nicho por vez e importe só quem tem telefone. Leads novos devem receber o primeiro contato no mesmo dia.' },
+  '/comente-receba': { agent: 'prospector', title: 'Comente e receba', text: 'Coloque na legenda do post "Comente QUERO que eu te mando no Direct" e crie o gatilho com a mesma palavra. Quem comentar recebe a mensagem na hora; acompanhe quantos responderam no funil do topo.' },
   '/agente-leads': { agent: 'comercial', title: 'Agente de Qualificação', text: 'Comece no modo "Aprovar antes": revise os follow-ups da aba Aprovar por alguns dias e, quando confiar nas mensagens, mude para Automático. A métrica é o número de leads qualificados por semana.' },
   '/vendas-ia': { agent: 'comercial', title: 'Piloto de Vendas', text: 'Atenda primeiro os cartões com nota mais alta. Avance o cartão (Contato → Proposta → Negociação) a cada passo: o funil do CRM acompanha sozinho.' },
   '/goals': { agent: 'metas', title: 'Meta que motiva', text: 'Divida a meta do mês pelos dias úteis: é o valor que precisa fechar por dia. Acompanhe no painel ao vivo.' },

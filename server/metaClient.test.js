@@ -55,7 +55,7 @@ describe('assinatura da Página', () => {
       if (params.subscribed_fields.includes('leadgen')) throw Object.assign(new Error('x'), { response: { data: { error: { message: '(#200) leads_retrieval' } } } })
       return { data: { success: true } }
     }
-    expect(await meta.subscribePage('p1', 't', post)).toBe('messages,messaging_postbacks,messaging_referrals')
+    expect(await meta.subscribePage('p1', 't', post)).toBe('messages,messaging_postbacks,messaging_referrals,feed')
     expect(tried).toEqual(meta.PAGE_FIELDS.slice(0, 2))
     await expect(meta.subscribePage('p1', 't', async () => { throw new Error('sem pages_manage_metadata') })).rejects.toThrow(/pages_manage_metadata/)
   })

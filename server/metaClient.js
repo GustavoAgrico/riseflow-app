@@ -14,6 +14,7 @@ const axios = require('axios')
 const { supabase, isConfigured } = require('./supabaseClient')
 const { saveIncomingMessage } = require('./inbox')
 const metaLeads = require('./metaLeads')
+const commentDm = require('./commentDm')
 const { decryptSecret } = require('./secretCrypto')
 const { emitToUser } = require('./realtime')
 
@@ -158,8 +159,15 @@ async function verifyPageToken(token) {
    leads_retrieval não estiver liberada, cai p/ só mensagens — o canal de
    conversa continua funcionando mesmo sem a captação de leads. */
 // Devolve os campos que ficaram assinados. Exige pages_manage_metadata; leadgen
-// exige também leads_retrieval + pages_manage_ads.
-const PAGE_FIELDS = ['messages,messaging_postbacks,messaging_referrals,leadgen', 'messages,messaging_postbacks,messaging_referrals', 'messages,messaging_postbacks']
+// exige também leads_retrieval + pages_manage_ads; feed (comentários da Página, usado pelo
+// "Comente e receba") exige pages_read_engagement.
+const PAGE_FIELDS = [
+  'messages,messaging_postbacks,messaging_referrals,leadgen,feed',
+  'messages,messaging_postbacks,messaging_referrals,feed',
+  'messages,messaging_postbacks,messaging_referrals,leadgen',
+  'messages,messaging_postbacks,messaging_referrals',
+  'messages,messaging_postbacks',
+]
 async function subscribePage(pageId, token, post = axios.post) {
   let lastErr = null
   for (const fields of PAGE_FIELDS) {
@@ -195,6 +203,12 @@ async function handleWebhookEvent(body) {
     // Lead Ads (formulário do tráfego pago) chegam em entry.changes[] com
     // field='leadgen'. Busca os dados e salva no CRM (fire-and-forget).
     for (const change of entry.changes || []) {
+      // Comentários (Instagram: comments; Facebook: feed/comment) → "Comente e receba no Direct".
+      if (change.field === 'comments' || change.field === 'feed') {
+        commentDm.handleComment({ page, channel, change })
+          .catch((e) => console.error('[comente-receba]', e?.message ?? e))
+        continue
+      }
       if (change.field !== 'leadgen') continue
       const v = change.value || {}
       if (page.token) {
@@ -456,8 +470,13 @@ async function syncConversations({ pageId, token, channel, userId }) {
   return { conversations: convCount, messages: msgCount }
 }
 
+// Página conectada de uma conta (para listar posts no "Comente e receba").
+function pageOf(userId, channel) {
+  return [...pages.values()].find((p) => String(p.userId) === String(userId) && p.channel === channel) || null
+}
+
 module.exports = {
-  init, registerPage, unregisterPagesOf, getStatus, verifyPageToken, subscribePage,
+  pageOf, init, registerPage, unregisterPagesOf, getStatus, verifyPageToken, subscribePage,
   handleWebhookEvent, sendTextTo, resumePages, isMetaNumber, emitIntegrationConnected,
   getFollowerCount, syncConversations, fetchInstagramAccount, resolveEntry, PAGE_FIELDS,
 }

@@ -43,6 +43,9 @@ async function saveIncomingMessage({ userId, phone, name, text, channel = 'chat'
     // Agente de Qualificação: lê a resposta contra o roteiro do nicho (só se a conta ligou).
     require('./leadAgent/agent').onInbound({ userId, phone, name, text, channel: channel === 'chat' ? 'whatsapp' : channel })
       .catch((err) => console.warn('[agente-leads]', err?.message ?? err))
+    // Resposta a um Direct do "Comente e receba" → conta como conversa iniciada.
+    require('./commentDm').onInbound({ userId, phone })
+      .catch((err) => console.warn('[comente-receba]', err?.message ?? err))
     // "SAIR"/"PARAR": o número entra na lista de exclusão da prospecção.
     require('./prospecting/quality').maybeOptOut({ userId, phone, text })
       .catch((err) => console.warn('[prospecção] opt-out', err?.message ?? err))

@@ -10,6 +10,7 @@ export const PAGE_AGENTS = {
   '/clients': ['comercial', 'atendente'],
   '/vendas-ia': ['comercial', 'prospector'],
   '/agente-leads': ['comercial', 'atendente'],
+  '/comente-receba': ['prospector', 'atendente'],
   '/funnel': ['comercial', 'analista'],
   '/proposals': ['comercial'],
   '/prospeccao': ['prospector'],
