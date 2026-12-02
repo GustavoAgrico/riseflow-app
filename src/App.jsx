@@ -18,6 +18,7 @@ import { PipelineBoard } from '@pages/PipelineBoard'
 import { Billing } from '@pages/Billing'
 import { Projects } from '@pages/Projects'
 import { SalesPilot } from '@pages/SalesPilot'
+import { LeadAgent } from '@pages/LeadAgent'
 import { Calls } from '@pages/Calls'
 import { Integrations } from '@pages/Integrations'
 import { Analytics } from '@pages/Analytics'
@@ -192,6 +193,7 @@ function App() {
               <Route path="/billing" element={<PrivateRoute><Billing /></PrivateRoute>} />
               <Route path="/projetos" element={<PrivateRoute><Projects /></PrivateRoute>} />
               <Route path="/vendas-ia" element={<PrivateRoute><SalesPilot /></PrivateRoute>} />
+              <Route path="/agente-leads" element={<PrivateRoute><LeadAgent /></PrivateRoute>} />
               <Route path="/calls" element={<PrivateRoute><Calls /></PrivateRoute>} />
               <Route path="/clients" element={<PrivateRoute><Clients /></PrivateRoute>} />
               <Route path="/campaigns" element={<PrivateRoute><Campaigns /></PrivateRoute>} />

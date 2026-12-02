@@ -40,6 +40,7 @@ const aiCallQueue = require('./aiCallQueue')
 const agentsRoutes = require('./routes/agents')
 const approvalsRoutes = require('./routes/approvals')
 const salesPilotRoutes = require('./routes/salesPilot')
+const leadAgentRoutes = require('./routes/leadAgent')
 const teamRoutes = require('./routes/team')
 const agentsWorker = require('./agents/worker')
 const { userRoom } = require('./realtime')
@@ -358,6 +359,7 @@ app.use('/api/ai-call-settings', auth, aiCallSettingsRoutes)
 app.use('/api/agents', auth, agentsRoutes)
 app.use('/api/approvals', auth, approvalsRoutes)
 app.use('/api/sales-pilot', auth, salesPilotRoutes)
+app.use('/api/lead-agent', auth, leadAgentRoutes)
 app.use('/api/team', auth, teamRoutes)
 app.use('/api/rest/v1', auth, restProxy)
 app.use('/api/org', auth, orgRoutes)
@@ -409,6 +411,7 @@ server.listen(PORT, () => {
     require('./prospecting/watcher').start() // busca automática do Pino
     require('./insights/memory').start()      // análise de conversas + memória do cliente
     require('./crm/automations').start()      // gatilhos do CRM (fila em crm_automation_runs)
+    require('./leadAgent/agent').start()      // agente de qualificação e follow-up (ciclo de 5 min)
     aiCallQueue.start()
     agentsWorker.start()
   }
