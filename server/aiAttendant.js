@@ -173,9 +173,9 @@ async function aiRespond({ jid, text, pushName, fromMe, userId: ownerId }) {
     }
     const maxTokens = actionsMode !== 'off' ? 450 : 300
 
-    // Gratuitos primeiro (Gemini → Groq), pagos como fallback (OpenAI → Claude).
-    let response = await askGemini(settings.gemini_key, systemPrompt, text, maxTokens)
-    if (!response) response = await askGroq(settings.groq_key, systemPrompt, text, maxTokens)
+    // Gratuitos primeiro (Groq ~1 s → Gemini), pagos como fallback (OpenAI → Claude).
+    let response = await askGroq(settings.groq_key, systemPrompt, text, maxTokens)
+    if (!response) response = await askGemini(settings.gemini_key, systemPrompt, text, maxTokens)
     if (!response) response = await askOpenAI(settings.openai_key, systemPrompt, text, maxTokens)
     if (!response) response = await askClaude(settings.anthropic_key, systemPrompt, text, maxTokens)
     if (!response) {

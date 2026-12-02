@@ -1,13 +1,13 @@
 // Provedores de IA com tier gratuito (Gemini e Groq). Usados pelo atendente automático
 // (aiAttendant.js) e pelo /api/ai/chat (aiProvider.js). Nunca lançam: falha → null.
 const axios = require('axios')
-const { pickGeminiModel, forgetGeminiModel } = require('./geminiModels')
+const { pickGeminiModel, forgetGeminiModel, noteGeminiFailure, geminiPausedFor } = require('./geminiModels')
 
 // Google Gemini — tier gratuito (chave do Google AI Studio). O modelo é o "flash" estável mais
 // novo que a chave enxerga (geminiModels.js): nomes fixos quebram quando o Google aposenta um.
 // Os modelos novos raciocinam antes de responder: +1024 tokens de folga para o raciocínio.
 async function askGemini(key, systemPrompt, userMessage, maxTokens = 300) {
-  if (!key) return null
+  if (!key || geminiPausedFor(key)) return null // em pausa (limite/sobrecarga): vai direto ao Groq
   try {
     const model = await pickGeminiModel(key)
     const { data } = await axios.post(
@@ -23,7 +23,9 @@ async function askGemini(key, systemPrompt, userMessage, maxTokens = 300) {
     return text || null
   } catch (e) {
     if (e.response?.status === 404) forgetGeminiModel(key)
-    console.warn('[IA] Gemini falhou:', e.response?.data?.error?.message ?? e.message)
+    const paused = noteGeminiFailure(key, e)
+    const msg = String(e.response?.data?.error?.message ?? e.message).split('\n')[0].slice(0, 160)
+    console.warn(`[IA] Gemini falhou (${e.response?.status || 'rede'}): ${msg}${paused ? ` — pausado ${Math.round(paused / 1000)} s` : ''}`)
     return null
   }
 }

@@ -35,4 +35,33 @@ function forgetGeminiModel(key) {
   cache.delete(crypto.createHash('sha1').update(String(key)).digest('hex'))
 }
 
-module.exports = { pickGeminiModel, forgetGeminiModel, FALLBACK_MODEL }
+// Pausa do Gemini por chave. No plano gratuito o Google limita a poucas chamadas por minuto
+// (429, "retry in 52s") e às vezes fica sobrecarregado (503). Insistir a cada mensagem só
+// soma espera antes do Groq responder: durante a pausa a chave é pulada direto.
+const cooling = new Map() // hash da chave → até quando pular
+const idOf = (key) => crypto.createHash('sha1').update(String(key)).digest('hex')
+
+function pauseMsFor(status, message = '', details = []) {
+  if (status === 429) {
+    const info = (details || []).find(d => /RetryInfo/.test(d?.['@type'] || ''))
+    const s = Number(String(info?.retryDelay || '').replace(/s$/, '')) || Number((/retry in ([\d.]+)s/i.exec(message) || [])[1])
+    return Math.min(10 * 60_000, Math.max(15_000, Math.ceil((s || 60) * 1000)))
+  }
+  if (status === 503 || status === 500) return 30_000
+  return 0
+}
+
+// Recebe o erro do axios; devolve quantos ms a chave ficará pausada (0 = sem pausa).
+function noteGeminiFailure(key, err, now = Date.now()) {
+  const ms = pauseMsFor(err?.response?.status, err?.response?.data?.error?.message, err?.response?.data?.error?.details)
+  if (key && ms) cooling.set(idOf(key), now + ms)
+  return ms
+}
+
+function geminiPausedFor(key, now = Date.now()) {
+  const until = cooling.get(idOf(key)) || 0
+  if (until <= now) { cooling.delete(idOf(key)); return 0 }
+  return until - now
+}
+
+module.exports = { pickGeminiModel, forgetGeminiModel, FALLBACK_MODEL, noteGeminiFailure, geminiPausedFor, pauseMsFor }

@@ -89,11 +89,12 @@ async function chatComplete({ userId, provider, systemPrompt, userMessage, tempe
   const addOpenAI = (p) => { if (keys.openai_key)    attempts.push({ kind: 'openai', provider: p, apiKey: keys.openai_key }) }
   const addClaude = (p) => { if (keys.anthropic_key) attempts.push({ kind: 'claude', provider: p, apiKey: keys.anthropic_key }) }
   const addFree = () => {
-    if (keys.gemini_key) attempts.push({ kind: 'gemini', provider: 'Gemini', apiKey: keys.gemini_key })
+    // Groq primeiro (~1 s); Gemini (plano grátis: 5 chamadas/min, 10–17 s) de reserva.
     if (keys.groq_key) attempts.push({ kind: 'groq', provider: 'Groq', apiKey: keys.groq_key })
+    if (keys.gemini_key) attempts.push({ kind: 'gemini', provider: 'Gemini', apiKey: keys.gemini_key })
   }
 
-  // O provedor pedido primeiro; depois os gratuitos (Gemini/Groq) e o outro pago como reserva.
+  // O provedor pedido primeiro; depois os gratuitos (Groq/Gemini) e o outro pago como reserva.
   if (reqIsClaude) { addClaude(requested); addFree(); addOpenAI('OpenAI GPT-4o-mini') }
   else if (requested.startsWith('OpenAI')) { addOpenAI(requested); addFree(); addClaude('Claude Sonnet') }
   else { addFree(); addOpenAI('OpenAI GPT-4o-mini'); addClaude('Claude Sonnet') }

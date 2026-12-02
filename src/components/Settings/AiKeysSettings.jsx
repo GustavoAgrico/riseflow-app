@@ -54,7 +54,7 @@ export function AiKeysSettings({ disabled = false }) {
   return (
     <div>
       <div className="flex items-center gap-2 flex-wrap mb-4">
-        <p className="text-sm text-slate-400 flex-1 min-w-[220px]">Os agentes usam primeiro as gratuitas (Gemini, Groq) e as pagas só como reserva.</p>
+        <p className="text-sm text-slate-400 flex-1 min-w-[220px]">Os agentes usam primeiro as gratuitas (Groq, depois Gemini) e as pagas só como reserva.</p>
         <button type="button" onClick={testAll} disabled={!!busy} className="btn-secondary flex items-center gap-2 text-sm disabled:opacity-50">
           {busy === 'test' ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Testar todas
         </button>

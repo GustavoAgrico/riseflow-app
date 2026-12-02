@@ -61,7 +61,7 @@ describe('ordem dos provedores dos agentes', () => {
   const keys = { gemini_key: 'g', groq_key: 'q', anthropic_key: 'a', openai_key: 'o' }
   const adapters = { gemini: {}, groq: {}, groq_qwen: {}, groq_fast: {}, claude: {}, openai: {} }
   it('padrão antigo ["claude","openai"] vira a ordem grátis', () => {
-    expect(orderFor(['claude', 'openai'], keys, adapters)).toEqual(['gemini', 'groq', 'groq_qwen', 'groq_fast', 'claude', 'openai'])
+    expect(orderFor(['claude', 'openai'], keys, adapters)).toEqual(['groq', 'groq_qwen', 'groq_fast', 'gemini', 'claude', 'openai'])
   })
   it('ordem escolhida de propósito é respeitada', () => {
     expect(orderFor(['openai'], keys, adapters)[0]).toBe('openai')
@@ -74,15 +74,15 @@ describe('ordem dos provedores dos agentes', () => {
 describe('/api/ai/chat e gerar mensagem: grátis primeiro', () => {
   const stub = (rel, exportsObj) => { const p = require.resolve(rel); require.cache[p] = { id: p, filename: p, loaded: true, exports: exportsObj } }
   afterAll(() => { for (const m of ['./aiKeys', './aiFree', './aiProvider']) delete require.cache[require.resolve(m)] })
-  it('sem pedir provedor: Gemini primeiro; Claude/OpenAI quebradas não atrapalham', async () => {
+  it('sem pedir provedor: Groq primeiro; Claude/OpenAI quebradas não atrapalham', async () => {
     const calls = []
     stub('./aiKeys', { getKeys: async () => ({ gemini_key: 'g', groq_key: 'q', anthropic_key: 'bad', openai_key: null }) })
-    stub('./aiFree', { askGemini: async (k, s, t) => { calls.push(['gemini', t]); return 'oi do gemini' }, askGroq: async () => { calls.push(['groq']); return 'oi do groq' } })
+    stub('./aiFree', { askGemini: async (k, s, t) => { calls.push(['gemini', t]); return 'oi do gemini' }, askGroq: async (k, s, t) => { calls.push(['groq', t]); return 'oi do groq' } })
     delete require.cache[require.resolve('./aiProvider')]
     const { chatComplete } = require('./aiProvider')
     const r = await chatComplete({ userId: 'u1', provider: 'auto', systemPrompt: 's', userMessage: 'quero preço', conversationHistory: [{ direction: 'inbound', content: 'olá' }] })
-    expect(r).toEqual({ success: true, response: 'oi do gemini' })
-    expect(calls[0][0]).toBe('gemini')
+    expect(r).toEqual({ success: true, response: 'oi do groq' })
+    expect(calls[0][0]).toBe('groq')
     expect(calls[0][1]).toContain('Cliente: olá')
   })
   it('sem nenhuma chave: mensagem clara', async () => {
