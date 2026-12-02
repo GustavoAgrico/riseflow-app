@@ -172,8 +172,8 @@ export const Agenda = () => {
   const handleNewClient = useCallback(async (name) => {
     if (isDemoMode) return
     try {
-      const { data } = await api.post('/clients', { name, status: 'active' })
-      setClients(prev => [...prev, data])
+      const { data } = await api.post('/clients', { name, status: 'active', onDuplicate: 'return' })
+      setClients(prev => (prev.some(c => c.id === data.id) ? prev : [...prev, data]))
       setMeetingForm(f => ({ ...f, client_name: data.name, client_id: data.id }))
     } catch { setMeetingForm(f => ({ ...f, client_name: name, client_id: null })) }
   }, [isDemoMode])

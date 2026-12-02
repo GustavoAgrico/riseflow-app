@@ -58,7 +58,7 @@ export const Reports = () => {
       const cur = map.get(key) || { name: key, leads: 0, won: 0, lost: 0, pipeline: 0, wonValue: 0 }
       cur.leads++
       const val = Number(c.value) || 0
-      if (wonKeys.has(c.stage)) { cur.won++; cur.wonValue += val }
+      if (wonKeys.has(c.stage)) { cur.won++; cur.wonValue += c.won_value != null ? Number(c.won_value) || 0 : val }
       else if (lostKeys.has(c.stage)) { cur.lost++ }
       else { cur.pipeline += val }
       map.set(key, cur)

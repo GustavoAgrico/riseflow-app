@@ -1,6 +1,7 @@
 const { Router } = require('express')
 const { supabase, isConfigured } = require('../supabaseClient')
 const { emitSalesUpdate } = require('../realtime')
+const crm = require('../crm/core')
 
 const router = Router()
 
@@ -161,10 +162,74 @@ router.get('/', guard, async (req, res) => {
   }
 })
 
+// Campos que o navegador não escolhe (identidade, dono, datas automáticas).
+const LOCKED = ['id', 'user_id', 'organization_id', 'created_at', 'won_at', 'lost_at']
+function cleanFields(body = {}) {
+  const { owner, allowDuplicate, onDuplicate, ...fields } = body
+  for (const k of LOCKED) delete fields[k]
+  if ('lost_reason' in fields && fields.lost_reason != null && !crm.LOSS_REASONS[fields.lost_reason]) fields.lost_reason = 'outro'
+  if ('lost_note' in fields) fields.lost_note = fields.lost_note ? String(fields.lost_note).slice(0, 500) : null
+  if ('won_value' in fields) fields.won_value = fields.won_value === '' || fields.won_value == null ? null : Math.max(0, Number(fields.won_value) || 0)
+  if ('expected_close' in fields) fields.expected_close = /^\d{4}-\d{2}-\d{2}$/.test(String(fields.expected_close || '')) ? fields.expected_close : null
+  return fields
+}
+
+// ── Duplicados, mesclar, histórico e sugestões (supabase/crm_core.sql) ──
+router.get('/check-duplicate', guard, async (req, res) => {
+  try {
+    const { phone, email, cnpj, exclude } = req.query
+    res.json({ duplicates: await crm.checkDuplicates(resolveOwner(req), { phone, email, cnpj }, exclude || null) })
+  } catch (e) { res.status(500).json({ error: e.message }) }
+})
+
+router.get('/duplicates', guard, async (req, res) => {
+  try { res.json({ groups: await crm.findGroups(resolveOwner(req)) }) } catch (e) { res.status(500).json({ error: e.message }) }
+})
+
+router.post('/merge', guard, async (req, res) => {
+  try {
+    const userId = resolveOwner(req)
+    const out = await crm.merge(userId, req.body?.keepId, req.body?.mergeIds)
+    emitSalesUpdate(userId, 'clients')
+    res.json(out)
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }) }
+})
+
+async function stageLabeler(userId) {
+  const { data } = await supabase.from('pipeline_stages').select('key, label').eq('user_id', userId)
+  const map = new Map((data || []).map(s => [s.key, s.label]))
+  const def = { lead: 'Novo Lead', qual: 'Qualificado', prop: 'Proposta', neg: 'Negociação', closed: 'Fechado', lost: 'Perdido' }
+  return (k) => map.get(k) || def[k] || k || '—'
+}
+
+router.get('/:id/timeline', guard, async (req, res) => {
+  try {
+    const userId = resolveOwner(req)
+    res.json(await crm.timeline(userId, req.params.id, await stageLabeler(userId)))
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }) }
+})
+
+router.get('/:id/loss-suggestion', guard, async (req, res) => {
+  try { res.json({ suggestions: await crm.lossSuggestion(resolveOwner(req), req.params.id), reasons: crm.LOSS_REASONS }) }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }) }
+})
+
+router.get('/:id/close-suggestion', guard, async (req, res) => {
+  try { res.json(await crm.closeSuggestion(resolveOwner(req), req.params.id)) } catch (e) { res.status(e.status || 500).json({ error: e.message }) }
+})
+
 router.post('/', guard, async (req, res) => {
   try {
     const userId = resolveOwner(req)
-    const { owner, ...fields } = req.body
+    const fields = cleanFields(req.body)
+    // Duplicado (telefone, e-mail ou CNPJ): a tela decide; importação pula; criação rápida reaproveita.
+    if (!req.body?.allowDuplicate) {
+      const dups = await crm.checkDuplicates(userId, { phone: fields.phone, email: fields.email, cnpj: fields.source_meta?.cnpj })
+      if (dups.length) {
+        if (req.body?.onDuplicate === 'return') return res.json({ ...dups[0], duplicateOf: true })
+        return res.status(409).json({ error: `Já existe: ${dups[0].name} (${dups[0].why.join(', ')}).`, duplicates: dups })
+      }
+    }
     const { data, error } = await supabase
       .from('clients')
       .insert({ status: 'active', ...fields, user_id: userId })
@@ -181,7 +246,7 @@ router.post('/', guard, async (req, res) => {
 router.patch('/:id', guard, async (req, res) => {
   try {
     const userId = resolveOwner(req)
-    const { owner, user_id, ...fields } = req.body
+    const fields = cleanFields(req.body)
     const { data, error } = await supabase
       .from('clients')
       .update(fields)
