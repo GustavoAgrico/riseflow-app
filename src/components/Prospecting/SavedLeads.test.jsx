@@ -9,6 +9,8 @@ const { api, state } = vi.hoisted(() => {
     state.calls.push({ method, url, body })
     if (method === 'GET' && url === '/prospecting/saved' && state.failNext) { state.failNext = false; return Promise.reject(new Error('Não foi possível falar com o servidor agora.')) }
     if (method === 'GET' && url === '/prospecting/saved') return Promise.resolve({ data: { rows: state.rows, hasMore: false, counts: { total: state.rows.length, novo: 1, contatado: 0, importado: 1, descartado: 0 } } })
+    if (url === '/prospecting/diagnoses') return Promise.resolve({ data: { results: state.diagnoses || [] } })
+    if (url === '/prospecting/diagnose') return Promise.resolve({ data: { results: body.leads.map(l => ({ key: l.key, score: 40, fit: 'baixo', source: 'regras', opportunities: [], risks: ['MEI'], opening: null, signals: {} })) } })
     if (url === '/prospecting/saved/import') return Promise.resolve({ data: { imported: 1, skipped: 0, excluded: 0 } })
     if (url === '/prospecting/watches') return Promise.resolve({ data: { watches: state.watches || [] } })
     if (url.endsWith('/run')) return Promise.resolve({ data: { found: 3, tierA: 1 } })
@@ -37,7 +39,7 @@ const ROWS = [
 ]
 const wrap = (ui) => render(<MemoryRouter>{ui}</MemoryRouter>)
 
-beforeEach(() => { state.calls.length = 0; state.rows = ROWS; state.mobile = false; state.watches = [] })
+beforeEach(() => { state.calls.length = 0; state.rows = ROWS; state.mobile = false; state.watches = []; state.diagnoses = [] })
 
 describe('Meus leads', () => {
   it('sem conexão: mostra o aviso e "Tentar de novo" recarrega e limpa o erro', async () => {
@@ -79,6 +81,20 @@ describe('Meus leads', () => {
     expect(screen.getByText(/o CRM não muda/)).toBeInTheDocument()
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Excluir' }).at(-1)) })
     expect(state.calls.find(c => c.method === 'DELETE')).toMatchObject({ url: '/prospecting/saved', body: { ids: ['L1'] } })
+  })
+
+  it('mostra diagnósticos já feitos e diagnostica os selecionados', async () => {
+    state.rows = ROWS.map((r, i) => ({ ...r, key: `k${i}` }))
+    state.diagnoses = [{ key: 'L1', score: 77, fit: 'alto', source: 'ia', summary: 'Bom encaixe', opportunities: ['Sem agendamento online'], risks: [], opening: 'Oi, tudo bem?', signals: {} }]
+    wrap(<SavedLeads />)
+    fireEvent.click(await screen.findByRole('button', { name: /Diagnóstico: nota 77/ }))
+    expect(screen.getByRole('region', { name: 'Diagnóstico de Clínica Sorriso' })).toHaveTextContent('Oi, tudo bem?')
+    expect(state.calls.find(c => c.url === '/prospecting/diagnoses').body.leads[0]).toMatchObject({ key: 'L1', leadKey: 'k0', name: 'Clínica Sorriso' })
+
+    fireEvent.click(screen.getByLabelText('Selecionar Contábil X'))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Diagnóstico IA/ })) })
+    expect(state.calls.find(c => c.url === '/prospecting/diagnose').body.leads).toEqual([expect.objectContaining({ key: 'L2', leadKey: 'k1' })])
+    expect(await screen.findByRole('button', { name: /Diagnóstico: nota 40, encaixe baixo/ })).toBeInTheDocument()
   })
 
   it('no celular vira cartões', async () => {

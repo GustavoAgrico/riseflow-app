@@ -213,7 +213,7 @@ async function checkWhatsApp(userId, phonesIn, { baileys }) {
 }
 
 // ── Perfil e histórico ──────────────────────────────────────────────────────
-const PROFILE_FIELDS = { segments: 'str', cities: 'str', minRating: 'num', minReviews: 'num', needPhone: 'bool', needEmail: 'bool', needInstagram: 'bool', needSite: 'bool', needWhatsapp: 'bool' }
+const PROFILE_FIELDS = { segments: 'str', cities: 'str', minRating: 'num', minReviews: 'num', needPhone: 'bool', needEmail: 'bool', needInstagram: 'bool', needSite: 'bool', needWhatsapp: 'bool', offer: 'str' }
 function cleanProfile(p = {}) {
   const out = {}
   for (const [k, t] of Object.entries(PROFILE_FIELDS)) {

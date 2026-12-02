@@ -4,12 +4,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  Loader2, Search, CheckSquare, Square, Download, ShieldCheck, Ban, Trash2, PhoneCall, Inbox, ExternalLink, MapPin, Database, Map as MapIcon, FileText,
+  Loader2, Search, CheckSquare, Square, Download, ShieldCheck, Ban, Trash2, PhoneCall, Inbox, ExternalLink, MapPin, Database, Map as MapIcon, FileText, Wand2,
 } from 'lucide-react'
 import api from '@services/api'
 import { Segmented } from '@components/motion'
 import { useIsMobile } from '@hooks/useIsMobile'
 import { TIER_COLORS } from '@lib/icp'
+import { DiagnosisBadge, DiagnosisPanel } from './LeadDiagnosis'
 
 export const STATUS = {
   novo: ['Novo', '#38BDF8'],
@@ -24,6 +25,13 @@ const btn = (bg, color = '#fff', off = false) => ({ background: bg, color, borde
 const input = { boxSizing: 'border-box', padding: '8px 12px', border: '1px solid var(--border)', borderRadius: 10, fontSize: 13, outline: 'none', color: 'var(--ink-1)', background: 'var(--card)', fontFamily: 'inherit' }
 const errMsg = e => e?.response?.data?.error || e?.message || 'Erro inesperado'
 const fmtDate = t => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+// Linha de "Meus leads" → formato do Diagnóstico IA (key = id da linha; leadKey = chave salva).
+export const savedForDiag = r => ({
+  key: r.id, leadKey: r.key, name: r.name, website: r.website || '', rating: r.data?.rating ?? null, reviews: r.data?.reviews ?? null,
+  category: r.category || '', city: r.city || '', state: r.state || '', instagram: r.instagram || '',
+  hasWhatsapp: typeof r.has_whatsapp === 'boolean' ? r.has_whatsapp : null, cnpj: r.cnpj || '', placeId: r.data?.placeId || null,
+  phone: r.phone || '', company: r.data?.company || null,
+})
 const phoneText = p => { const d = String(p || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : p || '' }
 
 export function toCsv(rows) {
@@ -48,6 +56,8 @@ export function SavedLeads({ demo = false, refreshKey = 0 }) {
   const [err, setErr] = useState('')
   const [notice, setNotice] = useState('')
   const [confirmDel, setConfirmDel] = useState(false)
+  const [diag, setDiag] = useState({}) // id da linha → diagnóstico por IA
+  const [openDiag, setOpenDiag] = useState(null)
   const seq = useRef(0)
 
   const load = useCallback(async (append = false) => {
@@ -68,6 +78,20 @@ export function SavedLeads({ demo = false, refreshKey = 0 }) {
   // Filtros mudam → recarrega (texto com pausa).
   useEffect(() => { const t = setTimeout(() => load(false), q ? 300 : 0); return () => clearTimeout(t) // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, source, tier, q, refreshKey, demo])
+
+  // Diagnósticos já feitos para os leads da lista.
+  useEffect(() => {
+    if (demo || !rows?.length) return
+    let alive = true
+    const missing = rows.filter(r => !diag[r.id] && r.key)
+    if (!missing.length) return
+    api.post('/prospecting/diagnoses', { leads: missing.map(savedForDiag) }).then(({ data }) => {
+      if (!alive || !data?.results?.length) return
+      setDiag(m => { const n = { ...m }; for (const d of data.results) n[d.key] = d; return n })
+    }).catch(() => {})
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, demo])
 
   const chosen = useMemo(() => (rows || []).filter(r => sel.has(r.id)), [rows, sel])
   const allOn = rows?.length > 0 && rows.every(r => sel.has(r.id))
@@ -92,6 +116,25 @@ export function SavedLeads({ demo = false, refreshKey = 0 }) {
     }
     return { yes, no }
   }, r => `WhatsApp validado: ${r.yes} com WhatsApp, ${r.no} sem.`)
+  const diagnose = async (list, force = false) => {
+    const todo = list.slice(0, 20)
+    if (!todo.length) return
+    setBusy(force ? `diag-${todo[0].id}` : 'diag'); setErr(''); setNotice('')
+    let made = 0, limited = 0
+    try {
+      for (let i = 0; i < todo.length; i += 5) {
+        const { data } = await api.post('/prospecting/diagnose', { leads: todo.slice(i, i + 5).map(savedForDiag), force }, { timeout: 150000 })
+        setDiag(m => { const n = { ...m }; for (const d of data.results || []) n[d.key] = d; return n })
+        made += (data.results || []).length; limited += data.limited || 0
+        if (data.limited) break
+      }
+      if (todo.length === 1) setOpenDiag(todo[0].id)
+      setNotice(`${made} lead${made !== 1 ? 's' : ''} diagnosticado${made !== 1 ? 's' : ''}${limited ? ` · limite de 60 por hora atingido (${limited} ficaram para depois)` : ''}.`)
+    } catch (e) {
+      setErr(e?.response?.data?.code === 'migration_missing' ? 'Para usar o Diagnóstico IA, rode a migração supabase/lead_diagnoses.sql no Supabase.' : errMsg(e))
+    }
+    setBusy('')
+  }
   const remove = () => act('del', () => api.delete('/prospecting/saved', { data: { ids } }), `${ids.length} lead${ids.length !== 1 ? 's' : ''} excluído${ids.length !== 1 ? 's' : ''} da lista.`).then(() => setConfirmDel(false))
   const exportCsv = () => {
     const list = chosen.length ? chosen : rows || []
@@ -163,6 +206,7 @@ export function SavedLeads({ demo = false, refreshKey = 0 }) {
           <b style={{ fontSize: 13, color: 'var(--ink-1)', marginRight: 4 }}>{chosen.length} selecionado{chosen.length !== 1 ? 's' : ''}</b>
           <button type="button" onClick={importNow} disabled={off} style={btn('#FF6B35', '#fff', off)}>{busy === 'import' ? <Loader2 size={13} className="animate-spin" /> : <PhoneCall size={13} />} Importar para o CRM</button>
           <button type="button" onClick={checkWa} disabled={off} style={btn('transparent', '#25D366', off)}>{busy === 'wa' ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={13} />} Validar WhatsApp</button>
+          <button type="button" onClick={() => diagnose(chosen.filter(r => !diag[r.id]).length ? chosen.filter(r => !diag[r.id]) : chosen)} disabled={off} title="Nota de encaixe 0–100, oportunidades e sugestão de abertura (até 20 por vez)" style={btn('transparent', '#A78BFA', off)}>{busy === 'diag' ? <Loader2 size={13} className="animate-spin" /> : <Wand2 size={13} />} Diagnóstico IA</button>
           <button type="button" onClick={() => setStatusTo('contatado')} disabled={off} style={btn('transparent', '#A78BFA', off)}>Marcar contatado</button>
           <button type="button" onClick={() => setStatusTo('descartado')} disabled={off} style={btn('transparent', '#F87171', off)}><Ban size={13} /> Descartar</button>
           <button type="button" onClick={exportCsv} style={btn('transparent', 'var(--ink-1)')}><Download size={13} /> CSV</button>
@@ -199,8 +243,12 @@ export function SavedLeads({ demo = false, refreshKey = 0 }) {
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
                 {r.phone && <a href={`tel:${r.phone}`} style={{ fontSize: 13, color: 'var(--ink-1)', fontVariantNumeric: 'tabular-nums' }}>{phoneText(r.phone)}</a>}
                 <Wa r={r} /><Src r={r} />
+                {diag[r.id] && <DiagnosisBadge d={diag[r.id]} open={openDiag === r.id} onClick={() => setOpenDiag(k => (k === r.id ? null : r.id))} />}
                 <span style={{ marginLeft: 'auto' }}><RowStatus r={r} /></span>
               </div>
+              {diag[r.id] && openDiag === r.id && (
+                <div style={{ marginTop: 10 }}><DiagnosisPanel d={diag[r.id]} name={r.name} redoing={busy === `diag-${r.id}`} onRedo={() => diagnose([r], true)} /></div>
+              )}
             </div>
           ))}
         </div>
@@ -217,9 +265,13 @@ export function SavedLeads({ demo = false, refreshKey = 0 }) {
             </thead>
             <tbody>
               {rows.map(r => (
-                <tr key={r.id} style={{ opacity: r.status === 'descartado' ? 0.6 : 1 }}>
+                <React.Fragment key={r.id}>
+                <tr style={{ opacity: r.status === 'descartado' ? 0.6 : 1 }}>
                   <td style={td}><Check r={r} /></td>
-                  <td style={td}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><TierBadge r={r} />{r.icp_score != null && <b style={{ fontVariantNumeric: 'tabular-nums' }}>{r.icp_score}</b>}</span></td>
+                  <td style={td}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><TierBadge r={r} />{r.icp_score != null && <b style={{ fontVariantNumeric: 'tabular-nums' }}>{r.icp_score}</b>}</span>
+                    {diag[r.id] && <div><DiagnosisBadge d={diag[r.id]} open={openDiag === r.id} onClick={() => setOpenDiag(k => (k === r.id ? null : r.id))} /></div>}
+                  </td>
                   <td style={{ ...td, minWidth: 220 }}>
                     <div style={{ fontWeight: 700, color: 'var(--ink-1)' }}>{r.name}</div>
                     <div style={{ fontSize: 11.5, color: 'var(--ink-4)' }}>{r.category || '—'}{r.search_label ? ` · busca: ${r.search_label}` : ''}</div>
@@ -233,6 +285,12 @@ export function SavedLeads({ demo = false, refreshKey = 0 }) {
                   <td style={{ ...td, color: 'var(--ink-3)', whiteSpace: 'nowrap' }}>{fmtDate(r.created_at)}</td>
                   <td style={td}><RowStatus r={r} /></td>
                 </tr>
+                {diag[r.id] && openDiag === r.id && (
+                  <tr><td colSpan={8} style={{ padding: '0 10px 12px' }}>
+                    <DiagnosisPanel d={diag[r.id]} name={r.name} redoing={busy === `diag-${r.id}`} onRedo={() => diagnose([r], true)} />
+                  </td></tr>
+                )}
+                </React.Fragment>
               ))}
             </tbody>
           </table>

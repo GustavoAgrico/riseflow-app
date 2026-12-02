@@ -17,6 +17,7 @@
 //   GET    /api/prospecting/saved?status&source&tier&q&offset   POST /saved { leads, source, searchLabel }
 //   PATCH  /api/prospecting/saved { ids, status } | { id, notes }  DELETE /saved { ids }
 //   POST   /api/prospecting/saved/import { ids, call }   POST /saved/check-whatsapp { ids }
+//   Diagnóstico por IA (Fase 3): POST /diagnose { leads (até 10), force? } · POST /diagnoses { leads } → já feitos
 //   Busca automática do Pino: GET /watches · POST /watches · PATCH|DELETE /watches/:id · POST /watches/:id/run
 // As regras de busca e importação ficam em server/prospectingService.js (também usadas pelos agentes).
 const { Router } = require('express')
@@ -29,6 +30,7 @@ const { baileys } = require('../baileysClient')
 const cnpj = require('../cnpj')
 const saved = require('../prospecting/saved')
 const watcher = require('../prospecting/watcher')
+const diagnose = require('../prospecting/diagnose')
 
 const router = Router()
 
@@ -303,6 +305,35 @@ router.post('/watches/:id/run', guard, async (req, res) => {
   if (!w) return res.status(404).json({ error: 'Busca não encontrada.' })
   recentRuns.set(req.params.id, Date.now())
   try { res.json(await watcher.execute(w)) } catch (e) { res.status(502).json({ error: e.message }) }
+})
+
+// ── Diagnóstico por IA (Fase 3) ───────────────────────────────────────────
+const diagMissing = (res) => res.status(409).json({ code: 'migration_missing', error: 'Rode a migração supabase/lead_diagnoses.sql para ativar o diagnóstico.' })
+const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
+const diagLeadIn = (l = {}) => {
+  const c = l.company && typeof l.company === 'object' ? l.company : {}
+  return {
+    key: String(l.key ?? '').slice(0, 120), leadKey: l.leadKey ? String(l.leadKey).slice(0, 200) : undefined,
+    name: String(l.name || '').slice(0, 200), website: String(l.website || '').slice(0, 300) || null,
+    rating: num(l.rating), reviews: num(l.reviews), category: String(l.category || '').slice(0, 120) || null,
+    city: String(l.city || '').slice(0, 80) || null, state: String(l.state || '').slice(0, 4) || null,
+    instagram: String(l.instagram || '').slice(0, 200) || null,
+    hasWhatsapp: typeof l.hasWhatsapp === 'boolean' ? l.hasWhatsapp : null,
+    cnpj: String(l.cnpj || c.cnpj || '').replace(/\D/g, '').slice(0, 14) || null,
+    placeId: l.placeId ? String(l.placeId).slice(0, 200) : null,
+    phone: String(l.phone || l.whatsapp || '').slice(0, 30) || null,
+    company: { porte: String(c.porte || '').slice(0, 40) || null, abertura: String(c.abertura || '').slice(0, 10) || null, capital: num(c.capital), atividade: String(c.atividade || '').slice(0, 160) || null },
+  }
+}
+router.post('/diagnose', guard, async (req, res) => {
+  const leads = (Array.isArray(req.body?.leads) ? req.body.leads : []).slice(0, diagnose.BATCH).map(diagLeadIn)
+  if (!leads.length) return res.status(400).json({ error: 'Nenhum lead para analisar.' })
+  try { res.json(await diagnose.diagnose(req.user.sub, leads, { force: Boolean(req.body?.force) })) }
+  catch (e) { if (diagnose.isMissing(e)) return diagMissing(res); fail(res, e, 'Erro ao diagnosticar os leads.') }
+})
+router.post('/diagnoses', guard, async (req, res) => {
+  const leads = (Array.isArray(req.body?.leads) ? req.body.leads : []).slice(0, 500).map(diagLeadIn)
+  try { res.json(await diagnose.lookup(req.user.sub, leads)) } catch (e) { fail(res, e, 'Erro ao carregar os diagnósticos.') }
 })
 
 router.get('/searches', guard, async (req, res) => {

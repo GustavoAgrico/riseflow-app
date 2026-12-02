@@ -216,4 +216,4 @@ async function enrichMany(items, concurrency = 4) {
   return results
 }
 
-module.exports = { enrichWebsite, enrichLead, enrichMany, lookupCnpj, extractContacts, cnpjValid, isPrivateIp, normalizeUrl }
+module.exports = { enrichWebsite, enrichLead, enrichMany, lookupCnpj, extractContacts, cnpjValid, isPrivateIp, normalizeUrl, fetchPage }

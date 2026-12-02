@@ -4,6 +4,7 @@
 export const DEFAULT_PROFILE = {
   segments: '',      // palavras do segmento-alvo, separadas por vírgula (ex.: odontologia, estética)
   cities: '',        // cidades/UF aceitas, separadas por vírgula (vazio = qualquer)
+  offer: '',         // o que a conta vende (usado pelo Diagnóstico IA para dar a nota de encaixe)
   minRating: 4,      // avaliação mínima no Google (0 = não considera)
   minReviews: 10,    // número mínimo de avaliações
   needPhone: true,
