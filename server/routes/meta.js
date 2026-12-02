@@ -23,10 +23,11 @@ const GRAPH = 'https://graph.facebook.com/v21.0'
 const OAUTH_DIALOG = 'https://www.facebook.com/v21.0/dialog/oauth'
 // pages_manage_metadata: assinar a Página nos eventos (sem ela o webhook não chega).
 // leads_retrieval + pages_manage_ads: formulários do Lead Ads. instagram_manage_comments:
-// comentários (comente-e-receba-no-Direct). Em modo desenvolvimento só quem tem papel
-// no app concede; para clientes, cada uma passa pela App Review da Meta.
+// comentários (comente-e-receba-no-Direct). pages_manage_engagement: responder em público
+// a comentários da Página do Facebook ("Te chamei no Direct"). Em modo desenvolvimento só
+// quem tem papel no app concede; para clientes, cada uma passa pela App Review da Meta.
 const SCOPES = [
-  'pages_show_list', 'pages_messaging', 'pages_read_engagement', 'pages_manage_metadata',
+  'pages_show_list', 'pages_messaging', 'pages_read_engagement', 'pages_manage_metadata', 'pages_manage_engagement',
   'instagram_basic', 'instagram_manage_messages', 'instagram_manage_comments',
   'leads_retrieval', 'pages_manage_ads',
 ].join(',')

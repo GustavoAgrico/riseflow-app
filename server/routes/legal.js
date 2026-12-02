@@ -15,7 +15,7 @@ const ORG = {
   legal: process.env.LEGAL_ORG_NAME || '[PREENCHER: Razão Social Ltda., CNPJ 00.000.000/0001-00]',
   email: process.env.LEGAL_CONTACT_EMAIL || '[PREENCHER: privacidade@seudominio.com]',
   location: process.env.LEGAL_JURISDICTION || '[PREENCHER: Cidade/UF, Brasil]',
-  updated: process.env.LEGAL_UPDATED || '13 de agosto de 2026',
+  updated: process.env.LEGAL_UPDATED || '2 de dezembro de 2026',
 }
 
 const shell = (title, inner) => `<!doctype html>
@@ -74,7 +74,9 @@ Atuamos em conformidade com a LGPD (Lei 13.709/2018) e com os Termos da Platafor
   <tr><td>Dados de conta</td><td>E-mail e identificador de login do usuário do ${ORG.brand}.</td></tr>
   <tr><td>Conteúdo de mensagens</td><td>Mensagens recebidas e enviadas nos canais conectados (texto e metadados como data/hora e status).</td></tr>
   <tr><td>Dados de contato</td><td>Nome, telefone, usuário e identificadores dos contatos que conversam com você (ex.: PSID do Messenger, ID do Instagram), além de etiquetas e anotações que você criar.</td></tr>
-  <tr><td>Dados da Página/Perfil da Meta</td><td>Nome da Página do Facebook e da conta do Instagram vinculada, e o número de seguidores exibido no painel. A Meta <strong>não</strong> nos fornece a lista de seguidores.</td></tr>
+  <tr><td>Comentários dos seus posts</td><td>Quando você ativa o recurso "Comente e receba": texto do comentário, nome de usuário e identificador de quem comentou em um post <strong>da sua própria</strong> Página do Facebook ou conta do Instagram, e o identificador do post. Usados só para verificar a palavra-chave que você configurou e enviar uma mensagem privada a quem comentou.</td></tr>
+  <tr><td>Respostas de formulários (Lead Ads)</td><td>Quando a Página tem anúncios de cadastro: nome, telefone, e-mail e as demais respostas que a pessoa enviou no formulário, além dos identificadores do anúncio e do formulário. Viram um contato no CRM da conta que conectou a Página.</td></tr>
+  <tr><td>Dados da Página/Perfil da Meta</td><td>Nome da Página do Facebook e da conta do Instagram vinculada, lista dos posts recentes (legenda, imagem e link, para você escolher o post de um gatilho) e o número de seguidores exibido no painel. A Meta <strong>não</strong> nos fornece a lista de seguidores.</td></tr>
   <tr><td>Tokens de acesso</td><td>Tokens de acesso da Página, guardados de forma restrita no servidor para operar a integração em seu nome.</td></tr>
   <tr><td>Dados de uso</td><td>Registros de atividade, métricas de mensagens e logs técnicos para operar e proteger o Serviço.</td></tr>
 </table>
@@ -83,6 +85,8 @@ Atuamos em conformidade com a LGPD (Lei 13.709/2018) e com os Termos da Platafor
 <ul>
   <li>Exibir suas conversas em uma caixa de entrada unificada e permitir que você responda.</li>
   <li>Executar automações (funis) e respostas automáticas por inteligência artificial, quando você as ativa.</li>
+  <li>Enviar <strong>uma</strong> mensagem privada a quem comentou a palavra-chave que você configurou em um post seu ("Comente e receba") e, se você quiser, responder publicamente a esse comentário com o texto que você escreveu.</li>
+  <li>Criar no seu CRM os contatos que preencheram formulários dos seus anúncios de cadastro (Lead Ads), para sua equipe dar retorno.</li>
   <li>Mostrar métricas do seu atendimento (ex.: mensagens enviadas/recebidas, número de seguidores da Página).</li>
   <li>Operar, manter a segurança e melhorar o Serviço.</li>
 </ul>
@@ -92,14 +96,17 @@ Atuamos em conformidade com a LGPD (Lei 13.709/2018) e com os Termos da Platafor
 <table>
   <tr><th>Prestador</th><th>Finalidade</th></tr>
   <tr><td>Supabase</td><td>Banco de dados e armazenamento das conversas, contatos e configurações.</td></tr>
-  <tr><td>Render</td><td>Hospedagem da aplicação.</td></tr>
-  <tr><td>OpenAI e Anthropic</td><td>Processamento de IA: <strong>somente quando a resposta automática por IA está ativada</strong>, o conteúdo da conversa é enviado para gerar a resposta. Esses provedores não usam os dados para treinar modelos via API.</td></tr>
+  <tr><td>Oracle Cloud e Cloudflare</td><td>Hospedagem do servidor da aplicação e do site.</td></tr>
+  <tr><td>Groq, Google (Gemini), OpenAI e Anthropic</td><td>Processamento de IA: <strong>somente quando um recurso de IA está ativado</strong> (ex.: resposta automática), o trecho necessário da conversa é enviado ao provedor configurado na sua conta para gerar a resposta. Pelos termos das APIs, esses provedores não usam os dados para treinar modelos.</td></tr>
   <tr><td>Meta Platforms, Telegram</td><td>APIs dos canais para receber e enviar mensagens.</td></tr>
 </table>
 
 <h2>5. Dados obtidos da Meta</h2>
 <p>Quando você conecta o Facebook Messenger ou o Instagram Direct, usamos as APIs da Meta para
-receber e responder mensagens e ler informações básicas da Página/perfil. O uso desses dados
+receber e responder mensagens, ler informações básicas da Página/perfil e a lista dos seus posts,
+receber os comentários feitos nos <strong>seus</strong> posts (para o "Comente e receba") e, se a Página
+tiver anúncios de cadastro, receber as respostas dos formulários. Só acessamos as Páginas e contas do
+Instagram que você conecta, e não lemos comentários ou mensagens de perfis de terceiros. O uso desses dados
 segue os <a href="https://developers.facebook.com/terms/">Termos da Plataforma da Meta</a> e as
 políticas de dados aplicáveis. Você pode revogar nosso acesso a qualquer momento (ver seção 8),
 o que interrompe o recebimento de novas mensagens por esses canais.</p>
@@ -168,7 +175,8 @@ conectado. Confirmamos o recebimento e concluímos a exclusão em até <strong>3
 <h2>O que é excluído</h2>
 <ul>
   <li>Conversas e mensagens armazenadas dos canais conectados;</li>
-  <li>Contatos, etiquetas e anotações associados;</li>
+  <li>Contatos, etiquetas e anotações associados (inclusive os criados a partir de formulários do Lead Ads);</li>
+  <li>Comentários registrados pelo "Comente e receba" e o histórico dos envios;</li>
   <li>Tokens de acesso e configurações da integração.</li>
 </ul>
 <p class="muted">Podemos reter registros mínimos quando exigido por lei ou para segurança/prevenção a
