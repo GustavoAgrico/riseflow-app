@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Phone, Mail, DollarSign, X as XIcon, Target, ArrowLeft, Trash2, MonitorPlay, User, Plus, Square, CheckSquare, X, ChevronUp, ChevronDown, Layers, Flame, Snowflake, CloudSun, Clock, CalendarCheck, Pencil, Building2, BarChart3, Filter, PieChart as PieChartIcon, TrendingUp, HeartPulse, Percent } from 'lucide-react'
+import { Phone, Mail, DollarSign, X as XIcon, Target, ArrowLeft, Trash2, MonitorPlay, User, Plus, Square, CheckSquare, X, ChevronUp, ChevronDown, Layers, Flame, Snowflake, CloudSun, Clock, CalendarCheck, Pencil, Building2, BarChart3, Filter, PieChart as PieChartIcon, TrendingUp, HeartPulse, Percent, Zap } from 'lucide-react'
 import api from '@services/api'
 import { useAuth } from '@context/AuthContext'
 import { LeadScorePanel } from '@components/LeadScorePanel'
@@ -477,7 +477,7 @@ const NewContactModal = ({ onSave, onClose, stages = DEFAULT_STAGES }) => {
 
 export function CRM() {
   const navigate = useNavigate()
-  const { user, ownerUserId, isDemoMode } = useAuth()
+  const { user, ownerUserId, isDemoMode, canAccess } = useAuth()
   const { stages, reload: reloadStages } = useStages()
   const [stagesOpen, setStagesOpen] = useState(false)
   const [navHov, setNavHov] = useState(false)
@@ -758,6 +758,12 @@ export function CRM() {
           style={{ ...S.btn('transparent', C.tx), border: `1px solid ${C.bd}`, marginLeft: 'auto', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <Layers size={15} /> Editar etapas
         </button>
+        {(!canAccess || canAccess('/automation')) && (
+          <button onClick={() => navigate('/automation?aba=gatilhos')} title="Ações automáticas quando um negócio muda de etapa"
+            style={{ ...S.btn('transparent', C.tx), border: `1px solid ${C.bd}`, whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Zap size={15} /> Gatilhos
+          </button>
+        )}
         <button onClick={() => window.open('/crm/board', '_blank', 'noopener')} title="Abrir o pipeline ao vivo em outra aba (modo apresentação)"
           style={{ ...S.btn('transparent', C.tx), border: `1px solid ${C.bd}`, whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <MonitorPlay size={15} /> Painel ao vivo

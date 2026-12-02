@@ -28,6 +28,7 @@ const calendarRoutes = require('./routes/calendar')
 const pushRoutes = require('./routes/push')
 const clientsRoutes = require('./routes/clients')
 const { deals: dealsRoutes, companies: companiesRoutes } = require('./routes/deals')
+const crmAutomationsRoutes = require('./routes/crmAutomations')
 const proposalsRoutes = require('./routes/proposals')
 const meetingsRoutes = require('./routes/meetings')
 const aiCallsRoutes = require('./routes/aiCalls')
@@ -341,6 +342,7 @@ app.use('/api/push', auth, pushRoutes)
 app.use('/api/clients', auth, clientsRoutes)
 app.use('/api/deals', auth, dealsRoutes)
 app.use('/api/companies', auth, companiesRoutes)
+app.use('/api/crm-automations', auth, crmAutomationsRoutes)
 app.use('/api/proposals', auth, proposalsRoutes)
 app.use('/api/meetings', auth, meetingsRoutes)
 app.use('/api/ai-calls', auth, aiCallsRoutes)
@@ -399,6 +401,7 @@ server.listen(PORT, () => {
     scheduleEngine.start()
     require('./prospecting/watcher').start() // busca automática do Pino
     require('./insights/memory').start()      // análise de conversas + memória do cliente
+    require('./crm/automations').start()      // gatilhos do CRM (fila em crm_automation_runs)
     aiCallQueue.start()
     agentsWorker.start()
   }

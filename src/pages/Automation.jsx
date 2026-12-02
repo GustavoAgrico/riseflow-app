@@ -6,6 +6,8 @@ import { useAuth } from '@context/AuthContext'
 import { useApp } from '@context/AppContext'
 import { MOCK_FLOWS } from '@constants/config'
 import clsx from 'clsx'
+import { useSearchParams } from 'react-router-dom'
+import { CrmAutomations } from '@components/CRM/Automations'
 
 const templates = [
   { id: 1, name: 'Boas-vindas', Icon: Hand, desc: 'Mensagem automática para novos contatos', category: 'Engajamento' },
@@ -42,6 +44,9 @@ export const Automation = () => {
   const [loading, setLoading] = useState(true)
   const [togglingId, setTogglingId] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('aba') === 'gatilhos' ? 'gatilhos' : 'fluxos'
+  const setTab = (t) => setParams(prev => { const n = new URLSearchParams(prev); if (t === 'gatilhos') n.set('aba', 'gatilhos'); else n.delete('aba'); return n }, { replace: true })
 
   const fetchFlows = useCallback(async () => {
     if (isDemoMode) {
@@ -87,7 +92,12 @@ export const Automation = () => {
   const openNew = () => { if (!isDemoMode) setNewFlowModalOpen(true) }
 
   return (
-    <Layout title="Automação" subtitle="Gerencie seus fluxos automáticos">
+    <Layout title="Automação" subtitle="Fluxos de conversa e gatilhos do CRM">
+      <div className="rf-seg" style={{ marginBottom: 18, display: 'inline-flex' }}>
+        <button aria-pressed={tab === 'fluxos'} onClick={() => setTab('fluxos')}>Fluxos de conversa</button>
+        <button aria-pressed={tab === 'gatilhos'} onClick={() => setTab('gatilhos')}>Gatilhos do CRM</button>
+      </div>
+      {tab === 'gatilhos' ? <CrmAutomations /> : (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Flows List */}
         <div className="lg:col-span-2 space-y-4">
@@ -244,6 +254,7 @@ export const Automation = () => {
           </div>
         </div>
       </div>
+      )}
     </Layout>
   )
 }
