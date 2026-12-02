@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { BarChart3, Users, DollarSign, TrendingUp, Clock, ArrowLeft, ChevronDown, ChevronUp, Download } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { pipelineQuery } from '@lib/pipeline'
 import { useAuth } from '@context/AuthContext'
 import { useStages } from '@hooks/useStages'
 import { usePeriod } from '@hooks/usePeriod'
-import { periodRange, brl, pct } from '@lib/metrics'
+import { periodRange, periodDays, brl, pct } from '@lib/metrics'
+import { LossReport, CycleReport, useCrmReport } from '@components/Reports/LossCycle'
 import { Layout } from '@components/Layout/Layout'
 import { exportCSV, exportPremiumPDF } from '@utils/exportUtils'
 import { SkeletonKPI, SkeletonTable } from '@components/ui/Skeleton'
@@ -33,6 +34,10 @@ export const Reports = () => {
   const [loading, setLoading] = useState(true)
   const [sortKey, setSortKey] = useState('wonValue')
   const [sortDir, setSortDir] = useState('desc')
+  const [params, setParams] = useSearchParams()
+  const tab = ['perdas', 'ciclo'].includes(params.get('aba')) ? params.get('aba') : 'vendedores'
+  const setTab = (t) => setParams(prev => { const n = new URLSearchParams(prev); if (t === 'vendedores') n.delete('aba'); else n.set('aba', t); return n }, { replace: true })
+  const crmReport = useCrmReport(periodDays(period), isDemoMode, tab !== 'vendedores')
 
   useEffect(() => {
     if (isDemoMode) { setLoading(false); return }
@@ -91,9 +96,12 @@ export const Reports = () => {
   const td = { padding: '12px 10px', borderTop: `1px solid ${C.bd}`, textAlign: 'left', fontSize: 13 }
 
   return (
-    <Layout title="Relatórios" subtitle="Desempenho por vendedor">
+    <Layout title="Relatórios" subtitle={tab === 'perdas' ? 'Por que e onde os negócios são perdidos' : tab === 'ciclo' ? 'Quanto tempo leva para vender e onde trava' : 'Desempenho por vendedor'}>
+      <div className="rf-seg" style={{ display: 'inline-flex', marginBottom: 14 }}>
+        {[['vendedores', 'Vendedores'], ['perdas', 'Perdas'], ['ciclo', 'Ciclo de venda']].map(([k, l]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+      </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 10 }}>
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 6, visibility: tab === 'vendedores' ? 'visible' : 'hidden' }}>
           <button onClick={() => exportCSV(sorted.map(r => ({ Vendedor: r.name, Leads: r.leads, Ganhos: r.won, Perdidos: r.lost, 'Taxa Conv.': pct(r.convRate), 'Receita Ganha': r.wonValue, Pipeline: r.pipeline })), 'relatorios_vendedores')} style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '7px 12px', borderRadius: 8, border: `1px solid ${C.bd}`, background: 'transparent', color: C.tx, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}><Download size={13} /> CSV</button>
           <button onClick={() => exportPremiumPDF({ filename: 'Relatorio_Vendedores', title: 'Relatórios por Vendedor', subtitle: `Período: ${period}`, kpis: [{ label: 'Leads', value: totals.leads }, { label: 'Conversão', value: pct(totals.convRate) }, { label: 'Receita', value: brl(totals.wonValue) }], tables: [{ title: 'Desempenho por vendedor', columns: ['Vendedor', 'Leads', 'Ganhos', 'Perdidos', 'Conversão', 'Receita', 'Pipeline'], rows: sorted.map(r => [r.name, r.leads, r.won, r.lost, pct(r.convRate), brl(r.wonValue), brl(r.pipeline)]) }] })} style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '7px 12px', borderRadius: 8, border: `1px solid ${C.bd}`, background: 'transparent', color: C.tx, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}><Download size={13} /> PDF</button>
         </div>
@@ -102,6 +110,9 @@ export const Reports = () => {
         </div>
       </div>
 
+      {tab === 'perdas' && <LossReport report={crmReport} stages={stages} />}
+      {tab === 'ciclo' && <CycleReport report={crmReport} />}
+      {tab === 'vendedores' && <>
       {/* KPIs resumo */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 14, marginBottom: 24 }}>
         {[
@@ -187,6 +198,7 @@ export const Reports = () => {
           </div>
         </>
       )}
+      </>}
     </Layout>
   )
 }

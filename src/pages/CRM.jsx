@@ -8,7 +8,8 @@ import { AiCallPanel } from '@components/AiCallPanel'
 import { NotesPanel } from '@components/NotesPanel'
 import { logger } from '@services/activityLogger'
 import { useIsMobile } from '@hooks/useIsMobile'
-import { DEFAULT_STAGES, useStages, saveStages, newStageKey } from '@hooks/useStages'
+import { DEFAULT_STAGES, useStages } from '@hooks/useStages'
+import { StageEditor } from '@components/CRM/StageEditor'
 import { useQueryAction } from '@hooks/useQueryAction'
 import { CountUp } from '@components/motion'
 import { Panel, FunnelBars, Donut, AreaTrend, Sparkline, HealthList, EmptyColumn } from '@components/Pipeline/Charts'
@@ -375,69 +376,6 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
 const TAGS_OPT = ['VIP', 'Interessado', 'Hot', 'Frio', 'Pago']
 
 // Editor de etapas do funil (por conta). Salva na tabela pipeline_stages.
-const KIND_OPT = [['open', 'Aberta'], ['won', 'Ganho'], ['lost', 'Perdido']]
-const StageEditor = ({ stages, onClose, onSaved, ownerUserId, isDemoMode }) => {
-  const [list, setList] = useState(() => stages.map(s => ({ ...s })))
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
-  const prevKeys = stages.map(s => s.key)
-
-  const upd = (i, k, v) => setList(l => l.map((s, j) => j === i ? { ...s, [k]: v } : s))
-  const move = (i, d) => setList(l => { const j = i + d; if (j < 0 || j >= l.length) return l; const c = [...l]; [c[i], c[j]] = [c[j], c[i]]; return c })
-  const add = () => setList(l => [...l, { key: newStageKey(), label: 'Nova etapa', color: '#7C3AED', kind: 'open', probability: 20 }])
-  const remove = (i) => setList(l => l.length > 1 ? l.filter((_, j) => j !== i) : l)
-
-  const save = async () => {
-    if (isDemoMode) { setErr('Modo demo: crie uma conta para editar as etapas.'); return }
-    if (!list.some(s => (s.label || '').trim())) { setErr('Defina ao menos uma etapa.'); return }
-    setBusy(true); setErr('')
-    try {
-      await saveStages(ownerUserId, list, prevKeys)
-      onSaved && await onSaved()
-      onClose()
-    } catch (e) { setErr('Erro ao salvar: ' + (e?.message || e) + '  (Rode supabase/pipeline_stages.sql se ainda não rodou.)'); setBusy(false) }
-  }
-
-  return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 300, padding: 20 }}>
-      <div onClick={e => e.stopPropagation()} style={{ background: C.card, border: `1px solid ${C.bd}`, borderRadius: 16, padding: 22, width: 620, maxWidth: '100%', maxHeight: '90vh', overflowY: 'auto', fontFamily: 'DM Sans,sans-serif' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-          <p style={{ margin: 0, fontSize: 17, fontWeight: 700, color: C.tx }}>Editar etapas do funil</p>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: C.mut }}><X size={18} /></button>
-        </div>
-        <p style={{ margin: '0 0 14px', fontSize: 12, color: C.mut }}>Renomeie, reordene, mude a cor e a probabilidade (usada na previsão). Marque a etapa de <b style={{ color: C.tx }}>Ganho</b> e a de <b style={{ color: C.tx }}>Perdido</b>. Ao remover uma etapa com leads, eles vão para a primeira.</p>
-
-        <div style={{ display: 'grid', gap: 8 }}>
-          {list.map((s, i) => (
-            <div key={i} style={{ display: 'grid', gridTemplateColumns: '22px 1fr 40px 110px 78px 30px', gap: 8, alignItems: 'center', background: C.bg, borderRadius: 10, padding: '8px 10px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                <button onClick={() => move(i, -1)} disabled={i === 0} style={{ background: 'none', border: 'none', cursor: i === 0 ? 'default' : 'pointer', color: C.mut, opacity: i === 0 ? 0.3 : 1, padding: 0, display: 'flex' }}><ChevronUp size={14} /></button>
-                <button onClick={() => move(i, 1)} disabled={i === list.length - 1} style={{ background: 'none', border: 'none', cursor: i === list.length - 1 ? 'default' : 'pointer', color: C.mut, opacity: i === list.length - 1 ? 0.3 : 1, padding: 0, display: 'flex' }}><ChevronDown size={14} /></button>
-              </div>
-              <input value={s.label} onChange={e => upd(i, 'label', e.target.value)} placeholder="Nome da etapa" style={{ ...S.input }} />
-              <input type="color" value={s.color} onChange={e => upd(i, 'color', e.target.value)} title="Cor" style={{ width: 40, height: 34, padding: 2, background: C.card, border: `1px solid ${C.bd}`, borderRadius: 8, cursor: 'pointer' }} />
-              <select value={s.kind} onChange={e => upd(i, 'kind', e.target.value)} style={{ ...S.select }}>
-                {KIND_OPT.map(([v, l]) => <option key={v} value={v} style={S.opt}>{l}</option>)}
-              </select>
-              <input type="number" min="0" max="100" value={s.probability} onChange={e => upd(i, 'probability', e.target.value)} title="Probabilidade %" style={{ ...S.input }} />
-              <button onClick={() => remove(i)} disabled={list.length <= 1} title="Remover" style={{ background: 'none', border: 'none', cursor: list.length <= 1 ? 'default' : 'pointer', color: '#F87171', opacity: list.length <= 1 ? 0.3 : 1, padding: 0, display: 'flex', justifyContent: 'center' }}><Trash2 size={15} /></button>
-            </div>
-          ))}
-        </div>
-
-        <button onClick={add} style={{ ...S.btn('transparent', C.tx), border: `1px dashed ${C.bd}`, marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Plus size={15} /> Adicionar etapa</button>
-
-        {err && <p style={{ fontSize: 12.5, color: '#F87171', marginTop: 12 }}>{err}</p>}
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
-          <button onClick={onClose} style={{ ...S.btn('transparent', C.tx), border: `1px solid ${C.bd}`, padding: '9px 16px' }}>Cancelar</button>
-          <button onClick={save} disabled={busy} style={{ ...S.btn(C.pur), padding: '9px 18px', opacity: busy ? 0.5 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>{busy ? 'Salvando…' : 'Salvar etapas'}</button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 const NewContactModal = ({ onSave, onClose, stages = DEFAULT_STAGES }) => {
   const [form, setForm] = useState({ name: '', phone: '', email: '', company: '', value: '', stage: stages[0]?.key || 'lead', tags: [] })
   const set = (k, v) => setForm(p => ({ ...p, [k]: v }))
@@ -483,6 +421,7 @@ export function CRM() {
   const [navHov, setNavHov] = useState(false)
   const [contacts, setContacts] = useState([])
   const [contactsLoaded, setContactsLoaded] = useState(false)
+  const [dataVersion, setDataVersion] = useState(0)   // sobe quando o funil é trocado → recarrega contatos/negócios
   const [deals, setDeals] = useState([])         // negócios adicionais (tabela deals)
   const [products, setProducts] = useState([])   // para sugerir nome/valor do negócio
   const [companies, setCompanies] = useState([]) // sugestões no campo Empresa
@@ -528,7 +467,7 @@ export function CRM() {
       if (on) setContactsLoaded(true)
     })()
     return () => { on = false }
-  }, [ownerUserId, isDemoMode])
+  }, [ownerUserId, isDemoMode, dataVersion])
 
   /* Negócios adicionais, produtos e empresas. Sem a migração deals_companies.sql, fica tudo vazio. */
   useEffect(() => {
@@ -546,7 +485,7 @@ export function CRM() {
       if (co.status === 'fulfilled') setCompanies(co.value.data || [])
     })()
     return () => { on = false }
-  }, [ownerUserId, isDemoMode])
+  }, [ownerUserId, isDemoMode, dataVersion])
 
   // Vindo da busca global: /crm?abrir=<id> abre o contato; /crm?novo=1 abre o cadastro.
   useQueryAction('abrir', (id) => {
@@ -567,6 +506,9 @@ export function CRM() {
     (!filterOwner || (filterOwner === '__none__' ? !c.assignedTo : c.assignedTo === filterOwner))
   )
   const board = filteredDeals.length ? [...filtered, ...filteredDeals] : filtered
+  // Quantos contatos + negócios em cada etapa (sem filtros) — usado ao trocar o funil.
+  const stageCounts = {}
+  for (const c of [...contacts, ...deals]) stageCounts[c.stage] = (stageCounts[c.stage] || 0) + 1
 
   /* Atribui responsável — otimista + persiste em clients.assigned_to. */
   const assignOwner = async (id, name) => {
@@ -885,7 +827,7 @@ export function CRM() {
         onCancel={() => setDupPrompt(null)}
         onOpen={(d) => { setDupPrompt(null); setModal(false); const ex = contacts.find(c => c.id === d.id); if (ex) setSelected(ex) }}
         onCreateAnyway={async () => { await addContact(dupPrompt.form, true); setModal(false) }} />}
-      {stagesOpen && <StageEditor stages={stages} ownerUserId={ownerUserId} isDemoMode={isDemoMode} onClose={() => setStagesOpen(false)} onSaved={reloadStages} />}
+      {stagesOpen && <StageEditor stages={stages} counts={stageCounts} ownerUserId={ownerUserId} isDemoMode={isDemoMode} onClose={() => setStagesOpen(false)} onSaved={async () => { await reloadStages(); setDataVersion(v => v + 1) }} />}
     </div>
   )
 }

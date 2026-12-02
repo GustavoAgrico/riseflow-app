@@ -56,6 +56,7 @@ export function SavedLeads({ demo = false, refreshKey = 0 }) {
     try {
       const { data } = await api.get('/prospecting/saved', { params: { status: status === 'all' ? undefined : status, source: source || undefined, tier: tier || undefined, q: q || undefined, offset: append ? rows?.length || 0 : 0, limit: 50 } })
       if (my !== seq.current) return
+      setErr('')
       setUnavailable(Boolean(data.unavailable))
       setRows(prev => (append ? [...(prev || []), ...data.rows] : data.rows))
       if (data.counts) setCounts(data.counts)
@@ -148,7 +149,12 @@ export function SavedLeads({ demo = false, refreshKey = 0 }) {
       </div>
 
       {unavailable && <p style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#EAB30818', border: '1px solid #EAB30855', color: '#EAB308', fontSize: 13 }}>A lista ainda não está ativa: rode a migração <code>supabase/prospect_leads.sql</code> no Supabase.</p>}
-      {err && <p role="alert" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#EF444418', border: '1px solid #EF444455', color: '#F87171', fontSize: 13 }}>{err}</p>}
+      {err && (
+        <div role="alert" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#EF444418', border: '1px solid #EF444455', color: '#F87171', fontSize: 13, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <span style={{ flex: 1, minWidth: 200 }}>{err}</span>
+          <button type="button" onClick={() => { setErr(''); load(false) }} style={{ border: '1px solid #EF444477', background: 'transparent', color: '#F87171', borderRadius: 8, padding: '5px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Tentar de novo</button>
+        </div>
+      )}
       {notice && <p style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#10B98118', border: '1px solid #10B98155', color: '#34D399', fontSize: 13 }}>{notice}</p>}
 
       {/* Ações em lote */}

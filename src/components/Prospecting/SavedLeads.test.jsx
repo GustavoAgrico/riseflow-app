@@ -7,6 +7,7 @@ const { api, state } = vi.hoisted(() => {
   const state = { calls: [], rows: [], mobile: false }
   const reply = (method, url, body) => {
     state.calls.push({ method, url, body })
+    if (method === 'GET' && url === '/prospecting/saved' && state.failNext) { state.failNext = false; return Promise.reject(new Error('Não foi possível falar com o servidor agora.')) }
     if (method === 'GET' && url === '/prospecting/saved') return Promise.resolve({ data: { rows: state.rows, hasMore: false, counts: { total: state.rows.length, novo: 1, contatado: 0, importado: 1, descartado: 0 } } })
     if (url === '/prospecting/saved/import') return Promise.resolve({ data: { imported: 1, skipped: 0, excluded: 0 } })
     if (url === '/prospecting/watches') return Promise.resolve({ data: { watches: state.watches || [] } })
@@ -39,6 +40,15 @@ const wrap = (ui) => render(<MemoryRouter>{ui}</MemoryRouter>)
 beforeEach(() => { state.calls.length = 0; state.rows = ROWS; state.mobile = false; state.watches = [] })
 
 describe('Meus leads', () => {
+  it('sem conexão: mostra o aviso e "Tentar de novo" recarrega e limpa o erro', async () => {
+    state.failNext = true
+    wrap(<SavedLeads />)
+    expect((await screen.findByRole('alert')).textContent).toMatch(/falar com o servidor/)
+    await act(async () => { fireEvent.click(screen.getByText('Tentar de novo')) })
+    expect(await screen.findByText('Clínica Sorriso')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('lista com situação, origem, WhatsApp e link para o CRM', async () => {
     wrap(<SavedLeads />)
     expect(await screen.findByText('Clínica Sorriso')).toBeInTheDocument()
