@@ -4,6 +4,7 @@
 const { supabase, isConfigured } = require('./supabaseClient')
 const { baileys } = require('./baileysClient')
 const { sendMailForUser } = require('./emailClient')
+const consent = require('./lgpd/consent')
 
 const POLL_INTERVAL_MS = 60_000   // verifica campanhas a cada 60s
 const MAX_PARALLEL    = 3          // máx. de campanhas enviando simultaneamente
@@ -64,14 +65,21 @@ async function runCampaign(campaign) {
   await supabase.from('campaigns').update({ status: 'sending' }).eq('id', campId)
 
   const isEmail = campaign.channel === 'email'
+  // LGPD: quem pediu para não receber (ou, no modo estrito, quem não autorizou) é pulado.
+  const { msgs: queue, settings: lgpd } = await screenCampaign(campaign, msgs)
+  if (!queue.length) {
+    await supabase.from('campaigns').update({ status: 'done' }).eq('id', campId)
+    console.log(`[campaign] ${campId} sem destinatários liberados (LGPD)`)
+    return
+  }
   let i = 0
 
   const intervalId = setInterval(async () => {
-    if (i >= msgs.length) {
+    if (i >= queue.length) {
       clearInterval(intervalId)
       _running.delete(campId)
       await supabase.from('campaigns').update({ status: 'done' }).eq('id', campId)
-      console.log(`[campaign] ${campId} concluída (${msgs.length} mensagens)`)
+      console.log(`[campaign] ${campId} concluída (${queue.length} mensagens)`)
       return
     }
 
@@ -84,8 +92,14 @@ async function runCampaign(campaign) {
       return
     }
 
-    const m = msgs[i++]
-    const text = sub(campaign.message, m)
+    const m = queue[i++]
+    // Pode ter respondido SAIR durante a campanha.
+    if (!(await consent.canMarket(campaign.user_id, { phone: isEmail ? null : m.phone, email: isEmail ? m.email : null }))) {
+      await supabase.from('campaign_messages').update({ status: 'skipped', error: 'Pediu para não receber (LGPD).' }).eq('id', m.id)
+      await supabase.from('campaigns').update({ sent: i }).eq('id', campId)
+      return
+    }
+    const text = consent.withFooter(sub(campaign.message, m), lgpd, isEmail ? 'email' : 'whatsapp')
     let ok = false, errMsg = null
 
     try {
@@ -115,7 +129,25 @@ async function runCampaign(campaign) {
   }, (campaign.interval_seconds ?? 3) * 1000)
 
   _running.set(campId, intervalId)
-  console.log(`[campaign] iniciando ${campId} — ${msgs.length} mensagens, canal: ${campaign.channel ?? 'whatsapp'}`)
+  console.log(`[campaign] iniciando ${campId} — ${queue.length} mensagens, canal: ${campaign.channel ?? 'whatsapp'}`)
+}
+
+// Separa quem pode receber; os barrados ficam 'skipped' com o motivo (aparece no relatório).
+async function screenCampaign(campaign, msgs) {
+  const isEmail = campaign.channel === 'email'
+  try {
+    const recips = msgs.map(m => ({ id: m.id, phone: isEmail ? null : m.phone, email: isEmail ? m.email : null }))
+    const { blocked, settings } = await consent.screen(campaign.user_id, recips)
+    const out = new Set(blocked.map(b => b.id))
+    for (const b of blocked) {
+      await supabase.from('campaign_messages').update({ status: 'skipped', error: b.reason }).eq('id', b.id)
+    }
+    if (blocked.length) console.log(`[campaign] ${campaign.id}: ${blocked.length} destinatário(s) pulado(s) pela LGPD`)
+    return { msgs: msgs.filter(m => !out.has(m.id)), settings }
+  } catch (e) {
+    console.warn('[campaign] checagem LGPD indisponível:', e?.message ?? e)
+    return { msgs, settings: { ...consent.SETTINGS_DEFAULTS } }
+  }
 }
 
 // Verifica e dispara campanhas pendentes / agendadas
@@ -173,4 +205,4 @@ function start() {
   console.log('[campaign] motor iniciado — verifica a cada 60s')
 }
 
-module.exports = { start, pauseCampaign, runCampaign }
+module.exports = { start, pauseCampaign, runCampaign, screenCampaign }

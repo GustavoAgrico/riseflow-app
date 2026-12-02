@@ -20,6 +20,7 @@ import { Projects } from '@pages/Projects'
 import { SalesPilot } from '@pages/SalesPilot'
 import { LeadAgent } from '@pages/LeadAgent'
 import { CommentDm } from '@pages/CommentDm'
+import { Lgpd } from '@pages/Lgpd'
 import { Calls } from '@pages/Calls'
 import { Integrations } from '@pages/Integrations'
 import { Analytics } from '@pages/Analytics'
@@ -196,6 +197,7 @@ function App() {
               <Route path="/vendas-ia" element={<PrivateRoute><SalesPilot /></PrivateRoute>} />
               <Route path="/agente-leads" element={<PrivateRoute><LeadAgent /></PrivateRoute>} />
               <Route path="/comente-receba" element={<PrivateRoute><CommentDm /></PrivateRoute>} />
+              <Route path="/lgpd" element={<PrivateRoute><Lgpd /></PrivateRoute>} />
               <Route path="/calls" element={<PrivateRoute><Calls /></PrivateRoute>} />
               <Route path="/clients" element={<PrivateRoute><Clients /></PrivateRoute>} />
               <Route path="/campaigns" element={<PrivateRoute><Campaigns /></PrivateRoute>} />

@@ -153,6 +153,13 @@ async function ingestLead({ leadgenId, pageToken, userId, adId, formId, createdT
       channel: channel || 'facebook',
       nicheLabel, source: 'meta_lead_ad', sourceMeta,
     })
+    // LGPD: quem preencheu o formulário do anúncio autorizou o contato (evidência = formulário/anúncio).
+    if (phone || email) {
+      require('./lgpd/consent').record(userId, {
+        phone, email, clientId: id, status: 'granted', basis: 'consentimento', source: 'lead_ads',
+        evidence: `Formulário do Lead Ads${formId ? ` ${formId}` : ''}${adId ? ` · anúncio ${adId}` : ''} · lead ${leadgenId}`, actor: 'contato',
+      }).catch((e) => { if (!require('./lgpd/consent').isMissing(e)) console.warn('[meta-leads] consentimento:', e?.message ?? e) })
+    }
     console.log(`[meta-leads] lead ${created ? 'criado' : 'atualizado'} (${id}): ${name} · ${phone || email || 's/ contato'} · nicho=${nicheLabel || '—'} · user=${userId}`)
     // Tempo real: o CRM da conta dona atualiza na hora e mostra um toast de novo lead.
     emitSalesUpdate(userId, 'clients')

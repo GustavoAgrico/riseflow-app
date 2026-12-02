@@ -69,7 +69,7 @@ const S = {
   td:    { padding:'11px 14px', fontSize:13, color:'var(--ink-2)', borderBottom:'1px solid #1E293B' },
 }
 
-const CampaignModal = ({ onClose, onCreate, contacts, emailConnected }) => {
+const CampaignModal = ({ onClose, onCreate, contacts, emailConnected, demo = false }) => {
   const [step, setStep] = useState(1)
   const [form, setForm] = useState({ name:'', channel:'whatsapp', subject:'', type:'text', message:'', mediaUrl:'', audience:'all', tags:[], stages:[], excludeTags:[], schedule:'now', date:'', time:'', interval:'3', businessHours:false })
   const [csvRows, setCsvRows] = useState([])
@@ -85,6 +85,16 @@ const CampaignModal = ({ onClose, onCreate, contacts, emailConnected }) => {
   const ins = v => { const el = msgRef.current; if (!el) return set('message', form.message + v); const s = el.selectionStart, e = el.selectionEnd; set('message', form.message.slice(0, s) + v + form.message.slice(e)) }
   const recipients = useMemo(() => resolveRecipients(form, contacts, csvRows), [form, contacts, csvRows])
   const count = recipients.length
+  // LGPD: prévia de quem vai ser pulado (pediu para sair / modo estrito) — o servidor barra de qualquer jeito.
+  const [lgpd, setLgpd] = useState(null)
+  useEffect(() => {
+    if (demo || !count) { setLgpd(null); return undefined }
+    const t = setTimeout(() => {
+      api.post('/lgpd/screen', { channel: form.channel, recipients: recipients.map(r => ({ phone: r.phone, email: r.email })) })
+        .then(({ data }) => setLgpd(data)).catch(() => setLgpd(null))
+    }, 500)
+    return () => clearTimeout(t)
+  }, [recipients, form.channel, count, demo])
   const onFile = e => { const f = e.target.files?.[0]; if (!f) return; const r = new FileReader(); r.onload = () => setCsvRows(parseCSV(r.target.result)); r.readAsText(f) }
   const submit = async () => {
     if (submitting) return
@@ -198,6 +208,12 @@ const CampaignModal = ({ onClose, onCreate, contacts, emailConnected }) => {
             <div style={{ background:'#7C3AED18', border:'1px solid #7C3AED33', borderRadius:8, padding:'10px 14px', marginBottom:14, fontSize:13 }}>
               <span style={{ color:'#A78BFA', fontWeight:700 }}>{count.toLocaleString('pt-BR')}</span>
               <span style={{ color:'var(--ink-4)', marginLeft:6 }}>contatos selecionados</span>
+              {lgpd?.blocked > 0 && (
+                <p role="status" style={{ margin:'6px 0 0', fontSize:12, color:'#FBBF24' }}>
+                  {lgpd.blocked.toLocaleString('pt-BR')} {lgpd.blocked === 1 ? 'será pulado' : 'serão pulados'} pela LGPD ({lgpd.strict ? 'sem autorização registrada ou pediram para não receber' : 'pediram para não receber'}).
+                </p>
+              )}
+              {lgpd?.footer && <p style={{ margin:'4px 0 0', fontSize:11.5, color:'var(--ink-4)' }}>O rodapé “responda SAIR” é adicionado a cada mensagem (ajuste em Privacidade (LGPD)).</p>}
             </div>
             <div><label style={S.label}>Excluir contatos com tag</label><div style={{ display:'flex', flexWrap:'wrap', gap:6 }}>{TAGS.map(t => <Pill key={t} k="excludeTags" v={t} activeColor="#EF4444" />)}</div></div>
           </>}
@@ -263,7 +279,7 @@ const RecipientsModal = ({ campaign, onClose }) => {
   }, [campaign.id])
 
   const ST_COLOR = { pending:'var(--ink-4)', sent:'#059669', failed:'#EF4444', skipped:'#D97706' }
-  const ST_LABEL = { pending:'Pendente', sent:'Enviado', failed:'Falhou', skipped:'Ignorado' }
+  const ST_LABEL = { pending:'Pendente', sent:'Enviado', failed:'Falhou', skipped:'Pulado' }
 
   const filtered = msgs.filter(m => {
     const q = search.toLowerCase()
@@ -529,7 +545,7 @@ export function Campaigns() {
                         )}
                         <button title="Exportar destinatários (CSV)" onClick={async () => {
                           const { data: msgs } = await supabase.from('campaign_messages').select('contact_name,contact_company,phone,email,status,sent_at,error').eq('campaign_id', c.id).order('id')
-                          const rows = (msgs ?? []).map(m => ({ Nome: m.contact_name||'—', Empresa: m.contact_company||'—', Telefone: m.phone||'—', Email: m.email||'—', Status: {pending:'Pendente',sent:'Enviado',failed:'Falhou',skipped:'Ignorado'}[m.status]||m.status, 'Enviado em': m.sent_at ? new Date(m.sent_at).toLocaleString('pt-BR') : '—', Erro: m.error||'—' }))
+                          const rows = (msgs ?? []).map(m => ({ Nome: m.contact_name||'—', Empresa: m.contact_company||'—', Telefone: m.phone||'—', Email: m.email||'—', Status: {pending:'Pendente',sent:'Enviado',failed:'Falhou',skipped:'Pulado'}[m.status]||m.status, 'Enviado em': m.sent_at ? new Date(m.sent_at).toLocaleString('pt-BR') : '—', Erro: m.error||'—' }))
                           exportCSV(rows.length ? rows : [{ Nome: c.name, Status: st.label, Destinatários: c.total||0, Enviadas: c.sent||0 }], `destinatarios-${c.name}`)
                         }} style={{ ...S.btn('var(--border)','var(--ink-3)'), padding:'6px 9px', display:'inline-flex', alignItems:'center' }}><Download size={15} /></button>
                         {!isDemoMode && <button title="Duplicar" onClick={() => duplicate(c)} style={{ ...S.btn('var(--border)','var(--ink-3)'), padding:'6px 9px', display:'inline-flex', alignItems:'center' }}><Copy size={15} /></button>}
@@ -544,7 +560,7 @@ export function Campaigns() {
         </div>
       </div>
 
-      {modal && <CampaignModal onClose={() => setModal(false)} onCreate={create} contacts={contacts} emailConnected={emailConnected} />}
+      {modal && <CampaignModal onClose={() => setModal(false)} onCreate={create} contacts={contacts} emailConnected={emailConnected} demo={isDemoMode} />}
       {recipientsOf && <RecipientsModal campaign={recipientsOf} onClose={() => setRecipientsOf(null)} />}
     </div>
   )

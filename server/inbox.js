@@ -46,9 +46,11 @@ async function saveIncomingMessage({ userId, phone, name, text, channel = 'chat'
     // Resposta a um Direct do "Comente e receba" → conta como conversa iniciada.
     require('./commentDm').onInbound({ userId, phone })
       .catch((err) => console.warn('[comente-receba]', err?.message ?? err))
-    // "SAIR"/"PARAR": o número entra na lista de exclusão da prospecção.
-    require('./prospecting/quality').maybeOptOut({ userId, phone, text })
-      .catch((err) => console.warn('[prospecção] opt-out', err?.message ?? err))
+    // "SAIR"/"PARAR" → revoga o consentimento (LGPD) e confirma; "VOLTAR" → autoriza de novo.
+    // Sem a migração do LGPD, continua só a lista de exclusão da prospecção.
+    require('./lgpd/consent').onInbound({ userId, phone, text, send: (reply) => require('./flowEngine').sendText({ jid: phone, userId }, reply) })
+      .then((done) => done ? null : require('./prospecting/quality').maybeOptOut({ userId, phone, text }))
+      .catch((err) => console.warn('[lgpd] opt-out', err?.message ?? err))
   }
 }
 

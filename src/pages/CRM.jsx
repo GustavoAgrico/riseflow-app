@@ -19,6 +19,7 @@ import { CustomerMemory } from '@components/CustomerMemory'
 import { StageCloseModal, DealValues, ClientTimeline, DuplicateModal } from '@components/CRM/CrmCore'
 import { lossBreakdown } from '@lib/crmCore'
 import { DealsPanel } from '@components/CRM/Deals'
+import { ConsentPanel } from '@components/CRM/Consent'
 import { supabase } from '@/lib/supabase'
 
 // Etapas do funil agora são dinâmicas (por conta) — ver @hooks/useStages.
@@ -358,6 +359,7 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
 
         {/* Histórico: etapas (com tempo em cada uma), conversas, tarefas, ligações, propostas, cobranças */}
         <ClientTimeline clientId={contact.id} stages={stages} refreshKey={historyKey} demo={demo} />
+        <ConsentPanel clientId={contact.id} demo={demo} />
 
         <TasksPanel clientId={contact.id} userId={userId} />
         <NotesPanel contactId={contact.id} userId={userId} />

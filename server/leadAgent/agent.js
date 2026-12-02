@@ -216,6 +216,10 @@ async function deliver(userId, action, deps) {
     const { data: c } = await supabase.from('clients').select('tags').eq('id', lead.client_id).eq('user_id', userId).maybeSingle()
     if ((c?.tags || []).some(t => OPT_OUT_TAGS.includes(String(t).toLowerCase()))) throw httpError(409, 'Contato marcado para não receber mensagens.')
   }
+  // Follow-up/reativação é contato ativo: quem pediu para sair (LGPD) não recebe.
+  if (deps.canMarket && !(await deps.canMarket(userId, { phone: action.contact_phone }))) {
+    throw httpError(409, 'Contato pediu para não receber mensagens (LGPD).')
+  }
   if (isMeta(action.contact_phone) && (!lead?.last_inbound_at || Date.now() - new Date(lead.last_inbound_at).getTime() > META_WINDOW_MS)) {
     throw httpError(409, 'Fora da janela de 24 h do Instagram/Messenger.')
   }
@@ -237,7 +241,10 @@ async function advance(userId, action, sent) {
   await supabase.from('lead_qualifications').update(patch).eq('user_id', userId).eq('contact_phone', action.contact_phone)
 }
 
-const defaultDeps = () => ({ sendText: (...a) => require('../flowEngine').sendText(...a) })
+const defaultDeps = () => ({
+  sendText: (...a) => require('../flowEngine').sendText(...a),
+  canMarket: (...a) => require('../lgpd/consent').canMarket(...a),
+})
 
 async function approve(userId, id, { message } = {}, deps = defaultDeps()) {
   const { data: action } = await supabase.from('lead_agent_actions').select('*').eq('id', id).eq('user_id', userId).maybeSingle()

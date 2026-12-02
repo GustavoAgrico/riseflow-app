@@ -117,6 +117,7 @@ const ACTIONS = {
   async whatsapp(ctx, a) {
     const tags = (ctx.client.tags || []).map(t => String(t).toLowerCase())
     if (tags.some(t => OPT_OUT_TAGS.includes(t))) throw skipped('Contato marcado para não receber mensagens.')
+    if (ctx.deps.canMarket && !(await ctx.deps.canMarket(ctx.userId, { phone: ctx.client.phone, email: ctx.client.email }))) throw skipped('Contato pediu para não receber mensagens (LGPD).')
     if (ctx.lateMs > WA_MAX_LATE_MS) throw skipped('Mais de 24 h de atraso — mensagem não enviada.')
     const raw = String(ctx.client.phone || '').trim()
     const prefixed = /^(tg|fb|ig)[/:]/i.test(raw)
@@ -156,6 +157,7 @@ function defaultDeps() {
     sendText: (...args) => require('../flowEngine').sendText(...args),
     sendPush: (...args) => require('../pushSender').sendPush(...args),
     emitToUser: (...args) => require('../realtime').emitToUser(...args),
+    canMarket: (...args) => require('../lgpd/consent').canMarket(...args),
   }
 }
 
