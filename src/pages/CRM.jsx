@@ -17,6 +17,8 @@ import { computeSalesMetrics, brl } from '@lib/metrics'
 import { CustomerMemory } from '@components/CustomerMemory'
 import { StageCloseModal, DealValues, ClientTimeline, DuplicateModal } from '@components/CRM/CrmCore'
 import { lossBreakdown } from '@lib/crmCore'
+import { DealsPanel } from '@components/CRM/Deals'
+import { supabase } from '@/lib/supabase'
 
 // Etapas do funil agora são dinâmicas (por conta) — ver @hooks/useStages.
 // stageAt(stages, key) resolve a etapa de um lead com fallback seguro.
@@ -58,7 +60,9 @@ const parseMoney = (v) => {
 }
 /* linha da tabela clients -> formato do card do CRM */
 const CARDS_PER_COLUMN = 40
-const mapRow = r => ({ id: r.id, name: r.name || '', phone: r.phone || '', email: r.email || '', company: r.company || '', value: Number(r.value) || 0, stage: r.stage || 'lead', tags: r.tags || [], lastMsg: r.last_message || '', time: rel(r.created_at), created_at: r.created_at || null, assignedTo: r.assigned_to || '', lost_reason: r.lost_reason || null, lost_note: r.lost_note || null, won_value: r.won_value == null ? null : Number(r.won_value), expected_close: r.expected_close || null })
+const mapRow = r => ({ id: r.id, name: r.name || '', phone: r.phone || '', email: r.email || '', company: r.company || '', value: Number(r.value) || 0, stage: r.stage || 'lead', tags: r.tags || [], lastMsg: r.last_message || '', time: rel(r.created_at), created_at: r.created_at || null, assignedTo: r.assigned_to || '', lost_reason: r.lost_reason || null, lost_note: r.lost_note || null, won_value: r.won_value == null ? null : Number(r.won_value), expected_close: r.expected_close || null, company_id: r.company_id || null })
+// Negócio adicional (tabela deals) no mesmo formato do card; clientId aponta para o contato.
+const mapDeal = d => ({ id: d.id, isDeal: true, clientId: d.client_id, title: d.title || 'Negócio', name: d.client?.name || '', phone: d.client?.phone || '', email: '', company: d.client?.company || '', value: Number(d.value) || 0, won_value: d.won_value == null ? null : Number(d.won_value), stage: d.stage || 'lead', tags: d.client?.tags || [], lastMsg: d.product || '', time: rel(d.created_at), created_at: d.created_at || null, assignedTo: d.assigned_to || d.client?.assigned_to || '', lost_reason: d.lost_reason || null, lost_note: d.lost_note || null, expected_close: d.expected_close || null, product: d.product || null })
 
 const ContactCard = ({ contact, onDragStart, onClick, onDelete, onEditClick, stages, index = 0, landed = false }) => {
   const [hov, setHov] = useState(false)
@@ -77,8 +81,11 @@ const ContactCard = ({ contact, onDragStart, onClick, onDelete, onEditClick, sta
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
         <div style={{ width: 32, height: 32, borderRadius: 10, background: `linear-gradient(135deg, ${st.color}, ${st.color}77)`, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 800, flexShrink: 0, boxShadow: `0 4px 12px ${st.color}44` }}>{ini(contact.name)}</div>
         <div style={{ minWidth: 0, flex: 1 }}>
-          <p style={{ fontSize: 13, fontWeight: 700, color: C.tx, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{contact.name}</p>
-          <p style={{ fontSize: 11, color: C.mut, margin: 0 }}>{contact.company}</p>
+          <p style={{ fontSize: 13, fontWeight: 700, color: C.tx, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {contact.isDeal && <span title="Negócio adicional deste cliente" style={{ fontSize: 9, fontWeight: 800, color: '#A78BFA', background: '#7C3AED22', borderRadius: 4, padding: '1px 5px', marginRight: 5, verticalAlign: 'middle' }}>+ NEGÓCIO</span>}
+            {contact.isDeal ? contact.title : contact.name}
+          </p>
+          <p style={{ fontSize: 11, color: C.mut, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{contact.isDeal ? [contact.name, contact.company].filter(Boolean).join(' · ') : contact.company}</p>
         </div>
         {!hov && contact.assignedTo && (
           <div title={'Responsável: ' + contact.assignedTo} style={{ width: 22, height: 22, borderRadius: '50%', background: '#33415A', color: 'var(--ink-2)', display: 'grid', placeItems: 'center', fontSize: 9, fontWeight: 700, flexShrink: 0 }}>{ini(contact.assignedTo)}</div>
@@ -195,7 +202,7 @@ const deriveTemp = (tags, updatedAt) => {
 }
 const TEMP_MAP = { hot: { Icon: Flame, label: 'Quente', color: '#FF6B35' }, warm: { Icon: CloudSun, label: 'Morno', color: '#EAB308' }, cold: { Icon: Snowflake, label: 'Frio', color: '#38BDF8' } }
 
-const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, onAssign, onEdit, onPatch, startEditing = false, members = [], stages = DEFAULT_STAGES, userId, mobile, demo = false, historyKey = 0 }) => {
+const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, onAssign, onEdit, onPatch, startEditing = false, members = [], stages = DEFAULT_STAGES, userId, mobile, demo = false, historyKey = 0, deals = [], products = [], dealActions = null }) => {
   const st = stageAt(stages, contact.stage)
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
@@ -301,6 +308,7 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
                   {key === 'value' && <span style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', fontSize: 13, color: C.mut, pointerEvents: 'none' }}>R$</span>}
                   <input type={type} value={form[key]} placeholder={ph}
                     {...(key === 'value' ? { min: 0, step: '0.01', inputMode: 'decimal' } : {})}
+                    {...(key === 'company' ? { list: 'rf-companies', autoComplete: 'off' } : {})}
                     onChange={e => setForm(f => ({ ...f, [key]: e.target.value }))}
                     onKeyDown={e => { if (e.key === 'Enter') saveEdit(); if (e.key === 'Escape') setEditing(false) }}
                     style={key === 'value' ? { ...S.input, paddingLeft: 32 } : S.input} />
@@ -314,11 +322,14 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
             </div>
           </div>
         ) : (
-          [[Building2, contact.company], [Phone, contact.phone], [Mail, contact.email]].map(([Ic, val], i) => (
-            <p key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: val ? C.tx : C.mut, marginBottom: 6 }}><Ic size={14} color={C.mut} /><span>{val || '—'}</span></p>
+          [[Building2, contact.company, contact.company_id && !demo ? `/empresas?abrir=${contact.company_id}` : null], [Phone, contact.phone], [Mail, contact.email]].map(([Ic, val, href], i) => (
+            <p key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: val ? C.tx : C.mut, marginBottom: 6 }}><Ic size={14} color={C.mut} />
+              {href ? <button type="button" onClick={() => navigate(href)} title="Abrir a empresa" style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: '#A78BFA', fontSize: 12, fontFamily: 'inherit', textDecoration: 'underline' }}>{val}</button> : <span>{val || '—'}</span>}
+            </p>
           ))
         )}
         {!editing && <DealValues contact={contact} stageKind={st.kind || 'open'} onSave={(fields) => onPatch(contact.id, fields)} />}
+        {!editing && dealActions && <DealsPanel contact={contact} deals={deals} stages={stages} products={products} demo={demo} {...dealActions} />}
         {contact.phone && <CustomerMemory phone={contact.phone} name={contact.name} demo={demo} />}
         <LeadScorePanel key={scoreKey} contactId={contact.id} userId={userId} />
         <AiCallPanel clientId={contact.id} phone={contact.phone} onQualified={onCallQualified} />
@@ -441,7 +452,7 @@ const NewContactModal = ({ onSave, onClose, stages = DEFAULT_STAGES }) => {
         {[['name','text','Nome *'],['phone','tel','Telefone'],['email','email','Email'],['company','text','Empresa']].map(([k, type, lbl]) => (
           <div key={k} style={{ marginBottom: 12 }}>
             <label style={S.label}>{lbl}</label>
-            <input type={type} value={form[k]} onChange={e => set(k, e.target.value)} style={S.input} />
+            <input type={type} value={form[k]} onChange={e => set(k, e.target.value)} style={S.input} {...(k === 'company' ? { list: 'rf-companies', autoComplete: 'off' } : {})} />
           </div>
         ))}
         <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
@@ -472,6 +483,9 @@ export function CRM() {
   const [navHov, setNavHov] = useState(false)
   const [contacts, setContacts] = useState([])
   const [contactsLoaded, setContactsLoaded] = useState(false)
+  const [deals, setDeals] = useState([])         // negócios adicionais (tabela deals)
+  const [products, setProducts] = useState([])   // para sugerir nome/valor do negócio
+  const [companies, setCompanies] = useState([]) // sugestões no campo Empresa
   const [selected, setSelected] = useState(null)
   const [openInEdit, setOpenInEdit] = useState(false)
   const [editTick, setEditTick] = useState(0)
@@ -516,6 +530,24 @@ export function CRM() {
     return () => { on = false }
   }, [ownerUserId, isDemoMode])
 
+  /* Negócios adicionais, produtos e empresas. Sem a migração deals_companies.sql, fica tudo vazio. */
+  useEffect(() => {
+    if (isDemoMode || !ownerUserId) return
+    let on = true
+    ;(async () => {
+      const [d, p, co] = await Promise.allSettled([
+        api.get('/deals'),
+        supabase.from('products').select('id, name, price').eq('user_id', ownerUserId).eq('active', true).order('price', { ascending: false }),
+        api.get('/companies'),
+      ])
+      if (!on) return
+      if (d.status === 'fulfilled') setDeals((d.value.data || []).map(mapDeal))
+      if (p.status === 'fulfilled' && !p.value.error) setProducts(p.value.data || [])
+      if (co.status === 'fulfilled') setCompanies(co.value.data || [])
+    })()
+    return () => { on = false }
+  }, [ownerUserId, isDemoMode])
+
   // Vindo da busca global: /crm?abrir=<id> abre o contato; /crm?novo=1 abre o cadastro.
   useQueryAction('abrir', (id) => {
     const c = contacts.find(x => String(x.id) === id)
@@ -529,6 +561,12 @@ export function CRM() {
     (!filterTag || c.tags.includes(filterTag)) &&
     (!filterOwner || (filterOwner === '__none__' ? !c.assignedTo : c.assignedTo === filterOwner))
   )
+  const filteredDeals = deals.filter(c =>
+    (c.name + c.company + c.title).toLowerCase().includes(search.toLowerCase()) &&
+    (!filterTag || c.tags.includes(filterTag)) &&
+    (!filterOwner || (filterOwner === '__none__' ? !c.assignedTo : c.assignedTo === filterOwner))
+  )
+  const board = filteredDeals.length ? [...filtered, ...filteredDeals] : filtered
 
   /* Atribui responsável — otimista + persiste em clients.assigned_to. */
   const assignOwner = async (id, name) => {
@@ -544,10 +582,20 @@ export function CRM() {
   const [closing, setClosing] = useState(null) // { mode: 'lost'|'won', id, stage }
   const [historyKey, setHistoryKey] = useState(0)
   const moveContact = async (id, stage, extra = null) => {
-    if (contacts.find(c => c.id === id)?.stage === stage) return
+    const deal = deals.find(d => d.id === id)
+    if ((deal || contacts.find(c => c.id === id))?.stage === stage) return
     const kind = stageAt(stages, stage).kind
-    if (!extra && (kind === 'lost' || kind === 'won')) { setClosing({ mode: kind, id, stage }); return }
+    if (!extra && (kind === 'lost' || kind === 'won')) { setClosing({ mode: kind, id, stage, isDeal: Boolean(deal) }); return }
     const local = { stage, ...(extra || {}), ...(kind === 'lost' ? {} : { lost_reason: null, lost_note: null }) }
+    if (deal) {
+      setDeals(p => p.map(d => d.id === id ? { ...d, ...local } : d))
+      setLandedId(id); setTimeout(() => setLandedId(l => (l === id ? null : l)), 900)
+      logger.log(user?.id, 'stage_changed', { category: 'crm', description: `Negócio "${deal.title}" (${deal.name}) movido para ${stageAt(stages, stage).label || stage}` })
+      if (isDemoMode) return
+      try { await api.patch(`/deals/${id}`, { stage, ...(extra || {}) }); setHistoryKey(k => k + 1) }
+      catch (e) { console.warn('[CRM] erro ao mover negócio:', e?.response?.data?.error ?? e?.message ?? e) }
+      return
+    }
     setContacts(p => p.map(c => c.id === id ? { ...c, ...local } : c))
     setLandedId(id); setTimeout(() => setLandedId(l => (l === id ? null : l)), 900)
     if (selected?.id === id) setSelected(p => ({ ...p, ...local }))
@@ -556,6 +604,30 @@ export function CRM() {
     try { await api.patch(`/clients/${id}`, { owner: ownerUserId, stage, ...(extra || {}) }); setHistoryKey(k => k + 1) }
     catch (e) { console.warn('[CRM] erro ao mover contato:', e?.response?.data?.error ?? e?.message ?? e) }
   }
+
+  // Negócios adicionais: criar (devolve a mensagem de erro ou null), editar e excluir.
+  const createDeal = async (body) => {
+    try {
+      const { data } = await api.post('/deals', body)
+      setDeals(p => [mapDeal(data), ...p]); setHistoryKey(k => k + 1)
+      logger.log(user?.id, 'deal_created', { category: 'crm', description: `Negócio "${data.title}" criado` })
+      return null
+    } catch (e) { return e?.response?.data?.error || e?.message || 'Não foi possível criar o negócio.' }
+  }
+  const patchDeal = async (id, fields) => {
+    setDeals(p => p.map(d => d.id === id ? { ...d, ...fields } : d))
+    if (isDemoMode) return
+    try { await api.patch(`/deals/${id}`, fields); setHistoryKey(k => k + 1) }
+    catch (e) { console.warn('[CRM] erro ao salvar negócio:', e?.response?.data?.error ?? e?.message ?? e) }
+  }
+  const removeDeal = async (id) => {
+    const before = deals
+    setDeals(p => p.filter(d => d.id !== id))
+    if (isDemoMode) return
+    try { await api.delete(`/deals/${id}`); setHistoryKey(k => k + 1) }
+    catch (e) { setDeals(before); alert('Erro ao excluir o negócio: ' + (e?.response?.data?.error ?? e?.message ?? e)) }
+  }
+  const dealActions = { onCreate: createDeal, onMove: (id, stage) => moveContact(id, stage), onPatch: patchDeal, onDelete: removeDeal }
 
   // Edição pontual (valor estimado/fechado, previsão de fechamento) pela ficha.
   const patchContact = async (id, fields) => {
@@ -588,13 +660,17 @@ export function CRM() {
     if (selected?.id === id) setSelected(p => ({ ...p, ...fields }))
     if (isDemoMode) return null
     try {
-      await api.patch(`/clients/${id}`, {
+      const { data: saved } = await api.patch(`/clients/${id}`, {
         name: fields.name,
         company: fields.company || null,
         phone: fields.phone || null,
         email: fields.email || null,
         value: fields.value,
       })
+      if (saved && 'company_id' in saved) {
+        setContacts(p => p.map(c => c.id === id ? { ...c, company_id: saved.company_id || null } : c))
+        if (selected?.id === id) setSelected(p => ({ ...p, company_id: saved.company_id || null }))
+      }
       logger.log(user?.id, 'contact_updated', { category: 'crm', description: 'Lead editado: ' + fields.name })
       return null
     } catch (e) {
@@ -608,6 +684,7 @@ export function CRM() {
   const deleteContact = async (contact) => {
     if (!window.confirm(`Excluir "${contact.name}" do pipeline?\n\nEsta ação não pode ser desfeita.`)) return
     setContacts(p => p.filter(c => c.id !== contact.id))
+    setDeals(p => p.filter(d => d.clientId !== contact.id)) // negócios adicionais vão junto (cascata no banco)
     if (selected?.id === contact.id) setSelected(null)
     logger.log(user?.id, 'contact_deleted', { category: 'crm', description: 'Lead excluído: ' + contact.name })
     if (isDemoMode) return
@@ -645,13 +722,14 @@ export function CRM() {
 
   // ── Métricas do funil — fonte única (src/lib/metrics), mesmas regras do Dashboard/Funil ──
   // Calculadas sobre `filtered` (busca/tag/responsável) — os KPIs refletem a visão atual.
-  const m = computeSalesMetrics(filtered, stages)
-  const losses = lossBreakdown(filtered, (d) => stageAt(stages, d.stage).kind === 'lost')
+  // Funil = contatos + negócios adicionais; "entrada de leads" = só contatos.
+  const m = computeSalesMetrics(board, stages)
+  const losses = lossBreakdown(board, (d) => stageAt(stages, d.stage).kind === 'lost')
   const byStage = new Map(m.byStage.map(s => [s.key, s]))
   const stageSum = key => byStage.get(key)?.value ?? 0
   const trend = leadsPerDay(filtered, 14)
-  const reach = stageReach(filtered, stages)
-  const health = pipelineHealth(filtered, stages)
+  const reach = stageReach(board, stages)
+  const health = pipelineHealth(board, stages)
   const kpis = [
     { label: 'No funil', value: brl(m.pipeline), color: C.pur, hint: health.noValue ? `${m.open} em aberto · ${health.noValue} sem valor` : `${m.open} em aberto`, Icon: DollarSign },
     { label: 'Previsão ponderada', value: brl(m.weightedForecast), color: '#059669', hint: 'por probabilidade de etapa', Icon: Target },
@@ -736,9 +814,9 @@ export function CRM() {
       <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
         <div className="rf-stagger" style={{ flex: 1, display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: 12, padding: '16px 20px', overflowX: isMobile ? 'hidden' : 'auto', overflowY: isMobile ? 'auto' : 'visible', alignItems: isMobile ? 'stretch' : 'flex-start' }}>
           {stages.map((stage, si) => {
-            const cols = filtered.filter(c => c.stage === stage.key)
+            const cols = board.filter(c => c.stage === stage.key)
             const over = dragOver === stage.key
-            const share = filtered.length ? cols.length / filtered.length : 0
+            const share = board.length ? cols.length / board.length : 0
             // Coluna com muitos cards: mostra os primeiros e o resto sob demanda (rápido mesmo com milhares).
             const limit = expanded[stage.key] ? cols.length : CARDS_PER_COLUMN
             const shown = cols.slice(0, limit)
@@ -768,10 +846,10 @@ export function CRM() {
                   )}
                   {shown.map((c, ci) => (
                     <ContactCard key={c.id} contact={c} stages={stages} index={Math.min(ci, 10)} landed={landedId === c.id}
-                      onClick={(item) => { setOpenInEdit(false); setSelected(item) }}
+                      onClick={(item) => { setOpenInEdit(false); setSelected(item.isDeal ? (contacts.find(x => x.id === item.clientId) || null) : item) }}
                       onDragStart={(e, id) => e.dataTransfer.setData('cid', id)}
-                      onEditClick={(item) => { setOpenInEdit(true); setEditTick(t => t + 1); setSelected(item) }}
-                      onDelete={deleteContact} />
+                      onEditClick={c.isDeal ? null : (item) => { setOpenInEdit(true); setEditTick(t => t + 1); setSelected(item) }}
+                      onDelete={c.isDeal ? (item) => { if (window.confirm(`Excluir o negócio "${item.title}"? O histórico do cliente fica registrado.`)) removeDeal(item.id) } : deleteContact} />
                   ))}
                   {cols.length > CARDS_PER_COLUMN && (
                     <button type="button" onClick={() => setExpanded(x => ({ ...x, [stage.key]: !x[stage.key] }))} className="rf-press"
@@ -784,13 +862,16 @@ export function CRM() {
             )
           })}
         </div>
-        {selected && <DetailPanel demo={isDemoMode} key={`${selected.id}:${editTick}`} onPatch={patchContact} historyKey={historyKey} startEditing={openInEdit} contact={selected} onClose={() => setSelected(null)} onStageChange={moveContact} onToggleTag={toggleTag} onDelete={deleteContact} onAssign={assignOwner} onEdit={updateContact} members={members} stages={stages} userId={ownerUserId} mobile={isMobile} />}
+        {selected && <DetailPanel demo={isDemoMode} key={`${selected.id}:${editTick}`} onPatch={patchContact} historyKey={historyKey} deals={deals.filter(d => d.clientId === selected.id)} products={products} dealActions={dealActions} startEditing={openInEdit} contact={selected} onClose={() => setSelected(null)} onStageChange={moveContact} onToggleTag={toggleTag} onDelete={deleteContact} onAssign={assignOwner} onEdit={updateContact} members={members} stages={stages} userId={ownerUserId} mobile={isMobile} />}
       </div>
       {modal && <NewContactModal onSave={addContact} onClose={() => setModal(false)} stages={stages} />}
+      <datalist id="rf-companies">{companies.map(co => <option key={co.id} value={co.name} />)}</datalist>
       {closing && (() => {
-        const c = contacts.find(x => x.id === closing.id)
+        const c = closing.isDeal ? deals.find(x => x.id === closing.id) : contacts.find(x => x.id === closing.id)
         if (!c) return null
-        return <StageCloseModal mode={closing.mode} contact={c} stageLabel={stageAt(stages, closing.stage).label} demo={isDemoMode}
+        // Negócio adicional: motivo sugerido pela conversa do cliente; valor = o do negócio.
+        const target = closing.isDeal ? { id: c.clientId, name: `${c.title} · ${c.name}`, value: c.value, won_value: c.won_value } : c
+        return <StageCloseModal mode={closing.mode} contact={target} suggestClose={!closing.isDeal} stageLabel={stageAt(stages, closing.stage).label} demo={isDemoMode}
           onCancel={() => setClosing(null)}
           onConfirm={async (extra) => { const { id, stage } = closing; setClosing(null); await moveContact(id, stage, extra) }} />
       })()}

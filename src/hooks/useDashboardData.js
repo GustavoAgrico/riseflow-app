@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
+import { pipelineQuery } from '@lib/pipeline'
 import { socket } from '@services/socket'
 import { useAuth } from '@context/AuthContext'
 import { isOutbound } from '@lib/metrics'
@@ -28,6 +29,7 @@ export const useDashboardData = (version = 0) => {
   const { ownerUserId } = useAuth()
   const [flows, setFlows] = useState([])
   const [clients, setClients] = useState([])
+  const [deals, setDeals] = useState([]) // principal + negócios adicionais (all_deals)
   const [conversations, setConversations] = useState([])
   const [recentMessages, setRecentMessages] = useState([])
   const [integrations, setIntegrations] = useState([])
@@ -45,7 +47,7 @@ export const useDashboardData = (version = 0) => {
       const sevenDaysAgo = new Date()
       sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
 
-      const [flowsRes, clientsRes, convsRes, msgsRes, intRes, countRes, convCountRes, teamCountRes] = await Promise.all([
+      const [flowsRes, clientsRes, convsRes, msgsRes, intRes, countRes, convCountRes, teamCountRes, dealsRes] = await Promise.all([
         supabase.from('flows').select('*').eq('user_id', ownerUserId).order('created_at', { ascending: false }),
         supabase.from('clients').select('*').eq('user_id', ownerUserId).order('created_at', { ascending: false }),
         supabase
@@ -63,6 +65,7 @@ export const useDashboardData = (version = 0) => {
         supabase.from('messages').select('id', { count: 'exact', head: true }).eq('user_id', ownerUserId),
         supabase.from('conversations').select('id', { count: 'exact', head: true }).eq('user_id', ownerUserId),
         supabase.from('team_members').select('id', { count: 'exact', head: true }).eq('user_id', ownerUserId),
+        pipelineQuery(supabase, (t) => t.select('*').eq('user_id', ownerUserId).order('created_at', { ascending: false })),
       ])
 
       if (flowsRes.error) throw flowsRes.error
@@ -70,6 +73,7 @@ export const useDashboardData = (version = 0) => {
 
       setFlows(flowsRes.data ?? [])
       setClients(clientsRes.data ?? [])
+      setDeals(dealsRes?.error ? (clientsRes.data ?? []) : (dealsRes?.data ?? []))
       setConversations(convsRes.data ?? [])
       setRecentMessages(msgsRes.data ?? [])
       setIntegrations(intRes.data ?? [])
@@ -116,7 +120,7 @@ export const useDashboardData = (version = 0) => {
   const isEmpty = flows.length === 0 && clients.length === 0 && conversations.length === 0
 
   return {
-    flows, clients, conversations,
+    flows, clients, conversations, deals,
     totalMessages,           // contagem real da tabela messages
     totalFlows,              // total de fluxos criados
     activeFlows,             // fluxos com status='active'

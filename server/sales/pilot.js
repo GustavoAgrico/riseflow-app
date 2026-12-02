@@ -6,6 +6,7 @@
 // Nunca responde ao cliente (isso é o atendente IA) e nunca anda o funil para trás.
 const { supabase, isConfigured } = require('../supabaseClient')
 const { emitToUser } = require('../realtime')
+const { pipelineQuery, revenueOf } = require('../crm/pipeline')
 const { scoreMessage, combineScore, levelOf } = require('./intent')
 
 const DEFAULTS = { auto_register: true, auto_update: true, auto_tag: true, auto_stage: true, notify: true, hot_threshold: 75 }
@@ -236,14 +237,14 @@ async function summary(userId) {
   const [opps, msgs, wonNow, wonPrev, registered] = await Promise.all([
     supabase.from('sales_opportunities').select('score,status,client_id,product,contact_name,updated_at,auto_moved_at').eq('user_id', userId).gte('updated_at', since30),
     supabase.from('messages').select('contact_phone,direction,created_at').eq('user_id', userId).gte('created_at', since30).order('created_at', { ascending: true }).limit(8000),
-    supabase.from('clients').select('value').eq('user_id', userId).gte('won_at', monthStart),
-    supabase.from('clients').select('value').eq('user_id', userId).gte('won_at', prevStart).lt('won_at', monthStart),
+    pipelineQuery(supabase, (t) => t.select('value, won_value').eq('user_id', userId).gte('won_at', monthStart)),
+    pipelineQuery(supabase, (t) => t.select('value, won_value').eq('user_id', userId).gte('won_at', prevStart).lt('won_at', monthStart)),
     supabase.from('clients').select('id', { count: 'exact', head: true }).eq('user_id', userId).gte('created_at', monthStart).eq('source_meta->>via', 'piloto_vendas'),
   ])
   if (opps.error) throw opps.error
   const list = opps.data || []
   const resp = responseStats(msgs.data || [])
-  const sum = (r) => (r.data || []).reduce((a, c) => a + (Number(c.value) || 0), 0)
+  const sum = (r) => (r.data || []).reduce((a, c) => a + revenueOf(c), 0)
   const salesNow = sum(wonNow), salesPrev = sum(wonPrev)
   const linked = list.filter(o => o.client_id)
   return {

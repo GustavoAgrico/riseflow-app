@@ -4,6 +4,7 @@ import { Layout } from '@components/Layout/Layout'
 import { GoalPanel } from '@components/Goals/GoalPanel'
 import { previewCelebration } from '@components/Goals/GoalCelebration'
 import { supabase } from '@/lib/supabase'
+import { pipelineQuery, asRevenue } from '@lib/pipeline'
 import { socket } from '@services/socket'
 import { useAuth } from '@context/AuthContext'
 import { monthKey } from '@hooks/useGoalProgress'
@@ -38,10 +39,10 @@ export const Goals = () => {
     const [g, p, w] = await Promise.all([
       supabase.from('sales_goals').select('*').eq('user_id', ownerUserId).order('month', { ascending: false }).limit(24),
       supabase.from('products').select('*').eq('user_id', ownerUserId).order('created_at', { ascending: true }),
-      supabase.from('clients').select('value, won_at').eq('user_id', ownerUserId).gte('won_at', since.toISOString()),
+      pipelineQuery(supabase, (t) => t.select('value, won_value, won_at').eq('user_id', ownerUserId).gte('won_at', since.toISOString())),
     ])
     if (g.error || p.error) setMsg({ err: true, text: 'Não foi possível carregar. Rode supabase/sales_goals.sql se ainda não rodou.' })
-    setGoals(g.data ?? []); setProducts(p.data ?? []); setWonDeals(w.data ?? [])
+    setGoals(g.data ?? []); setProducts(p.data ?? []); setWonDeals(asRevenue(w.data))
   }, [ownerUserId, isDemoMode])
 
   useEffect(() => {

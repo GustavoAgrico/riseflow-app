@@ -10,7 +10,7 @@ const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env
 const router = Router()
 
 const USER_TABLES = new Set([
-  'activity_logs', 'attendant_config', 'calls', 'campaigns', 'clients', 'contacts',
+  'activity_logs', 'all_deals', 'attendant_config', 'calls', 'campaigns', 'clients', 'companies', 'contacts', 'deals',
   'conversation_notes', 'conversations', 'crm_tasks', 'flows', 'integrations', 'invoices', 'knowledge_base',
   'lead_scores', 'meetings', 'messages', 'niche_config', 'notes', 'notifications',
   'pipeline_stages', 'products', 'projects', 'proposals', 'sales_opportunities', 'push_subscriptions', 'sales_goals', 'schedules', 'settings',

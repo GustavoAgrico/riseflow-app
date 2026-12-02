@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, Filter, PieChart, TrendingUp, Target, Wallet, Percent, Users, HeartPulse, Radio } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
+import { pipelineQuery, dealLabel } from '@lib/pipeline'
 import { useAuth } from '@context/AuthContext'
 import { useStages } from '@hooks/useStages'
 import { computeSalesMetrics, stageOf, brl } from '@lib/metrics'
@@ -105,11 +106,8 @@ export const PipelineBoard = () => {
   const load = useCallback(async () => {
     if (isDemoMode) { apply(prevRows.current || DEMO); setLoading(false); return }
     if (!ownerUserId) return
-    const { data, error } = await supabase
-      .from('clients')
-      .select('id,name,company,value,stage,tags,created_at,phone')
-      .eq('user_id', ownerUserId)
-    if (!error) apply((data || []).map(r => ({ ...r, value: Number(r.value) || 0, stage: r.stage || 'lead', tags: r.tags || [] })))
+    const { data, error } = await pipelineQuery(supabase, (t) => t.select('*').eq('user_id', ownerUserId))
+    if (!error) apply((data || []).map(r => ({ ...r, name: dealLabel(r), value: Number(r.value) || 0, stage: r.stage || 'lead', tags: r.tags || [] })))
     setLoading(false)
   }, [ownerUserId, isDemoMode, apply])
 
@@ -122,6 +120,7 @@ export const PipelineBoard = () => {
     const bump = () => { clearTimeout(deb); deb = setTimeout(load, 600) }
     const ch = supabase.channel('crm_board_' + ownerUserId)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'clients', filter: `user_id=eq.${ownerUserId}` }, () => bump())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'deals', filter: `user_id=eq.${ownerUserId}` }, () => bump())
       .subscribe()
     const iv = setInterval(load, 25000)
     return () => { clearTimeout(deb); clearInterval(iv); try { supabase.removeChannel(ch) } catch {} }

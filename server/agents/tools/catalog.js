@@ -5,6 +5,8 @@
 // Toda query filtra ctx.userId: o modelo nunca escolhe a conta (não há user_id nos esquemas).
 // ctx.db é o cliente Supabase (service role) e ctx.deps os serviços; os testes trocam os dois.
 
+const { pipelineQuery, revenueOf } = require('../../crm/pipeline')
+
 const LIMIT = 20
 
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra })
@@ -71,7 +73,8 @@ const TOOLS = {
     schema: obj({}),
     async run(ctx) {
       const stages = await getStages(ctx)
-      const { data, error } = await ctx.db.from('clients').select('stage, value').eq('user_id', ctx.userId)
+      // Principal + negócios adicionais (all_deals); sem a migração, só clientes.
+      const { data, error } = await pipelineQuery(ctx.db, (t) => t.select('stage, value').eq('user_id', ctx.userId))
       if (error) throw error
       const rows = stages.map(s => {
         const inStage = (data || []).filter(c => (c.stage || stages[0].key) === s.key)
@@ -106,10 +109,10 @@ const TOOLS = {
       const nextMonth = next.toISOString().slice(0, 10)
       const [{ data: goal }, { data: won, error }] = await Promise.all([
         ctx.db.from('sales_goals').select('target').eq('user_id', ctx.userId).eq('month', month).maybeSingle(),
-        ctx.db.from('clients').select('value').eq('user_id', ctx.userId).gte('won_at', month).lt('won_at', nextMonth),
+        pipelineQuery(ctx.db, (t) => t.select('value, won_value').eq('user_id', ctx.userId).gte('won_at', month).lt('won_at', nextMonth)),
       ])
       if (error) throw error
-      const sold = (won || []).reduce((t, c) => t + (Number(c.value) || 0), 0)
+      const sold = (won || []).reduce((t, c) => t + revenueOf(c), 0)
       const target = Number(goal?.target) || 0
       return { month, target, sold, sales: (won || []).length, remaining: Math.max(0, target - sold), has_goal: Boolean(goal) }
     },

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
+import { pipelineQuery } from '@lib/pipeline'
 import { useAuth } from '@context/AuthContext'
 import { exportCSV } from '@utils/exportUtils'
 import { logger } from '@services/activityLogger'
@@ -38,7 +39,8 @@ export const Funnel = () => {
       try {
         if (!ownerUserId) throw new Error('sem usuário')
         // select('*') evita falhar se a migração (stage/value) ainda não foi rodada
-        const { data, error } = await supabase.from('clients').select('*').eq('user_id', ownerUserId)
+        // Principal + negócios adicionais (all_deals); sem a migração, só clientes.
+        const { data, error } = await pipelineQuery(supabase, (t) => t.select('*').eq('user_id', ownerUserId))
         if (error) throw error
         if (on) { setClients(data ?? []); console.log(`[Funnel] ${(data ?? []).length} contatos reais carregados`) }
       } catch (e) {

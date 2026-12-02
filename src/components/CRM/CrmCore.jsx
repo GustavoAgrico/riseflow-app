@@ -38,9 +38,10 @@ function Modal({ title, icon, children, onClose, width = 460 }) {
 }
 
 // ── 1 e 2: fechar como perdido (motivo sugerido) ou ganho (valor fechado sugerido) ──
-export function StageCloseModal({ mode, contact, stageLabel, onConfirm, onCancel, demo = false }) {
+// suggestClose=false (negócio adicional): não busca a proposta do cliente; usa o valor do negócio.
+export function StageCloseModal({ mode, contact, stageLabel, onConfirm, onCancel, demo = false, suggestClose = true }) {
   const lost = mode === 'lost'
-  const [loading, setLoading] = useState(!demo)
+  const [loading, setLoading] = useState(!demo && (lost || suggestClose))
   const [suggest, setSuggest] = useState([])
   const [reason, setReason] = useState(null)
   const [note, setNote] = useState('')
@@ -49,7 +50,7 @@ export function StageCloseModal({ mode, contact, stageLabel, onConfirm, onCancel
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (demo) return
+    if (demo || (!lost && !suggestClose)) return
     let alive = true
     ;(async () => {
       try {
@@ -68,7 +69,7 @@ export function StageCloseModal({ mode, contact, stageLabel, onConfirm, onCancel
       if (alive) setLoading(false)
     })()
     return () => { alive = false }
-  }, [contact.id, lost, demo])
+  }, [contact.id, lost, demo, suggestClose])
 
   const suggested = new Map(suggest.map(s => [s.key, s]))
   const closed = parseMoney(value)

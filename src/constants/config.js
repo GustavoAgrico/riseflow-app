@@ -65,6 +65,7 @@ export const NAV_GROUPS = [
       { id: 'chat', label: 'Chat', icon: 'MessageSquare', path: '/chat' },
       { id: 'crm', label: 'CRM', icon: 'Users', path: '/crm' },
       { id: 'clients', label: 'Clientes', icon: 'ContactRound', path: '/clients' },
+      { id: 'companies', label: 'Empresas', icon: 'Building2', path: '/empresas' },
     ],
   },
   {

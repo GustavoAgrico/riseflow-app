@@ -3,6 +3,7 @@
 // intervalo é só rede de segurança caso o socket caia.
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { pipelineQuery, asRevenue, dealLabel } from '@lib/pipeline'
 import { socket } from '@services/socket'
 import { useAuth } from '@context/AuthContext'
 
@@ -28,10 +29,11 @@ export function useGoalProgress() {
     const [g, p, w] = await Promise.all([
       supabase.from('sales_goals').select('id, month, target').eq('user_id', ownerUserId).eq('month', monthKey()).maybeSingle(),
       supabase.from('products').select('id, name, price').eq('user_id', ownerUserId).eq('active', true).order('price', { ascending: false }),
-      supabase.from('clients').select('id, name, company, value, won_at').eq('user_id', ownerUserId)
-        .gte('won_at', start.toISOString()).lt('won_at', end.toISOString()).order('won_at', { ascending: false }),
+      // Principal + negócios adicionais: um 2º negócio ganho conta na meta.
+      pipelineQuery(supabase, (t) => t.select('*').eq('user_id', ownerUserId)
+        .gte('won_at', start.toISOString()).lt('won_at', end.toISOString()).order('won_at', { ascending: false })),
     ])
-    setState({ loading: false, goal: g.data ?? null, products: p.data ?? [], wonDeals: w.data ?? [] })
+    setState({ loading: false, goal: g.data ?? null, products: p.data ?? [], wonDeals: asRevenue(w.data).map(d => ({ ...d, name: dealLabel(d) })) })
   }, [ownerUserId, isDemoMode])
 
   useEffect(() => {

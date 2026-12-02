@@ -8,6 +8,7 @@ import {
   Send, MessageCircle, Mail, X, Loader2, Radio, Users, Activity,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
+import { pipelineQuery, asRevenue } from '@lib/pipeline'
 import api from '@services/api'
 import socket from '@services/socket'
 import { useAuth } from '@context/AuthContext'
@@ -230,9 +231,9 @@ export const TeamMonitor = () => {
       supabase.from('team_members').select('id,name,role,status,email').eq('user_id', ownerUserId).order('created_at', { ascending: true }),
       supabase.from('conversations').select('id,contact_name,contact_phone,assigned_to,unread_count,status,last_message_at,ai_auto_reply').eq('user_id', ownerUserId),
       supabase.from('messages').select('id,contact_phone,content,direction,sender_name,created_at').eq('user_id', ownerUserId).gte('created_at', dayStart).order('created_at', { ascending: false }).limit(2000),
-      supabase.from('clients').select('assigned_to,value').eq('user_id', ownerUserId).gte('won_at', monthStart),
+      pipelineQuery(supabase, (t) => t.select('assigned_to, value, won_value').eq('user_id', ownerUserId).gte('won_at', monthStart)),
     ])
-    setMembers(m ?? []); setConvs(c ?? []); setMessages(msgs ?? []); setWonRows(won ?? [])
+    setMembers(m ?? []); setConvs(c ?? []); setMessages(msgs ?? []); setWonRows(asRevenue(won))
     setUpdatedAt(new Date()); setLoading(false)
   }, [ownerUserId, isDemoMode])
 

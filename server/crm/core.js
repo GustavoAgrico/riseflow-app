@@ -120,13 +120,18 @@ function buildTimeline(src, stageLabel = (k) => k) {
   const out = []
   const push = (at, type, title, detail = '', extra = {}) => { if (at) out.push({ at, type, title, detail, ...extra }) }
   for (const e of src.events || []) {
+    // Eventos de um negócio adicional levam o nome dele na frente.
+    const pre = e.data?.deal ? `«${e.data.title || 'Negócio'}» ` : ''
+    const deal = e.data?.deal ? { dealId: e.deal_id || null } : {}
     if (e.kind === 'created') push(e.created_at, 'stage', 'Lead criado', [stageLabel(e.to_stage), e.data?.source ? `origem: ${e.data.source}` : ''].filter(Boolean).join(' · '))
+    if (e.kind === 'deal_created') push(e.created_at, 'stage', `Novo negócio: ${e.data?.title || ''}`, [stageLabel(e.to_stage), brl(e.to_value), e.data?.product].filter(Boolean).join(' · '), deal)
+    if (e.kind === 'deal_deleted') push(e.created_at, 'stage', `Negócio removido: ${e.data?.title || ''}`, `estava em ${stageLabel(e.from_stage)} · ${brl(e.from_value)}`)
     if (e.kind === 'stage') {
       const extra = e.data?.lost_reason ? ` · motivo: ${LOSS_REASONS[e.data.lost_reason] || e.data.lost_reason}${e.data.lost_note ? ` (${e.data.lost_note})` : ''}`
         : e.data?.won_value != null ? ` · fechado por ${brl(e.data.won_value)}` : ''
-      push(e.created_at, 'stage', `${stageLabel(e.from_stage)} → ${stageLabel(e.to_stage)}`, `ficou ${formatDuration(e.seconds_in_prev)} em ${stageLabel(e.from_stage)}${extra}`, { from: e.from_stage, to: e.to_stage, seconds: e.seconds_in_prev })
+      push(e.created_at, 'stage', `${pre}${stageLabel(e.from_stage)} → ${stageLabel(e.to_stage)}`, `ficou ${formatDuration(e.seconds_in_prev)} em ${stageLabel(e.from_stage)}${extra}`, { from: e.from_stage, to: e.to_stage, seconds: e.seconds_in_prev, ...deal })
     }
-    if (e.kind === 'value') push(e.created_at, 'value', 'Valor alterado', [e.from_value != null && Number(e.from_value) !== Number(e.to_value) ? `estimado ${brl(e.from_value)} → ${brl(e.to_value)}` : '', e.data?.won_value != null ? `fechado ${brl(e.data.won_value)}` : ''].filter(Boolean).join(' · '))
+    if (e.kind === 'value') push(e.created_at, 'value', `${pre}Valor alterado`,[e.from_value != null && Number(e.from_value) !== Number(e.to_value) ? `estimado ${brl(e.from_value)} → ${brl(e.to_value)}` : '', e.data?.won_value != null ? `fechado ${brl(e.data.won_value)}` : ''].filter(Boolean).join(' · '))
     if (e.kind === 'assigned') push(e.created_at, 'assigned', 'Responsável', `${e.data?.from || 'ninguém'} → ${e.data?.to || 'ninguém'}`)
     if (e.kind === 'lost_reason') push(e.created_at, 'stage', 'Motivo de perda', LOSS_REASONS[e.data?.lost_reason] || e.data?.lost_reason || '')
     if (e.kind === 'merged') push(e.created_at, 'merged', 'Duplicados mesclados', (e.data?.merged || []).map(m => m.name).join(', '))
@@ -156,9 +161,10 @@ function buildTimeline(src, stageLabel = (k) => k) {
 }
 
 // Quanto tempo ficou em cada etapa (soma do histórico + etapa atual até agora).
+// Só o negócio principal (eventos de negócios adicionais têm data.deal).
 function timeInStages(events = [], currentStage, now = Date.now()) {
   const totals = {}
-  const ordered = [...events].filter(e => e.kind === 'created' || e.kind === 'stage').sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+  const ordered = [...events].filter(e => (e.kind === 'created' || e.kind === 'stage') && !e.data?.deal && !e.deal_id).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
   for (const e of ordered) if (e.kind === 'stage' && e.from_stage) totals[e.from_stage] = (totals[e.from_stage] || 0) + (Number(e.seconds_in_prev) || 0)
   const last = ordered.at(-1)
   if (last && currentStage) totals[currentStage] = (totals[currentStage] || 0) + Math.max(0, Math.round((now - new Date(last.created_at).getTime()) / 1000))

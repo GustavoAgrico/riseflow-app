@@ -17,6 +17,7 @@ import { useTodayData } from '@hooks/useTodayData'
 import { useStages } from '@hooks/useStages'
 import { usePeriod } from '@hooks/usePeriod'
 import { computeSalesMetrics, periodRange } from '@lib/metrics'
+import { onlyPrincipal } from '@lib/pipeline'
 import { DEMO_DEALS } from '@constants/demoDeals'
 import { useOnboarding } from '@hooks/useOnboarding'
 import { OnboardingWizard } from '@components/OnboardingWizard'
@@ -277,7 +278,7 @@ export const Dashboard = () => {
   const { stages } = useStages()
   const { period, setPeriod, options: periodOptions } = usePeriod()
   const {
-    flows, clients, conversations,
+    flows, clients, conversations, deals,
     totalMessages, totalFlows, activeFlows,
     totalClients, activeClients, totalConversations,
     integrations, connectedIntegrations, hasAnyIntegration,
@@ -338,7 +339,8 @@ export const Dashboard = () => {
   // ── Desempenho de vendas — fonte única (src/lib/metrics), mesmas regras do Funil ──
   // Escopado pelo período GLOBAL (usePeriod) → muda hero, KPIs e gráficos juntos.
   // Demo: usa o MESMO dataset do Funil (coerência entre telas) p/ popular KPIs e gráficos.
-  const dealRows = isDemoMode ? DEMO_DEALS : clients
+  // Funil/receita: negócio principal + adicionais (all_deals). Leads novos: só contatos.
+  const dealRows = isDemoMode ? DEMO_DEALS : (deals?.length ? deals : clients)
   const m = computeSalesMetrics(dealRows, stages, periodRange(period))
   const stageRows = m.byStage
   const { won, pipeline: pipelineValue, ticket } = m
@@ -383,7 +385,7 @@ export const Dashboard = () => {
   })()
   const stagePie = stageRows.filter(s => s.count > 0).map(s => ({ name: s.label, value: s.count, color: s.color }))
   // Pulso do funil (src/lib/pipelineStats): mesmas leituras do CRM e do Painel ao vivo.
-  const pulseTrend = leadsPerDay(dealRows, 14)
+  const pulseTrend = leadsPerDay(onlyPrincipal(dealRows), 14)
   const pulseReach = stageReach(dealRows, stages)
   const pulseHealth = pipelineHealth(dealRows, stages)
   const totalStageValue = stageRows.reduce((a, s2) => a + (s2.value || 0), 0)

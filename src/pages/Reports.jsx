@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { BarChart3, Users, DollarSign, TrendingUp, Clock, ArrowLeft, ChevronDown, ChevronUp, Download } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
+import { pipelineQuery } from '@lib/pipeline'
 import { useAuth } from '@context/AuthContext'
 import { useStages } from '@hooks/useStages'
 import { usePeriod } from '@hooks/usePeriod'
@@ -38,7 +39,7 @@ export const Reports = () => {
     if (!ownerUserId) return
     ;(async () => {
       setLoading(true)
-      const { data } = await supabase.from('clients').select('*').eq('user_id', ownerUserId)
+      const { data } = await pipelineQuery(supabase, (t) => t.select('*').eq('user_id', ownerUserId))
       setClients(data ?? [])
       setLoading(false)
     })()

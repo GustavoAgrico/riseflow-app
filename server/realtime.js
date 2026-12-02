@@ -2,7 +2,7 @@
 // metas recalcular na hora. Só leva o userId da conta; o cliente refaz a leitura.
 let io = null
 
-const SALES_TABLES = new Set(['clients', 'sales_goals', 'products', 'pipeline_stages'])
+const SALES_TABLES = new Set(['clients', 'deals', 'companies', 'sales_goals', 'products', 'pipeline_stages'])
 
 function setIo(instance) { io = instance }
 
