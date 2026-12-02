@@ -170,9 +170,12 @@ io.on('connection', (socket) => {
     }
   })
 
-  // Transferência manual disparada pelo frontend: rebroadcast para todos os clientes.
+  // Transferência manual disparada pelo frontend: repassa à equipe da MESMA conta.
+  // Socket sem login não repassa (antes ia para todas as contas — e qualquer um
+  // podia forjar um aviso de transferência para todo mundo).
   socket.on('transfer_request', (data) => {
     console.log('[socket] transfer_request recebido de', socket.id, '→', data?.agentName)
+    if (!socket.data.userId) return
     emitScoped('transfer_notification', {
       ...data,
       source: 'manual',

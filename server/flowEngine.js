@@ -13,6 +13,7 @@ const axios = require('axios')
 const { supabase, isConfigured } = require('./supabaseClient')
 const { baileys } = require('./baileysClient')
 const { sendMailForUser } = require('./emailClient')
+const { emitToUser } = require('./realtime')
 
 /* ─── Socket.io (injetado por index.js via setIo) ───────────────────── */
 let _io = null
@@ -261,9 +262,10 @@ async function transferToHuman(contact, assignTo, userId) {
     }
   } catch (e) { console.warn('[flowEngine] transfer: não atualizou assigned_to:', e?.message ?? e) }
 
-  // Notificação em tempo real para o atendente designado.
-  if (_io) {
-    _io.emit('transfer_notification', {
+  // Notificação em tempo real para o atendente designado — só na conta dona do funil
+  // (leva nome e telefone do contato; o socket global vazaria para outras contas).
+  if (userId) {
+    emitToUser(userId, 'transfer_notification', {
       contactName: contact?.name || jidToNumber(contact?.jid || '') || 'Contato',
       contactPhone: contact?.phone || jidToNumber(contact?.jid || ''),
       assignTo,

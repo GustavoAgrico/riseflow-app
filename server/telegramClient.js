@@ -16,6 +16,7 @@ const { Bot } = require('grammy')
 const { supabase, isConfigured } = require('./supabaseClient')
 const { saveIncomingMessage } = require('./inbox')
 const { decryptSecret } = require('./secretCrypto')
+const { emitToUser } = require('./realtime')
 
 const WEBHOOK_BASE = (process.env.TELEGRAM_WEBHOOK_BASE || '').replace(/\/+$/, '')
 
@@ -48,8 +49,9 @@ async function handleMessage(userId, msg) {
   console.log(`[telegram] ← ${phone} (${pushName}): ${text.slice(0, 50)}`)
 
   // 1) Tempo real para o Chat (mesmo evento que o WhatsApp emite).
-  io?.emit('new_message', {
+  emitToUser(userId, 'new_message', {
     jid,
+    userId,
     message: { id: String(msg.message_id), fromMe: false, text, pushName, timestamp: msg.date ?? null },
   })
 
@@ -90,7 +92,7 @@ async function startBot(userId, token) {
   }
 
   bots.set(userId, { bot, username: me.username, secret })
-  io?.emit('integration_connected', { channel: 'telegram' })
+  emitToUser(userId, 'integration_connected', { channel: 'telegram' })
   return { username: me.username, name: me.first_name }
 }
 
@@ -147,5 +149,5 @@ async function resumeBots() {
 
 module.exports = {
   init, startBot, stopBot, getStatus, sendTextTo, resumeBots,
-  handleWebhookUpdate, isTelegramNumber,
+  handleWebhookUpdate, isTelegramNumber, handleMessage,
 }
