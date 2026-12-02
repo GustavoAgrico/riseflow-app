@@ -43,6 +43,7 @@ const salesPilotRoutes = require('./routes/salesPilot')
 const leadAgentRoutes = require('./routes/leadAgent')
 const commentDmRoutes = require('./routes/commentDm')
 const lgpdRoutes = require('./routes/lgpd')
+const routingRoutes = require('./routes/routing')
 const teamRoutes = require('./routes/team')
 const agentsWorker = require('./agents/worker')
 const { userRoom } = require('./realtime')
@@ -160,6 +161,8 @@ io.on('connection', (socket) => {
     try {
       await supabase.from('team_members').update({ status: 'online' }).eq('id', memberId)
       emitScoped('team_status', { memberId, status: 'online' })
+      // Quem estava esperando na fila pode ir para quem acabou de entrar.
+      if (socket.data.userId) require('./team/routing').drain(socket.data.userId).catch(() => {})
     } catch (e) { console.warn('[presence] online falhou:', e?.message ?? e) }
   })
 
@@ -364,6 +367,7 @@ app.use('/api/sales-pilot', auth, salesPilotRoutes)
 app.use('/api/lead-agent', auth, leadAgentRoutes)
 app.use('/api/comment-dm', auth, commentDmRoutes)
 app.use('/api/lgpd', auth, lgpdRoutes)
+app.use('/api/routing', auth, routingRoutes)
 app.use('/api/team', auth, teamRoutes)
 app.use('/api/rest/v1', auth, restProxy)
 app.use('/api/org', auth, orgRoutes)
@@ -411,6 +415,7 @@ server.listen(PORT, () => {
   // Inicia motor de campanhas: retoma envios interrompidos e verifica agendamentos.
   if (process.env.ENGINES_ENABLED !== 'false') {
     campaignEngine.start()
+    require('./team/routing').start()
     scheduleEngine.start()
     require('./prospecting/watcher').start() // busca automática do Pino
     require('./insights/memory').start()      // análise de conversas + memória do cliente

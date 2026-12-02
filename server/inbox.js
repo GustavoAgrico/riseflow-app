@@ -10,6 +10,7 @@ async function saveIncomingMessage({ userId, phone, name, text, channel = 'chat'
   if (!isConfigured || !userId || (!text && !mediaUrl)) return
   const mediaType = mediaUrl && ['image', 'audio', 'video', 'document'].includes(type) ? type : 'text'
   const preview = text || (mediaType === 'image' ? '📷 Imagem' : mediaType === 'audio' ? '🎵 Áudio' : mediaType === 'video' ? '🎬 Vídeo' : mediaType === 'document' ? '📄 Documento' : '')
+  let conversationId = null
   try {
     const { data: conv } = await supabase.from('conversations').upsert({
       user_id: userId,
@@ -19,6 +20,7 @@ async function saveIncomingMessage({ userId, phone, name, text, channel = 'chat'
       last_message_at: nowIso(),
       updated_at: nowIso(),
     }, { onConflict: 'user_id,contact_phone' }).select('id').single()
+    conversationId = conv?.id || null
     await supabase.from('messages').insert({
       user_id: userId,
       conversation_id: conv?.id,
@@ -35,6 +37,8 @@ async function saveIncomingMessage({ userId, phone, name, text, channel = 'chat'
   } catch (e) {
     console.warn(`[${channel}] não espelhou msg recebida:`, e?.message ?? e)
   }
+  // Distribuição por habilidade: conversa sem responsável vai para a fila/pessoa certa (se a conta ligou).
+  if (conversationId) require('./team/routing').onInbound({ userId, conversationId, phone, name, text: text || preview })
   // Piloto de Vendas: ficha, nota de intenção e organização do lead (não responde ao cliente).
   // Carregado aqui dentro para evitar dependência circular; nunca derruba o recebimento.
   if (text) {

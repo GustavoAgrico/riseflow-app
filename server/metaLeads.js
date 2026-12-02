@@ -160,6 +160,11 @@ async function ingestLead({ leadgenId, pageToken, userId, adId, formId, createdT
         evidence: `Formulário do Lead Ads${formId ? ` ${formId}` : ''}${adId ? ` · anúncio ${adId}` : ''} · lead ${leadgenId}`, actor: 'contato',
       }).catch((e) => { if (!require('./lgpd/consent').isMissing(e)) console.warn('[meta-leads] consentimento:', e?.message ?? e) })
     }
+    // Distribuição por habilidade: lead novo do anúncio já ganha responsável (se a conta ligou).
+    if (created) {
+      require('./team/routing').routeLead(userId, { clientId: id, name, phone, channel: channel || 'facebook', campaign: nicheLabel || null })
+        .catch((e) => console.warn('[meta-leads] distribuição:', e?.message ?? e))
+    }
     console.log(`[meta-leads] lead ${created ? 'criado' : 'atualizado'} (${id}): ${name} · ${phone || email || 's/ contato'} · nicho=${nicheLabel || '—'} · user=${userId}`)
     // Tempo real: o CRM da conta dona atualiza na hora e mostra um toast de novo lead.
     emitSalesUpdate(userId, 'clients')
