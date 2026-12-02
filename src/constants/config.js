@@ -105,6 +105,7 @@ export const NAV_GROUPS = [
     items: [
       { id: 'goals', label: 'Metas e produtos', icon: 'Target', path: '/goals' },
       { id: 'teams', label: 'Equipes', icon: 'UserCog', path: '/teams' },
+      { id: 'org', label: 'Organização', icon: 'Building2', path: '/org' },
       { id: 'integrations', label: 'Integrações', icon: 'Plug', path: '/integrations' },
       { id: 'billing', label: 'Cobranças', icon: 'Receipt', path: '/billing' },
       { id: 'plans', label: 'Planos', icon: 'Crown', path: '/plans' },

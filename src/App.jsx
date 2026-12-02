@@ -44,6 +44,7 @@ import NovoAgente from '@pages/Agentes/NovoAgente'
 import { GoalCelebration } from '@components/Goals/GoalCelebration'
 import { Product } from '@pages/Product'
 import { PlanDetails } from '@pages/PlanDetails'
+import { Organization } from '@pages/Organization'
 import { ActivityLogs } from '@pages/ActivityLogs'
 import { Today } from '@pages/Today'
 import { Reports } from '@pages/Reports'
@@ -195,6 +196,7 @@ function App() {
               <Route path="/campaigns" element={<PrivateRoute><Campaigns /></PrivateRoute>} />
               <Route path="/schedules" element={<PrivateRoute><Schedules /></PrivateRoute>} />
               <Route path="/teams" element={<PrivateRoute><Teams /></PrivateRoute>} />
+              <Route path="/org" element={<PrivateRoute><Organization /></PrivateRoute>} />
               <Route path="/monitor" element={<PrivateRoute><TeamMonitor /></PrivateRoute>} />
               <Route path="/integrations" element={<PrivateRoute><Integrations /></PrivateRoute>} />
               <Route path="/automation" element={<PrivateRoute><Automation /></PrivateRoute>} />
