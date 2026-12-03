@@ -24,8 +24,34 @@ test('buildPiecewiseExpr: constante e piecewise', () => {
   assert.equal(buildPiecewiseExpr([{ t: 0, val: 120 }], 0, 500), '120');
   const e = buildPiecewiseExpr([{ t: 0, val: 100 }, { t: 1, val: 300 }], 0, 500);
   assert.ok(e.startsWith('clip('), 'trava com clip()');
-  assert.ok(e.includes('if(lt(t,1)'), 'quebra no keyframe');
-  assert.ok(e.includes('(t-0)/'), 'interpola linearmente');
+  assert.ok(!e.includes('if('), 'sem if() aninhado (o FFmpeg limita a profundidade)');
+  const at = (t) => evalExpr(e, t);
+  assert.equal(at(0), 100);
+  assert.equal(at(0.5), 200, 'interpola linearmente');
+  assert.equal(at(1), 300);
+  assert.equal(at(5), 300, 'depois do último keyframe fica parado');
+  // vários keyframes, sobe e desce, com trava
+  const e2 = buildPiecewiseExpr([{ t: 0, val: 0 }, { t: 2, val: 400 }, { t: 4, val: 900 }, { t: 6, val: 100 }], 0, 500);
+  assert.equal(evalExpr(e2, 1), 200);
+  assert.equal(evalExpr(e2, 3), 450);
+  assert.equal(evalExpr(e2, 5), 300);
+  assert.equal(evalExpr(e2, 9), 100);
+});
+
+/** Avalia as expressões que geramos (clip, gte, t, + - * /) como o FFmpeg. */
+function evalExpr(expr, t) {
+  // eslint-disable-next-line no-new-func
+  return Math.round(new Function('t', 'clip', 'gte', `return ${expr};`)(t, (x, a, b) => Math.min(Math.max(x, a), b), (a, b) => (a >= b ? 1 : 0)) * 10) / 10;
+}
+
+test('expressões longas (vídeo com muitas trocas): o FFmpeg aceita e o valor bate', () => {
+  const kf = Array.from({ length: 300 }, (_, i) => ({ t: +(i * 2).toFixed(1), val: i % 2 ? 1330.5 : 249.7 }));
+  const e = buildPiecewiseExpr(kf, 0, 1400);
+  assert.equal(evalExpr(e, 3), 790.1);
+  assert.equal(evalExpr(e, 597), 790.1, 'no meio do último trecho');
+  assert.equal(evalExpr(e, 599), 1330.5, 'depois do último keyframe (t=598) fica parado');
+  const r = spawnSync(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=1920x1080:d=0.2:r=10', '-vf', `crop=608:1080:x='${e}':y=0`, '-f', 'null', '-']);
+  assert.equal(r.status, 0, r.stderr.toString().slice(0, 300));
 });
 
 test('finalRender: reframe 16:9 → 9:16 seguindo objeto em movimento', async () => {
