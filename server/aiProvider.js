@@ -9,6 +9,8 @@
 // transparente: mesmo MODEL_MAP, mesma ordem de fallback, mesmo retorno
 // { success, response } | { success:false, error }. Nunca lança.
 const axios = require('axios')
+const keyHealth = require('./keyHealth')
+const KEY_FIELD = { openai: 'openai_key', claude: 'anthropic_key', groq: 'groq_key', gemini: 'gemini_key' }
 
 const MODEL_MAP = {
   'OpenAI GPT-4o-mini': 'gpt-4o-mini',
@@ -103,10 +105,16 @@ async function chatComplete({ userId, provider, systemPrompt, userMessage, tempe
     return { success: false, error: 'Configure uma chave de IA (Gemini, Groq, OpenAI ou Claude) em Configurações → API & Webhooks' }
   }
 
+  // Chave recusada há pouco (401/403) fica de fora em vez de falhar de novo a cada chamada.
+  const usable = attempts.filter(a => !keyHealth.isRejected(KEY_FIELD[a.kind], a.apiKey))
+  if (!usable.length) {
+    return { success: false, error: 'Chave de IA recusada. Confira em Configurações → Chaves de IA.' }
+  }
+
   let lastError = 'IA indisponível'
-  for (let i = 0; i < attempts.length; i++) {
-    const a = attempts[i]
-    const isLast = i === attempts.length - 1
+  for (let i = 0; i < usable.length; i++) {
+    const a = usable[i]
+    const isLast = i === usable.length - 1
     const t0 = Date.now()
     try {
       const args = { provider: a.provider, systemPrompt, userMessage, temperature, maxTokens, apiKey: a.apiKey, conversationHistory }
@@ -120,6 +128,10 @@ async function chatComplete({ userId, provider, systemPrompt, userMessage, tempe
       lastError = 'Resposta vazia da IA'
     } catch (e) {
       lastError = e.response?.data?.error?.message ?? e.message
+      if (keyHealth.isAuthError(e.response?.status)) {
+        if (keyHealth.noteRejected(KEY_FIELD[a.kind], a.apiKey)) console.warn(`[ai] ${a.kind}: chave recusada (${e.response.status}) — fica de fora por 6 h ou até salvar uma chave nova`)
+        continue
+      }
       console.warn(`[ai] ${a.kind} falhou: ${lastError}${isLast ? '' : ' — tentando fallback...'}`)
     }
   }

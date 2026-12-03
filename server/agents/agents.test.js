@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createRequire } from 'module'
 
 // O servidor é CommonJS: carregar pelo mesmo require garante as mesmas classes de erro
@@ -10,12 +10,38 @@ const { ProviderError, NoProviderError } = require('./providers/errors')
 const claude = require('./providers/claude')
 const { runTurn, toModelMessages, NO_KEY_MESSAGE, REFUSAL_MESSAGE } = require('./turn')
 const realtime = require('../realtime')
+const keyHealth = require('../keyHealth')
 
 const ok = (text) => ({ run: vi.fn().mockResolvedValue({ text, stopReason: 'end_turn', model: 'm', usage: { in: 1, out: 2 } }) })
 const fails = (switchable) => ({ run: vi.fn().mockRejectedValue(new ProviderError('falhou', { switchable, retryable: switchable })) })
 const keys = { anthropic_key: 'a', openai_key: 'o' }
 
 describe('runChain (troca automática de modelo)', () => {
+  beforeEach(() => keyHealth._reset())
+
+  it('chave recusada fica de fora nos próximos turnos; chave nova volta a ser tentada', async () => {
+    const auth = vi.fn().mockRejectedValue(new ProviderError('401', { switchable: true, status: 401 }))
+    const adapters = { claude: { run: auth }, groq: ok('groq ok') }
+    const k = { anthropic_key: 'velha', groq_key: 'g' }
+    await runChain({ chain: ['claude'], keys: k, system: 's', messages: [], adapters })
+    const r = await runChain({ chain: ['claude'], keys: k, system: 's', messages: [], adapters })
+    expect(r.provider).toBe('groq')
+    expect(auth).toHaveBeenCalledTimes(1)
+    await runChain({ chain: ['claude'], keys: { ...k, anthropic_key: 'nova' }, system: 's', messages: [], adapters })
+    expect(auth).toHaveBeenCalledTimes(2)
+  })
+
+  it('todas já recusadas: avisa sem chamar ninguém', async () => {
+    const auth = () => ({ run: vi.fn().mockRejectedValue(new ProviderError('401', { switchable: true, status: 401 })) })
+    const adapters = { claude: auth(), groq: auth() }
+    const k = { anthropic_key: 'a', groq_key: 'g' }
+    await runChain({ chain: ['claude'], keys: k, system: 's', messages: [], adapters }).catch(() => {})
+    const err = await runChain({ chain: ['claude'], keys: k, system: 's', messages: [], adapters }).catch(e => e)
+    expect(err.name).toBe('KeysRejectedError')
+    expect(adapters.claude.run).toHaveBeenCalledTimes(1)
+    expect(adapters.groq.run).toHaveBeenCalledTimes(1)
+  })
+
   it('troca para o próximo provedor quando o primeiro cai e registra de onde veio', async () => {
     const adapters = { claude: fails(true), openai: ok('oi') }
     const r = await runChain({ chain: ['claude', 'openai'], keys, system: 's', messages: [], adapters })

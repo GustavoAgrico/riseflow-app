@@ -8,6 +8,7 @@ const claude = require('./claude')
 const gemini = require('./gemini')
 const { openai, groq, groqQwen, groqFast } = require('./openai')
 const { NoProviderError } = require('./errors')
+const keyHealth = require('../../keyHealth')
 
 const ADAPTERS = { gemini, groq, groq_qwen: groqQwen, groq_fast: groqFast, claude, openai }
 const KEY_FIELD = { gemini: 'gemini_key', groq: 'groq_key', groq_qwen: 'groq_key', groq_fast: 'groq_key', claude: 'anthropic_key', openai: 'openai_key' }
@@ -37,25 +38,34 @@ function orderFor(chain, keys, adapters) {
 // tools/execute: ciclo de ferramentas dentro do provedor. O executor memoriza as chamadas,
 // então refazer o turno no próximo provedor não repete ações já feitas.
 async function runChain({ chain, keys, system, messages, tools = [], execute, adapters = ADAPTERS }) {
-  const order = orderFor(chain, keys, adapters)
-  if (!order.length) throw new NoProviderError()
+  const all = orderFor(chain, keys, adapters)
+  if (!all.length) throw new NoProviderError()
+  // Chave já recusada há pouco (401/403) fica de fora; se todas foram, nem tenta.
+  const keyOf = (name) => keys[KEY_FIELD[name]]
+  const order = all.filter(name => !keyHealth.isRejected(KEY_FIELD[name], keyOf(name)))
+  if (!order.length) throw new KeysRejectedError(all)
 
   let firstFailed = null
   let lastError = null
-  const rejected = []
+  const rejected = new Set(all.filter(name => !order.includes(name)))
   for (const name of order) {
+    if (keyHealth.isRejected(KEY_FIELD[name], keyOf(name))) { rejected.add(name); continue } // mesma chave recusada neste turno (ex.: Groq)
     try {
-      const result = await adapters[name].run({ apiKey: keys[KEY_FIELD[name]], system, messages, tools, execute })
+      const result = await adapters[name].run({ apiKey: keyOf(name), system, messages, tools, execute })
       return { ...result, provider: name, fallbackFrom: firstFailed }
     } catch (e) {
       lastError = e
       if (e?.name !== 'ProviderError' || !e.switchable) throw e
-      if (e.status === 401 || e.status === 403) rejected.push(name)
       firstFailed = firstFailed || name
-      console.warn(`[agents] ${name} falhou (${e.status || 'rede'}) — tentando o próximo provedor`)
+      if (keyHealth.isAuthError(e.status)) {
+        rejected.add(name)
+        if (keyHealth.noteRejected(KEY_FIELD[name], keyOf(name))) console.warn(`[agents] ${LABEL[name] || name}: chave recusada (${e.status}) — fica de fora por 6 h ou até salvar uma chave nova`)
+      } else {
+        console.warn(`[agents] ${name} falhou (${e.status || 'rede'}) — tentando o próximo provedor`)
+      }
     }
   }
-  if (rejected.length === order.length) throw new KeysRejectedError(rejected)
+  if (all.every(name => rejected.has(name))) throw new KeysRejectedError(all)
   throw lastError
 }
 
