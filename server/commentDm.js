@@ -207,6 +207,7 @@ async function mirrorToChat({ userId, phone, name, text, db = supabase }) {
     await db.from('messages').insert({
       user_id: userId, conversation_id: conv?.id, contact_phone: phone, content: text, direction: 'outbound', type: 'text',
       external_id: `cdm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, status: 'sent', read: true, created_at: nowIso(),
+      ...(db === supabase ? await require('./team/senderName').automationFields() : {}),
     })
   } catch (e) { console.warn('[comente-receba] não espelhou no Chat:', e?.message ?? e) }
 }

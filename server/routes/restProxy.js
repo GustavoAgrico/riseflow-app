@@ -5,6 +5,7 @@
 const { Router } = require('express')
 const { supabase, isConfigured } = require('../supabaseClient')
 const { emitSalesUpdate, emitConversationNote } = require('../realtime')
+const senderName = require('../team/senderName')
 
 const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env
 const router = Router()
@@ -154,9 +155,14 @@ router.all('/:table', async (req, res) => {
   const campaignIds = table === 'campaign_messages' ? await campaignIdsOf(userId) : []
   const scoped = scopeRequest({ table, method, params: rawParams, body: rawBody, headers: rawHeaders, userId, campaignIds })
   if (scoped.status) return res.status(scoped.status).json({ message: scoped.message })
-  const { params, body, headers } = scoped
+  const { params, headers } = scoped
+  let { body } = scoped
 
   try {
+    // Quem enviou (Painel da Equipe): o servidor carimba o nome do atendente logado.
+    if (table === 'messages' && body !== undefined && (method === 'POST' || method === 'PATCH')) {
+      body = await senderName.stampForUser(body, req.user, method)
+    }
     const qs = params.toString()
     const upstream = await fetch(`${SUPABASE_URL}/rest/v1/${encodeURIComponent(table)}${qs ? `?${qs}` : ''}`, {
       method,

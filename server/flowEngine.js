@@ -194,6 +194,7 @@ async function saveSentMessage(ctx, text) {
       status: 'sent',
       read: true,
       created_at: nowIso(),
+      ...(await require('./team/senderName').automationFields()),
     })
   } catch (e) {
     console.warn('[flowEngine] não espelhou msg enviada:', e?.message ?? e)
