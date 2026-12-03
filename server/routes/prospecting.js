@@ -18,6 +18,8 @@
 //   PATCH  /api/prospecting/saved { ids, status } | { id, notes }  DELETE /saved { ids }
 //   POST   /api/prospecting/saved/import { ids, call }   POST /saved/check-whatsapp { ids }
 //   Diagnóstico por IA (Fase 3): POST /diagnose { leads (até 10), force? } · POST /diagnoses { leads } → já feitos
+//   Abordagem (Fase 4): GET /outreach?status · GET /outreach/summary · PUT /outreach/settings · POST /outreach/prepare { ids | leads }
+//     PATCH /outreach/:id { message } · POST /outreach/approve|cancel|retry { ids }
 //   Busca automática do Pino: GET /watches · POST /watches · PATCH|DELETE /watches/:id · POST /watches/:id/run
 // As regras de busca e importação ficam em server/prospectingService.js (também usadas pelos agentes).
 const { Router } = require('express')
@@ -31,6 +33,7 @@ const cnpj = require('../cnpj')
 const saved = require('../prospecting/saved')
 const watcher = require('../prospecting/watcher')
 const diagnose = require('../prospecting/diagnose')
+const outreach = require('../prospecting/outreach')
 
 const router = Router()
 
@@ -334,6 +337,39 @@ router.post('/diagnose', guard, async (req, res) => {
 router.post('/diagnoses', guard, async (req, res) => {
   const leads = (Array.isArray(req.body?.leads) ? req.body.leads : []).slice(0, 500).map(diagLeadIn)
   try { res.json(await diagnose.lookup(req.user.sub, leads)) } catch (e) { fail(res, e, 'Erro ao carregar os diagnósticos.') }
+})
+
+// ── Abordagem com aprovação (Fase 4) ──────────────────────────────────────
+const outMissing = (res) => res.status(409).json({ code: 'migration_missing', error: 'Rode a migração supabase/prospect_outreach.sql para ativar a abordagem.' })
+const outFail = (res, e, msg) => (outreach.isMissing(e) ? outMissing(res) : fail(res, e, msg))
+router.get('/outreach/summary', guard, async (req, res) => {
+  try { const s = await outreach.summary(req.user.sub); if (s.missing) return outMissing(res); res.json(s) } catch (e) { outFail(res, e, 'Erro ao carregar a abordagem.') }
+})
+router.get('/outreach', guard, async (req, res) => {
+  try { res.json(await outreach.list(req.user.sub, { status: String(req.query?.status || '') })) } catch (e) { outFail(res, e, 'Erro ao carregar a abordagem.') }
+})
+router.put('/outreach/settings', guard, async (req, res) => {
+  try { res.json(await outreach.saveSettings(req.user.sub, req.body || {})) } catch (e) { outFail(res, e, 'Erro ao salvar as regras de envio.') }
+})
+router.post('/outreach/prepare', guard, async (req, res) => {
+  const b = req.body || {}
+  const leads = (Array.isArray(b.leads) ? b.leads : []).slice(0, 50)
+  const ids = (Array.isArray(b.ids) ? b.ids : []).slice(0, 50)
+  if (!leads.length && !ids.length) return res.status(400).json({ error: 'Escolha os leads para abordar.' })
+  try { res.json(await outreach.prepare(req.user.sub, { ids, leads, source: b.source, searchLabel: String(b.searchLabel || '').slice(0, 200), useAi: b.useAi !== false })) }
+  catch (e) { outFail(res, e, 'Erro ao preparar a abordagem.') }
+})
+router.patch('/outreach/:id', guard, async (req, res) => {
+  try { res.json(await outreach.editMessage(req.user.sub, req.params.id, req.body?.message)) } catch (e) { outFail(res, e, 'Erro ao salvar a mensagem.') }
+})
+router.post('/outreach/approve', guard, async (req, res) => {
+  try { res.json(await outreach.approve(req.user.sub, req.body?.ids, req.user.member_email || req.user.email)) } catch (e) { outFail(res, e, 'Erro ao aprovar.') }
+})
+router.post('/outreach/cancel', guard, async (req, res) => {
+  try { res.json(await outreach.cancel(req.user.sub, req.body?.ids)) } catch (e) { outFail(res, e, 'Erro ao cancelar.') }
+})
+router.post('/outreach/retry', guard, async (req, res) => {
+  try { res.json(await outreach.retry(req.user.sub, req.body?.ids)) } catch (e) { outFail(res, e, 'Erro ao reenviar.') }
 })
 
 router.get('/searches', guard, async (req, res) => {

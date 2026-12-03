@@ -39,6 +39,9 @@ async function saveIncomingMessage({ userId, phone, name, text, channel = 'chat'
   }
   // Distribuição por habilidade: conversa sem responsável vai para a fila/pessoa certa (se a conta ligou).
   if (conversationId) require('./team/routing').onInbound({ userId, conversationId, phone, name, text: text || preview })
+  // Prospecção (abordagem com aprovação): o lead respondeu → marca, cancela follow-up, leva ao CRM e avisa.
+  require('./prospecting/outreach').onInbound({ userId, phone, text: text || preview })
+    .catch((err) => console.warn('[abordagem] resposta', err?.message ?? err))
   // Piloto de Vendas: ficha, nota de intenção e organização do lead (não responde ao cliente).
   // Carregado aqui dentro para evitar dependência circular; nunca derruba o recebimento.
   if (text) {

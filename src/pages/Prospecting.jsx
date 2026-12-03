@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import {
   Search, Loader2, MapPin, Star, PhoneCall, Download, ExternalLink, CheckSquare, Square, AlertTriangle,
   Mail, Instagram, Globe, MessageCircle, Linkedin, Facebook, Sparkles, Target, ChevronDown, ChevronUp, Upload, FileText, Building2,
-  Ban, History, ShieldCheck, Trash2, EyeOff, Eye, Inbox, Wand2,
+  Ban, History, ShieldCheck, Trash2, EyeOff, Eye, Inbox, Wand2, Send,
 } from 'lucide-react'
 import { Layout } from '@components/Layout/Layout'
 import { CountUp, Segmented } from '@components/motion'
@@ -16,6 +16,8 @@ import { SavedLeads } from '@components/Prospecting/SavedLeads'
 import { PinoWatches, PinoWatchForm } from '@components/Prospecting/PinoWatches'
 import { RiserAvatar } from '@components/Agents/RiserAvatar'
 import { DiagnosisBadge, DiagnosisPanel, demoDiagnosis } from '@components/Prospecting/LeadDiagnosis'
+import { Outreach } from '@components/Prospecting/Outreach'
+import { skippedText } from '@lib/outreach'
 
 // Aquisição de leads:
 //   - busca de empresas por segmento e cidade no Google Maps (servidor → Apify, só crédito grátis);
@@ -121,7 +123,9 @@ export const Prospecting = () => {
   const [exclusions, setExclusions] = useState(null)
   const [cnpjQuery, setCnpjQuery] = useState(null) // { params, meta, nextOffset, total, capped }
   const [params, setParams] = useSearchParams()
-  const tab = ['leads', 'pino'].includes(params.get('aba')) ? params.get('aba') : 'buscar'
+  const tab = ['leads', 'pino', 'abordagem'].includes(params.get('aba')) ? params.get('aba') : 'buscar'
+  const [outreachFlash, setOutreachFlash] = useState('')
+  const [preparing, setPreparing] = useState(false)
   const setTab = (t) => setParams(prev => { const n = new URLSearchParams(prev); if (t === 'buscar') n.delete('aba'); else n.set('aba', t); return n }, { replace: true })
   const [pinoForm, setPinoForm] = useState(false)
   const [pinoRefresh, setPinoRefresh] = useState(0)
@@ -429,6 +433,24 @@ export const Prospecting = () => {
     setSaving(false)
   }
 
+  // Abordagem (Fase 4): salva os selecionados em Meus leads e cria os rascunhos para aprovar.
+  const prepareOutreach = async () => {
+    if (!chosen.length || preparing) return
+    if (isDemoMode) { setOutreachFlash('Modo demo: estes são rascunhos de exemplo.'); setTab('abordagem'); return }
+    setPreparing(true); setErr(''); setNotice('')
+    try {
+      const { data } = await api.post('/prospecting/outreach/prepare', { leads: payloadOf(chosen), source: srcOf(), searchLabel: searchLabel() }, { timeout: 120000 })
+      const out = data.skipped?.length ? ` · ${data.skipped.length} ficaram de fora: ${skippedText(data.skipped)}` : ''
+      if (!data.created) { setNotice(`Nenhuma mensagem criada${out}.`); setPreparing(false); return }
+      setSavedRefresh(n => n + 1)
+      setOutreachFlash(`${data.created} mensage${data.created !== 1 ? 'ns' : 'm'} pronta${data.created !== 1 ? 's' : ''} para você revisar e aprovar${out}.`)
+      setTab('abordagem')
+    } catch (e) {
+      setErr(e?.response?.data?.code === 'migration_missing' ? 'Para usar a abordagem, rode a migração supabase/prospect_outreach.sql no Supabase.' : errMsg(e))
+    }
+    setPreparing(false)
+  }
+
   const importLeads = async (call) => {
     if (!chosen.length || importing) return
     setImporting(true); setErr(''); setNotice('')
@@ -481,10 +503,11 @@ export const Prospecting = () => {
 
       {/* ── Abas: buscar | meus leads ── */}
       <div style={{ marginBottom: 16 }}>
-        <Segmented label="Prospecção" accent="#FF6B35" options={[['buscar', 'Buscar'], ['leads', 'Meus leads'], ['pino', 'Pino automático']]} value={tab} onChange={setTab} />
+        <Segmented label="Prospecção" accent="#FF6B35" options={[['buscar', 'Buscar'], ['leads', 'Meus leads'], ['abordagem', 'Abordagem'], ['pino', 'Pino automático']]} value={tab} onChange={setTab} />
       </div>
 
-      {tab === 'leads' ? <SavedLeads demo={isDemoMode} refreshKey={savedRefresh} />
+      {tab === 'leads' ? <SavedLeads demo={isDemoMode} refreshKey={savedRefresh} onPrepared={(msg) => { setOutreachFlash(msg); setTab('abordagem') }} />
+        : tab === 'abordagem' ? <Outreach demo={isDemoMode} flash={outreachFlash} onGoLeads={() => setTab('leads')} />
         : tab === 'pino' ? <PinoWatches demo={isDemoMode} refreshKey={pinoRefresh} onSeeLeads={() => setTab('leads')} /> : (<>
       {/* ── Origem dos leads ── */}
       <div className="rf-panel" style={{ padding: 20, marginBottom: 16 }}>
@@ -800,6 +823,11 @@ export const Prospecting = () => {
                     title="Guarda na aba Meus leads sem importar para o CRM (selecionados, ou todos os visíveis se nada estiver selecionado)"
                     style={{ ...btn('transparent', '#38BDF8'), border: '1px solid #38BDF866', opacity: (saving || importing || !visible.length) ? 0.5 : 1 }}>
                     {saving ? <Loader2 size={15} className="animate-spin" /> : <Inbox size={15} />} Salvar em Meus leads{chosen.length ? ` (${chosen.length})` : ''}
+                  </button>
+                  <button type="button" onClick={prepareOutreach} disabled={!chosen.length || importing || preparing}
+                    title="Prepara a 1ª mensagem de WhatsApp de cada selecionado (abertura do Diagnóstico IA, ou a IA escreve). Você revisa e aprova na aba Abordagem antes de qualquer envio."
+                    style={{ ...btn('transparent', '#22C55E'), border: '1px solid #22C55E66', opacity: (!chosen.length || importing || preparing) ? 0.5 : 1 }}>
+                    {preparing ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />} Preparar abordagem{chosen.length ? ` (${Math.min(chosen.length, 50)})` : ''}
                   </button>
                   <button type="button" onClick={() => discard(chosen)} disabled={!chosen.length || importing}
                     title="Os selecionados vão para a lista de exclusão e não voltam em novas buscas"

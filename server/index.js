@@ -418,6 +418,7 @@ server.listen(PORT, () => {
     require('./team/routing').start()
     scheduleEngine.start()
     require('./prospecting/watcher').start() // busca automática do Pino
+    require('./prospecting/outreach').start() // abordagem aprovada: envio devagar, no horário comercial
     require('./insights/memory').start()      // análise de conversas + memória do cliente
     require('./crm/automations').start()      // gatilhos do CRM (fila em crm_automation_runs)
     require('./leadAgent/agent').start()      // agente de qualificação e follow-up (ciclo de 5 min)
