@@ -6,6 +6,7 @@ const { Router } = require('express')
 const { supabase, isConfigured } = require('../supabaseClient')
 const { emitSalesUpdate, emitConversationNote } = require('../realtime')
 const senderName = require('../team/senderName')
+const origin = require('../crm/origin')
 
 const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env
 const router = Router()
@@ -162,6 +163,11 @@ router.all('/:table', async (req, res) => {
     // Quem enviou (Painel da Equipe): o servidor carimba o nome do atendente logado.
     if (table === 'messages' && body !== undefined && (method === 'POST' || method === 'PATCH')) {
       body = await senderName.stampForUser(body, req.user, method)
+    }
+    // Lead criado pela tela (ex.: Chat → salvar contato): nasce com origem (canal do contato).
+    // Upsert (merge-duplicates) fica de fora: poderia sobrescrever a origem de quem já existe.
+    if (table === 'clients' && method === 'POST' && body && typeof body === 'object' && !String(headers?.prefer || headers?.Prefer || '').includes('merge-duplicates')) {
+      body = Array.isArray(body) ? body.map(r => origin.withOrigin(r, 'contact')) : origin.withOrigin(body, 'contact')
     }
     const qs = params.toString()
     const upstream = await fetch(`${SUPABASE_URL}/rest/v1/${encodeURIComponent(table)}${qs ? `?${qs}` : ''}`, {

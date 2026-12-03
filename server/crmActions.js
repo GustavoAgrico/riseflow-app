@@ -69,6 +69,9 @@ async function ensureClient(userId, { phone, name }) {
     stage: 'lead',
     status: 'active',
   }
+  // Veio de uma conversa: a origem é o canal do contato (WhatsApp, Instagram…).
+  const ch = require('./crm/origin').channelOfPhone(row.phone)
+  if (ch) { row.source = ch; row.channel = ch }
   const { data, error } = await supabase.from('clients').insert(row).select('*').single()
   if (error) throw error
   return data

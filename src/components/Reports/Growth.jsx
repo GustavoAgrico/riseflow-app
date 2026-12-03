@@ -1,7 +1,8 @@
 // Relatórios → Crescimento: de onde vêm os leads e quais canais/segmentos vendem.
 import React, { useEffect, useMemo, useState } from 'react'
-import { Users, TrendingUp, DollarSign, Receipt, Timer, Lightbulb, AlertTriangle, Download, Sprout } from 'lucide-react'
+import { Users, TrendingUp, DollarSign, Receipt, Timer, Lightbulb, AlertTriangle, Download, Sprout, Wand2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
+import api from '@services/api'
 import { brl, pct } from '@lib/metrics'
 import { growthReport, channelLabel, channelColor, monthLabel, CHANNELS, NO_SEGMENT } from '@lib/growth'
 import { exportCSV, exportPremiumPDF } from '@utils/exportUtils'
@@ -21,6 +22,7 @@ export const daysTxt = (n) => (n == null ? '—' : `${String(n).replace('.', ','
 // Carrega leads (clients) + segmento das empresas. Negócios adicionais vêm prontos de Reports.
 export function useGrowthData(ownerUserId, demo, enabled = true) {
   const [state, setState] = useState({ rows: [], companies: null, loading: true, error: '' })
+  const [tick, setTick] = useState(0)
   useEffect(() => {
     if (!enabled) return
     if (demo) { setState({ rows: demoRows(), companies: null, loading: false, error: '' }); return }
@@ -38,8 +40,54 @@ export function useGrowthData(ownerUserId, demo, enabled = true) {
       setState({ rows: cl.data || [], companies, loading: false, error: '' })
     })()
     return () => { alive = false }
-  }, [ownerUserId, demo, enabled])
-  return state
+  }, [ownerUserId, demo, enabled, tick])
+  return { ...state, reload: () => setTick((t) => t + 1) }
+}
+
+const blankSource = (r) => r.source == null || String(r.source).trim() === ''
+
+// Leads antigos sem origem gravada: preenche pelo canal/conversa (só onde há evidência).
+export function OriginBackfill({ rows, demo, onDone }) {
+  const blanks = useMemo(() => (rows || []).filter(blankSource).length, [rows])
+  const [step, setStep] = useState({ kind: 'idle' })
+  if (demo || (!blanks && step.kind !== 'done')) return null
+
+  const check = async () => {
+    setStep({ kind: 'busy' })
+    try {
+      const { data } = await api.get('/clients/origin-backfill')
+      setStep({ kind: 'preview', ...data })
+    } catch (e) { setStep({ kind: 'error', msg: e?.response?.data?.error || 'Não foi possível verificar agora.' }) }
+  }
+  const apply = async () => {
+    setStep((s) => ({ ...s, kind: 'busy' }))
+    try {
+      const { data } = await api.post('/clients/origin-backfill')
+      setStep({ kind: 'done', ...data })
+      onDone?.()
+    } catch (e) { setStep({ kind: 'error', msg: e?.response?.data?.error || 'Não foi possível preencher agora.' }) }
+  }
+  const byCh = Object.entries(step.byChannel || {}).map(([k, n]) => `${channelLabel(k)} ${n}`).join(' · ')
+
+  return (
+    <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '14px 18px' }} role="region" aria-label="Origem dos leads antigos">
+      <Wand2 size={18} color={C.pur} style={{ flexShrink: 0 }} />
+      <div style={{ flex: 1, minWidth: 220, fontSize: 13, color: C.tx }}>
+        {step.kind === 'done' ? (
+          <span role="status">{step.updated ? `Origem preenchida em ${step.updated} ${step.updated === 1 ? 'lead' : 'leads'}.` : 'Nada para preencher.'}{step.unknown ? ` ${step.unknown} seguem sem origem (sem conversa nem canal para saber).` : ''}</span>
+        ) : step.kind === 'preview' ? (
+          <span>{step.total ? <>Dá para preencher <b>{step.total}</b> {step.total === 1 ? 'lead' : 'leads'} pela conversa ({byCh}).</> : 'Nenhum lead antigo tem conversa ou canal para descobrir a origem.'}{step.unknown ? ` ${step.unknown} ficam sem origem.` : ''}</span>
+        ) : step.kind === 'error' ? (
+          <span role="alert" style={{ color: '#EF4444' }}>{step.msg}</span>
+        ) : (
+          <span><b>{blanks}</b> {blanks === 1 ? 'lead antigo está' : 'leads antigos estão'} sem origem gravada. Os novos já entram com a origem (canal, cadastro manual ou importação).</span>
+        )}
+      </div>
+      {step.kind === 'preview' && step.total > 0 && <button style={{ ...btn, background: C.pur, borderColor: C.pur, color: '#fff' }} onClick={apply}>Preencher {step.total}</button>}
+      {(step.kind === 'idle' || step.kind === 'error') && <button style={btn} onClick={check}>Preencher pela conversa</button>}
+      {step.kind === 'busy' && <span style={{ fontSize: 12, color: C.sub }}>Verificando…</span>}
+    </div>
+  )
 }
 
 function Kpis({ items }) {
@@ -123,7 +171,7 @@ function Table({ title, hint, first, rows, nameOf, colorOf, footer }) {
 
 const csvRows = (rows, nameOf, col) => rows.map((r) => ({ [col]: nameOf(r.key), Leads: r.leads, '% dos leads': Math.round(r.share * 100) + '%', Ganhos: r.won, Perdidos: r.lost, 'Em aberto': r.open, Conversão: pct(r.conv), Receita: Math.round(r.revenue), 'Ticket médio': Math.round(r.ticket), 'Dias até ganhar': r.daysToWin ?? '' }))
 
-export function GrowthReport({ data, stages, start, extras, periodLabel }) {
+export function GrowthReport({ data, stages, start, extras, periodLabel, demo = false }) {
   const [allSegs, setAllSegs] = useState(false)
   const report = useMemo(() => growthReport(data.rows, stages, { start, companies: data.companies, extras }), [data.rows, data.companies, stages, start, extras])
 
@@ -150,6 +198,8 @@ export function GrowthReport({ data, stages, start, extras, periodLabel }) {
         <button style={btn} onClick={() => exportCSV(csvRows(segments, segName, 'Segmento'), 'crescimento_por_segmento')}><Download size={13} /> CSV por segmento</button>
         <button style={btn} onClick={exportPdf}><Download size={13} /> PDF</button>
       </div>
+
+      <OriginBackfill rows={data.rows} demo={demo} onDone={data.reload} />
 
       <Kpis items={[
         [Users, 'Leads novos', total.leads.toLocaleString('pt-BR'), C.pur, `${channels.length} ${channels.length === 1 ? 'origem' : 'origens'}`],

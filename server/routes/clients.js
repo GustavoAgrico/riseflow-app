@@ -174,6 +174,20 @@ function cleanFields(body = {}) {
   return fields
 }
 
+// ── Origem dos leads antigos (Relatórios → Crescimento) ──
+// GET mostra quantos dá para preencher pela conversa; POST preenche (só onde está vazio).
+router.get('/origin-backfill', guard, async (req, res) => {
+  try { res.json(await require('../crm/origin').previewBackfill(resolveOwner(req))) } catch (e) { res.status(500).json({ error: e.message }) }
+})
+router.post('/origin-backfill', guard, async (req, res) => {
+  try {
+    const userId = resolveOwner(req)
+    const out = await require('../crm/origin').applyBackfill(userId)
+    if (out.updated) emitSalesUpdate(userId, 'clients')
+    res.json(out)
+  } catch (e) { res.status(500).json({ error: e.message }) }
+})
+
 // ── Duplicados, mesclar, histórico e sugestões (supabase/crm_core.sql) ──
 router.get('/check-duplicate', guard, async (req, res) => {
   try {
@@ -221,7 +235,8 @@ router.get('/:id/close-suggestion', guard, async (req, res) => {
 router.post('/', guard, async (req, res) => {
   try {
     const userId = resolveOwner(req)
-    const fields = cleanFields(req.body)
+    // Sem origem informada = cadastrado à mão (importações e integrações mandam a sua).
+    const fields = require('../crm/origin').withOrigin(cleanFields(req.body), 'manual')
     // Duplicado (telefone, e-mail ou CNPJ): a tela decide; importação pula; criação rápida reaproveita.
     if (!req.body?.allowDuplicate) {
       const dups = await crm.checkDuplicates(userId, { phone: fields.phone, email: fields.email, cnpj: fields.source_meta?.cnpj })

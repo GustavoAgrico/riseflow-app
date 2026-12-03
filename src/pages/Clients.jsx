@@ -422,6 +422,7 @@ export const Clients = () => {
         toInsert.push({
           name: c.name, phone: c.phone, email: c.email, channel: 'whatsapp',
           tag: c.tag || 'Prospect', status: 'active',
+          source: `planilha ${String(file.name || '').replace(/\.[^.]+$/, '').slice(0, 60)}`.trim(),
         })
       }
       const dupes = parsed.length - toInsert.length
@@ -461,7 +462,7 @@ export const Clients = () => {
       const existingPhones = new Set((existing || []).map(c => c.phone).filter(Boolean))
       const toInsert = waContacts
         .filter(c => c.name && c.phone && !existingPhones.has(c.phone))
-        .map(c => ({ name: c.name, phone: c.phone, channel: 'whatsapp', tag: 'Prospect', status: 'active' }))
+        .map(c => ({ name: c.name, phone: c.phone, channel: 'whatsapp', tag: 'Prospect', status: 'active', source: 'contatos do whatsapp' }))
       if (!toInsert.length) {
         setImportResult({ ok: true, msg: `${waContacts.length} contatos já estão importados.` })
       } else {

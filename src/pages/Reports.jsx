@@ -115,7 +115,7 @@ export const Reports = () => {
 
       {tab === 'perdas' && <LossReport report={crmReport} stages={stages} />}
       {tab === 'ciclo' && <CycleReport report={crmReport} />}
-      {tab === 'crescimento' && <GrowthReport data={growthData} stages={stages} start={start} extras={extras} periodLabel={periodOptions.find(o => o.key === period)?.label || period} />}
+      {tab === 'crescimento' && <GrowthReport data={growthData} stages={stages} start={start} extras={extras} periodLabel={periodOptions.find(o => o.key === period)?.label || period} demo={isDemoMode} />}
       {tab === 'vendedores' && <>
       {/* KPIs resumo */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 14, marginBottom: 24 }}>
