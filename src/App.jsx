@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { native } from './services/nativeService'
 import { AppProvider, useApp } from '@context/AppContext'
 import { AuthProvider, useAuth } from '@context/AuthContext'
+import { ProfileProvider, useProfile } from '@context/ProfileContext'
 import { MfaGate } from '@components/Auth/MfaGate'
 import { NotificationToast } from '@components/NotificationToast'
 import { InstallPrompt } from '@components/InstallPrompt'
@@ -31,6 +32,7 @@ import { Schedules } from '@pages/Schedules'
 import { Teams } from '@pages/Teams'
 import { TeamMonitor } from '@pages/TeamMonitor'
 import { Settings } from '@pages/Settings'
+import { Profile } from '@pages/Profile'
 import { Login } from '@pages/Login'
 import { Register } from '@pages/Register'
 import { ForgotPassword } from '@pages/ForgotPassword'
@@ -145,12 +147,15 @@ function GlobalCommands() {
   return <><CommandCenter /><TeamNudgeListener /><FloatingAgents /></>
 }
 
-// Raiz: todos (dono, membro de equipe e demo) caem no mesmo Dashboard, ou /login.
+// Raiz: vai para a página inicial escolhida no perfil (se o cargo abre), senão o Dashboard; ou /login.
 function RootRedirect() {
-  const { user, loading, isDemoMode } = useAuth()
+  const { user, loading, isDemoMode, canAccess } = useAuth()
+  const { profile, ready } = useProfile()
   if (loading) return null
   if (!user && !isDemoMode) return <Navigate to="/login" replace />
-  return <Navigate to="/dashboard" replace />
+  if (!ready) return null
+  const start = profile?.start_page
+  return <Navigate to={start && canAccess(start.split('?')[0]) ? start : '/dashboard'} replace />
 }
 
 function App() {
@@ -160,6 +165,7 @@ function App() {
     <ErrorBoundary>
       <AuthProvider>
         <AppProvider>
+        <ProfileProvider>
           <GlobalToasts />
           <GoalCelebration />
           <InstallPrompt />
@@ -216,6 +222,7 @@ function App() {
               <Route path="/notifications" element={<PrivateRoute><Notifications /></PrivateRoute>} />
               <Route path="/funnel" element={<PrivateRoute><Funnel /></PrivateRoute>} />
               <Route path="/settings" element={<PrivateRoute><Settings /></PrivateRoute>} />
+              <Route path="/perfil" element={<PrivateRoute><Profile /></PrivateRoute>} />
               <Route path="/activity-logs" element={<PrivateRoute><ActivityLogs /></PrivateRoute>} />
               <Route path="/templates" element={<PrivateRoute><Templates /></PrivateRoute>} />
               <Route path="/produto" element={<PrivateRoute><Product /></PrivateRoute>} />
@@ -230,6 +237,7 @@ function App() {
             </div>
           </MfaGate>
           </BrowserRouter>
+        </ProfileProvider>
         </AppProvider>
       </AuthProvider>
     </ErrorBoundary>

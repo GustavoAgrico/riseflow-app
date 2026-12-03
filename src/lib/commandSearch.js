@@ -80,13 +80,15 @@ export function searchContacts(contacts, query, limit = 6) {
 }
 
 // Monta os grupos da paleta. mode 'create' mostra só as ações de criar.
-export function buildSections({ query, mode, pages, creates, contacts }) {
+// favorites: [{ kind:'favorite', id, label, hint, path, icon }] — vêm primeiro.
+export function buildSections({ query, mode, pages, creates, contacts, favorites = [] }) {
   if (mode === 'create') {
     return [{ id: 'create', title: 'Criar', items: rank(creates, query, a => `${a.label} ${a.keywords || ''}`, 10) }]
       .filter(s => s.items.length)
   }
   const q = fold(query)
   return [
+    { id: 'favorites', title: 'Favoritos', items: rank(favorites, query, f => `${f.label} ${f.hint || ''}`, q ? 5 : 8) },
     { id: 'contacts', title: 'Contatos', items: searchContacts(contacts, query) },
     { id: 'pages', title: 'Páginas', items: rank(pages, query, p => `${p.label} ${p.hint}`, q ? 6 : 8) },
     { id: 'create', title: 'Criar', items: rank(creates, query, a => `${a.label} ${a.keywords || ''}`, q ? 3 : 5) },

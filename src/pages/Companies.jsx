@@ -10,6 +10,8 @@ import { useAuth } from '@context/AuthContext'
 import { useStages } from '@hooks/useStages'
 import { useQueryAction } from '@hooks/useQueryAction'
 import { useIsMobile } from '@hooks/useIsMobile'
+import { FavStar } from '@components/FavStar'
+import { companyFav } from '@lib/favorites'
 
 const C = { bg: 'var(--bg)', card: 'var(--card)', bd: 'var(--border)', tx: 'var(--ink-1)', mut: 'var(--ink-3)', faint: 'var(--ink-4)', pur: '#7C3AED' }
 const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
@@ -183,6 +185,7 @@ export function CompanyDrawer({ id, demo, mobile, onClose, onChanged }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
           <Building2 size={18} color="#A78BFA" />
           <b style={{ flex: 1, fontSize: 16, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c?.name || '…'}</b>
+          {c && <FavStar item={companyFav(c)} size={16} />}
           {c && !demo && !edit && <button type="button" aria-label="Editar empresa" onClick={() => setEdit(Object.fromEntries(FIELDS.map(([k]) => [k, k === 'cnpj' ? fmtCnpj(c[k]) : c[k] || ''])))} style={{ background: 'none', border: 'none', color: C.mut, cursor: 'pointer' }}><Pencil size={16} /></button>}
           <button type="button" aria-label="Fechar" onClick={onClose} style={{ background: 'none', border: 'none', color: C.mut, cursor: 'pointer' }}><X size={18} /></button>
         </div>

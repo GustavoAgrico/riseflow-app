@@ -20,6 +20,8 @@ import { StageCloseModal, DealValues, ClientTimeline, DuplicateModal } from '@co
 import { lossBreakdown } from '@lib/crmCore'
 import { DealsPanel } from '@components/CRM/Deals'
 import { ConsentPanel } from '@components/CRM/Consent'
+import { FavStar } from '@components/FavStar'
+import { clientFav } from '@lib/favorites'
 import { supabase } from '@/lib/supabase'
 
 // Etapas do funil agora são dinâmicas (por conta) — ver @hooks/useStages.
@@ -264,7 +266,8 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
           </div>
           <p style={{ fontSize: 12, color: C.mut, margin: 0 }}>{contact.company}</p>
         </div>
-        <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 22, color: C.mut, padding: 0, lineHeight: 1 }}>×</button>
+        <FavStar item={clientFav(contact)} />
+        <button onClick={onClose} aria-label="Fechar" style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 22, color: C.mut, padding: 0, lineHeight: 1 }}>×</button>
       </div>
       <div style={{ flex: 1, overflowY: 'auto', padding: '14px 18px' }}>
         {/* Próxima ação */}

@@ -27,6 +27,7 @@ const BASE = [
   '/flows', '/flows-novo', '/flow-builder',
   '/crm', '/clients', '/empresas', '/analytics', '/funnel',
   '/campaigns', '/schedules', '/templates', '/calls', '/proposals', '/agenda', '/notifications', '/projetos', '/vendas-ia', '/agente-leads',
+  '/perfil', // perfil e favoritos da própria pessoa
 ]
 
 // Extras somados por cargo (cumulativos).

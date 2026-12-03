@@ -373,6 +373,7 @@ app.use('/api/rest/v1', auth, restProxy)
 app.use('/api/org', auth, orgRoutes)
 app.use('/api/ai-keys', auth, aiKeysRoutes)
 app.use('/api/memory', auth, memoryRoutes)
+app.use('/api/me', auth, require('./routes/me'))
 app.use('/api/mfa', mfaRoutes) // autentica pelo token do Supabase (ver routes/mfa.js)
 app.use('/api/access-requests', auth, accessRequestsRoutes)
 

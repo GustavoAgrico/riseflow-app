@@ -4,6 +4,7 @@ import { User, Lock, Bell, CreditCard, Key, Shield, ChevronRight, Crown, Check, 
 import { supabase } from '@/lib/supabase'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@context/AuthContext'
+import { useProfile } from '@context/ProfileContext'
 import { NicheSetup } from '@components/NicheSetup'
 import { AiCallSettings } from '@components/Settings/AiCallSettings'
 import { OrganizationCard } from '@components/Settings/OrganizationCard'
@@ -204,6 +205,7 @@ const getStrength = (pwd) => {
 
 export const Settings = () => {
   const { user, isDemoMode } = useAuth()
+  const { avatar: profileAvatar } = useProfile()
   const navigate = useNavigate()
   const isMobile = useIsMobile()
   const { plan: usagePlan } = usePlan()
@@ -475,6 +477,9 @@ export const Settings = () => {
 
               {/* Avatar */}
               <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 20, marginBottom: 32 }}>
+                {profileAvatar ? (
+                  <img src={profileAvatar} alt="" style={{ width: 80, height: 80, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+                ) : (
                 <div style={{
                   width: 80, height: 80, borderRadius: '50%',
                   background: `linear-gradient(135deg, ${C.purple}, #4F46E5)`,
@@ -483,16 +488,17 @@ export const Settings = () => {
                 }}>
                   {avatarInitials}
                 </div>
+                )}
                 <div>
-                  <button style={{
+                  <button onClick={() => navigate('/perfil')} style={{
                     display: 'inline-flex', alignItems: 'center', gap: 6,
                     padding: '8px 14px', background: C.card, border: `1px solid ${C.border}`,
                     borderRadius: 10, color: C.text, fontSize: 13, fontWeight: 500,
                     fontFamily: FONT, cursor: 'pointer',
                   }}>
-                    <Camera size={14} /> Alterar foto
+                    <Camera size={14} /> Foto e favoritos em Meu perfil
                   </button>
-                  <p style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>JPG ou PNG, máx. 2MB</p>
+                  <p style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>Sua foto, página inicial e atalhos ficam na página Meu perfil.</p>
                 </div>
               </div>
 

@@ -36,7 +36,7 @@ describe('Sidebar — navegação agrupada', () => {
   it('mostra as 5 seções semânticas', () => {
     renderAt()
     for (const label of ['Operação', 'Vendas', 'Automação', 'Análise', 'Administração']) {
-      expect(screen.getByRole('button', { name: new RegExp(label, 'i') })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: new RegExp(`^${label}`, 'i') })).toBeInTheDocument()
     }
   })
 
@@ -48,7 +48,7 @@ describe('Sidebar — navegação agrupada', () => {
 
   it('permite recolher um grupo (aria-expanded alterna e itens somem)', () => {
     renderAt('/dashboard')
-    const header = screen.getByRole('button', { name: /Vendas/i })
+    const header = screen.getByRole('button', { name: /^Vendas/i })
     expect(header).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('link', { name: 'Agendamentos' })).toBeInTheDocument()
     fireEvent.click(header)
@@ -76,9 +76,26 @@ describe('Sidebar — navegação agrupada', () => {
     try { localStorage.setItem('rf_nav_open', JSON.stringify(allOpen)) } catch {}
     renderAt()
     const items = NAV_GROUPS.flatMap(g => g.items)
-    expect(screen.getAllByRole('link').length).toBe(items.length)
+    // + 1: o cartão do usuário leva a /perfil
+    expect(screen.getAllByRole('link').length).toBe(items.length + 1)
+    expect(screen.getByRole('link', { name: 'Meu perfil' })).toHaveAttribute('href', '/perfil')
     for (const item of items) {
       expect(screen.getByRole('link', { name: item.label })).toHaveAttribute('href', item.path)
     }
+  })
+})
+
+describe('Sidebar — favoritos', () => {
+  it('a estrela fixa a página no grupo Favoritos (no topo) e tira de novo', async () => {
+    const { ProfileProvider } = await import('@context/ProfileContext')
+    authValue = { ...makeAuth(), isDemoMode: true, loading: false }
+    render(<MemoryRouter initialEntries={['/dashboard']}><ProfileProvider><Sidebar /></ProfileProvider></MemoryRouter>)
+    expect(screen.queryByRole('group', { name: 'Favoritos' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Favoritar Agenda' }))
+    const favs = await screen.findByRole('group', { name: 'Favoritos' })
+    expect(favs.querySelector('a[href="/agenda"]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Tirar Agenda dos favoritos' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Tirar Agenda dos favoritos' }))
+    expect(screen.queryByRole('group', { name: 'Favoritos' })).toBeNull()
   })
 })
