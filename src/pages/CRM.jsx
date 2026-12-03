@@ -16,7 +16,8 @@ import { Panel, FunnelBars, Donut, AreaTrend, Sparkline, HealthList, EmptyColumn
 import { leadsPerDay, stageReach, pipelineHealth, ageTone } from '@lib/pipelineStats'
 import { computeSalesMetrics, brl } from '@lib/metrics'
 import { CustomerMemory } from '@components/CustomerMemory'
-import { StageCloseModal, DealValues, ClientTimeline, DuplicateModal } from '@components/CRM/CrmCore'
+import { StageCloseModal, DealValues, ClientTimeline, DuplicateModal, useClientTimeline } from '@components/CRM/CrmCore'
+import { Client360 } from '@components/CRM/Client360'
 import { lossBreakdown } from '@lib/crmCore'
 import { DealsPanel } from '@components/CRM/Deals'
 import { ConsentPanel } from '@components/CRM/Consent'
@@ -249,6 +250,7 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
     })()
   }, [userId, contact.id])
 
+  const timeline = useClientTimeline(contact.id, { refreshKey: historyKey, demo })
   const temp = deriveTemp(contact.tags, contact.updated_at || contact.time)
   const tp = TEMP_MAP[temp]
   const today = new Date().toISOString().slice(0, 10)
@@ -289,6 +291,8 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
             </div>
           )
         })()}
+
+        <Client360 contact={contact} timeline={timeline} stageLabel={st.label} demo={demo} />
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
           <p style={{ fontSize: 12, fontWeight: 700, color: C.tx, margin: 0 }}>Informações</p>
@@ -361,7 +365,7 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
         </div>
 
         {/* Histórico: etapas (com tempo em cada uma), conversas, tarefas, ligações, propostas, cobranças */}
-        <ClientTimeline clientId={contact.id} stages={stages} refreshKey={historyKey} demo={demo} />
+        <ClientTimeline clientId={contact.id} stages={stages} timeline={timeline} />
         <ConsentPanel clientId={contact.id} demo={demo} />
 
         <TasksPanel clientId={contact.id} userId={userId} />

@@ -176,15 +176,23 @@ const TYPES = {
 }
 const FILTERS = ['Tudo', 'Etapas', 'Conversas', 'Tarefas', 'Financeiro']
 
-export function ClientTimeline({ clientId, stages = [], refreshKey = 0, demo = false }) {
+// Histórico + ficha 360° vêm do mesmo GET /clients/:id/timeline (uma chamada só para os dois painéis).
+export function useClientTimeline(clientId, { refreshKey = 0, demo = false } = {}) {
   const [data, setData] = useState(null)
-  const [filter, setFilter] = useState('Tudo')
   const [err, setErr] = useState('')
   const load = useCallback(async () => {
+    setErr('')
     if (demo) { setData({ items: [], stageTime: {} }); return }
     try { const { data: d } = await api.get(`/clients/${clientId}/timeline`); setData(d) } catch (e) { setErr(errMsg(e)); setData({ items: [], stageTime: {} }) }
   }, [clientId, demo])
   useEffect(() => { setData(null); load() }, [load, refreshKey])
+  return { data, err }
+}
+
+export function ClientTimeline({ clientId, stages = [], refreshKey = 0, demo = false, timeline }) {
+  const own = useClientTimeline(clientId, { refreshKey, demo: demo || !!timeline })
+  const { data, err } = timeline || own
+  const [filter, setFilter] = useState('Tudo')
 
   const items = useMemo(() => (data?.items || []).filter(i => filter === 'Tudo' || TYPES[i.type]?.[2] === filter), [data, filter])
   const stageTime = useMemo(() => {

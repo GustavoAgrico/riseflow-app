@@ -4,10 +4,11 @@
 // Quem responde vai para o CRM; sem resposta em N dias vira rascunho de follow-up (também aprovado por você).
 import React, { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Send, Check, X, Loader2, Pause, Play, Settings2, ChevronDown, ChevronUp, MessageCircle, RotateCcw, AlertTriangle, Inbox } from 'lucide-react'
+import { Send, Check, X, Loader2, Pause, Play, Settings2, ChevronDown, ChevronUp, MessageCircle, RotateCcw, AlertTriangle, Inbox, BarChart3 } from 'lucide-react'
 import api from '@services/api'
 import socket from '@services/socket'
 import { Segmented } from '@components/motion'
+import { OutreachReport } from './OutreachReport'
 
 export const OUT_STATUS = {
   rascunho: ['Para aprovar', '#EAB308'], aprovado: ['Na fila', '#38BDF8'], enviando: ['Enviando…', '#38BDF8'], enviado: ['Enviada', '#A78BFA'],
@@ -126,6 +127,7 @@ export function Outreach({ demo = false, refreshKey = 0, flash = '', onGoLeads }
   const [err, setErr] = useState('')
   const [notice, setNotice] = useState(flash)
   const [showRules, setShowRules] = useState(false)
+  const [showReport, setShowReport] = useState(false)
   const [demoItems, setDemoItems] = useState(DEMO_OUTREACH)
   const [demoSettings, setDemoSettings] = useState(DEMO_SETTINGS)
   useEffect(() => { if (flash) setNotice(flash) }, [flash])
@@ -217,10 +219,14 @@ export function Outreach({ demo = false, refreshKey = 0, flash = '', onGoLeads }
             <button type="button" onClick={() => setShowRules(v => !v)} aria-expanded={showRules} style={btn('transparent', 'var(--ink-3)')}>
               <Settings2 size={13} /> Regras de envio {showRules ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
             </button>
+            <button type="button" onClick={() => setShowReport(v => !v)} aria-expanded={showReport} style={btn('transparent', 'var(--ink-3)')}>
+              <BarChart3 size={13} /> Resultados {showReport ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+            </button>
           </div>
         </div>
       )}
       {showRules && st && <Rules settings={st} onSave={saveRules} saving={busy === 'rules'} />}
+      {showReport && <OutreachReport demo={demo} />}
 
       <p style={{ margin: '12px 0', fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5, display: 'flex', gap: 8 }}>
         <AlertTriangle size={14} color="#EAB308" style={{ flexShrink: 0, marginTop: 2 }} />

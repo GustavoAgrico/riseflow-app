@@ -345,6 +345,9 @@ const outFail = (res, e, msg) => (outreach.isMissing(e) ? outMissing(res) : fail
 router.get('/outreach/summary', guard, async (req, res) => {
   try { const s = await outreach.summary(req.user.sub); if (s.missing) return outMissing(res); res.json(s) } catch (e) { outFail(res, e, 'Erro ao carregar a abordagem.') }
 })
+router.get('/outreach/report', guard, async (req, res) => {
+  try { res.json(await require('../prospecting/outreachReport').report(req.user.sub, { days: req.query?.days })) } catch (e) { outFail(res, e, 'Erro ao montar o relatório da abordagem.') }
+})
 router.get('/outreach', guard, async (req, res) => {
   try { res.json(await outreach.list(req.user.sub, { status: String(req.query?.status || '') })) } catch (e) { outFail(res, e, 'Erro ao carregar a abordagem.') }
 })

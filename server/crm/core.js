@@ -220,13 +220,15 @@ async function timeline(userId, id, stageLabel) {
     safe(supabase.from('ai_calls').select('status, summary, score, created_at').eq('user_id', userId).eq('client_id', id).limit(50)),
     safe(supabase.from('proposals').select('title, value, status, created_at').eq('user_id', userId).eq('client_id', id).limit(50)),
     safe(supabase.from('invoices').select('description, amount, due_date, paid_at, created_at').eq('user_id', userId).eq('client_id', id).limit(100)),
-    phone ? safe(supabase.from('conversation_insights').select('summary, intent, next_step, created_at').eq('user_id', userId).eq('contact_phone', phone).limit(20)) : [],
+    phone ? safe(supabase.from('conversation_insights').select('summary, intent, sentiment, next_step, created_at').eq('user_id', userId).eq('contact_phone', phone).limit(20)) : [],
     phone ? safe(supabase.from('messages').select('content, direction, created_at').eq('user_id', userId).eq('contact_phone', phone).order('created_at', { ascending: false }).limit(300)) : [],
   ])
   return {
     items: buildTimeline({ events, tasks, notes, calls, aiCalls, proposals, invoices, insights, messages }, stageLabel).slice(0, 150),
     stageTime: timeInStages(events, c.stage),
     hasHistory: events.length > 0,
+    // Ficha 360°: saúde do relacionamento + resumo (server/crm/client360.js).
+    ...require('./client360').overview({ client: c, events, tasks, calls, aiCalls, proposals, invoices, insights, messages }),
   }
 }
 
