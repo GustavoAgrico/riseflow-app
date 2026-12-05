@@ -1,0 +1,63 @@
+# CLAUDE.md — Riseframe (editor de vídeo)
+
+Orientações para o Claude Code ao trabalhar **dentro de `riseframe/`**.
+
+## Riseframe NÃO é o RiseFlow
+
+Este repositório tem **dois produtos independentes**:
+
+| Pasta | Produto | O que é |
+|---|---|---|
+| `riseframe/` | **Riseframe** | editor de vídeo com IA (este documento) |
+| raiz (`src/`, `server/`, `supabase/`, `whatsapp-server/`) | **RiseFlow** | CRM/automação (atendimento, WhatsApp, fluxos) |
+
+Ao trabalhar no Riseframe:
+
+- **Ignore o `CLAUDE.md` da raiz** — ele descreve o CRM (agentes/atendentes, equipe,
+  conversas, flow engine, Baileys, tabelas do Supabase do CRM). Nada disso vale aqui.
+- **Não leia nem use código, dados ou agentes do CRM**: nada de `src/`, `server/`,
+  `supabase/` da raiz, tabelas `team_members`/`conversations`/`flows`, Socket.io ou
+  atendente de IA do RiseFlow. O Riseframe tem as próprias contas, equipes, bibliotecas e API.
+- "Equipe" no Riseframe é a **biblioteca de animações da equipe** (convite por código,
+  `server/src/teamLibraryStore.js`) — não tem relação com a equipe/agentes do CRM.
+- A única ligação existente com o RiseFlow é **opcional**: avisos de pagamento por WhatsApp
+  pelo servidor Baileys (`WHATSAPP_API_URL`, `server/src/auth/notify.js`). Não crie outras.
+
+## Estrutura
+
+```
+riseframe/
+  web/       React + Vite (porta 5174). Editor principal: web/src/components/TimelineEditor.jsx
+  server/    Express (porta 4000): API /api, fila de jobs e pipeline FFmpeg/libass (server/src/pipeline/)
+  shared/    módulos PUROS usados pela prévia (web) e pelo render (server) — mesmas contas nos dois
+  electron/  app de computador (empacota web + server)
+  data/      dados locais (contas, planos, bibliotecas, uploads, renders) — fora do git
+  docs/      arquitetura, roadmap e avaliações (ex.: docs/AVALIACAO-MOTION.md)
+  deploy/    exemplos de .env e guias de hospedagem
+```
+
+- **Paridade prévia × render**: toda conta de animação/motion fica em `shared/` (ex.:
+  `layerKeys.js`, `textMotion.js`, `animClip.js`) e é usada pela prévia e pelo render. Mudou
+  a prévia, confira o render (e vice-versa).
+- **Dados por usuário** em `data/*.json` (`users`, `billing`, `settings`, `templates`,
+  `motionlib`, `teamlibs`), copiados para o Supabase **Storage** (bucket próprio
+  `riseframe-data`, `server/src/cloudSync.js`) quando configurado. Não são tabelas do CRM.
+
+## Comandos (rodar dentro de `riseframe/`)
+
+```bash
+npm install          # workspaces server + web
+npm run dev          # server (:4000) + web (:5174)
+npm test             # node --test em server/test (inclui testes de render pelos pixels)
+npm run build        # build do web (vite)
+```
+
+## Convenções
+
+- Interface, comentários e mensagens em **português do Brasil**.
+- Cada entrega sobe a versão em `riseframe/package.json` (`1.x.0`) e o commit começa com
+  `Riseframe 1.x.0: …`.
+- Recursos novos de motion/animação vêm com testes em `server/test/` (contas puras e, quando
+  afeta o vídeo final, conferência pelos pixels do render).
+- Deploy próprio: `riseframe/render.yaml` (Root Directory `riseframe`, Docker) — separado do
+  `render.yaml` da raiz, que é do CRM.
