@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { getSettings, saveSettings } from '../auth/settings.js';
 import { getMotionLibrary, saveMotionLibrary } from '../motionLibraryStore.js';
+import { getTeamLibrary, createTeam, joinTeam, leaveTeam, resetTeamCode, addTeamItem, removeTeamItem } from '../teamLibraryStore.js';
 import { requireAuth } from './auth.js';
 import { config, capabilities } from '../config.js';
 import { cloudStatus, cloudSyncNow } from '../cloudSync.js';
@@ -71,6 +72,28 @@ settingsRouter.put('/motion-library', requireAuth, (req, res) => {
     res.status(err.status || 500).json({ error: err.message });
   }
 });
+
+// ── Biblioteca da equipe (animações/movimentos compartilhados por código de convite) ──
+const send = (res, fn) => { try { res.json(fn()); } catch (err) { res.status(err.status || 500).json({ error: err.message }); } };
+// tentar códigos: no máximo 20 por pessoa a cada 10 minutos (o código tem 10 letras/números)
+const joinTries = new Map();
+function joinAllowed(userId, now = Date.now()) {
+  const list = (joinTries.get(userId) || []).filter((t) => now - t < 10 * 60_000);
+  if (list.length >= 20) return false;
+  list.push(now);
+  joinTries.set(userId, list);
+  return true;
+}
+settingsRouter.get('/team-library', requireAuth, (req, res) => send(res, () => getTeamLibrary(req.user.id)));
+settingsRouter.post('/team-library', requireAuth, (req, res) => send(res, () => createTeam(req.user, req.body?.name)));
+settingsRouter.post('/team-library/join', requireAuth, (req, res) => {
+  if (!joinAllowed(req.user.id)) return res.status(429).json({ error: 'muitas tentativas de código — espere alguns minutos' });
+  return send(res, () => joinTeam(req.user, req.body?.code));
+});
+settingsRouter.post('/team-library/leave', requireAuth, (req, res) => send(res, () => leaveTeam(req.user.id)));
+settingsRouter.post('/team-library/code', requireAuth, (req, res) => send(res, () => resetTeamCode(req.user.id)));
+settingsRouter.post('/team-library/items', requireAuth, (req, res) => send(res, () => addTeamItem(req.user, req.body?.kind === 'motion' ? 'motion' : 'anim', req.body?.item)));
+settingsRouter.delete('/team-library/items/:id', requireAuth, (req, res) => send(res, () => removeTeamItem(req.user.id, String(req.params.id || ''))));
 
 // POST /api/settings/cloud/sync (admin) → sobe tudo para o Supabase agora e mostra o resultado
 settingsRouter.post('/settings/cloud/sync', requireAuth, async (req, res) => {

@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.120)
+# Avaliação de motion e interações do editor (v1.113 → v1.121)
 
 ## O que o editor já tinha
 
@@ -102,7 +102,14 @@ Também: botão direito num bloco da timeline não muda mais a seleção no cliq
 | Biblioteca na conta | "Minhas animações" e "Meus movimentos" ficam na conta (`GET/PUT /api/motion-library`, `data/motionlib.json`, copiado na nuvem com as contas). Ao abrir o editor, a biblioteca da conta é mesclada com a do navegador: a conta manda; o que foi criado sem conexão entra; o que foi apagado em outro computador não volta. Cada mudança é gravada na conta (o navegador guarda uma cópia para quando estiver sem conexão). Limpeza igual no navegador e no servidor (`shared/motionLibrary.js`). |
 | Exportar/importar | Em Efeitos › Minhas animações (e Movimentos): **Exportar biblioteca** baixa um `.json` com tudo; **Importar…** junta um arquivo exportado — o que já existe igual não repete, id repetido ganha id novo e arquivo errado dá um aviso claro. |
 
+## Ideias para depois — feitas na v1.121
+
+| Ideia | Como ficou |
+|---|---|
+| Biblioteca da equipe | Efeitos › **Da equipe**: **Criar biblioteca da equipe** dá um código de convite (XXXXX-XXXXX, sem letras que confundem); quem **Entra com código** vê, usa e adiciona animações e movimentos. Compartilhar: **⇪ equipe** nos cartões de Minhas animações/Movimentos ou botão direito num bloco → Compartilhar animação. Os cartões mostram quem compartilhou; apaga quem adicionou ou quem criou a equipe. Quem criou troca o código (o antigo para de valer); se sair, a equipe passa para quem entrou primeiro. Uma equipe por pessoa, até 50 pessoas; no máximo 20 tentativas de código a cada 10 min. `data/teamlibs.json`, copiado na nuvem. |
+| Prévia na camada selecionada | Passar o mouse num cartão de animação/movimento (Movimentos, Minhas animações, Da equipe) toca a animação no texto/forma ou mídia selecionado, na própria prévia ("Prévia: nome"), sem mudar nada; tirando o mouse, volta ao normal. |
+
 ## Ideias para depois
 
-- Biblioteca da equipe: animações compartilhadas entre as contas de um mesmo time.
-- Prévia das "Minhas animações" no próprio texto selecionado ao passar o mouse no cartão.
+- Avisar a equipe quando alguém compartilha uma animação nova (contador na categoria).
+- Pastas/etiquetas na biblioteca (ex.: "Entradas", "Chamadas", "Marca X").

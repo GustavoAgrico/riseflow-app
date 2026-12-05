@@ -5,7 +5,7 @@ import { PrimaryButton, GhostButton } from './ui.jsx';
 import Icon from './Icon.jsx';
 import Processing from './Processing.jsx';
 import { pickExportTarget, setPendingExport } from '../exportTarget.js';
-import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange } from '../api.js';
+import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, getTeamLibraryApi, createTeamApi, joinTeamApi, leaveTeamApi, resetTeamCodeApi, addTeamItemApi, removeTeamItemApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange } from '../api.js';
 import CostLine, { openPlans } from './CostLine.jsx';
 import { APP_VERSION } from '../version.js';
 import { useAuth } from '../AuthContext.jsx';
@@ -3966,6 +3966,25 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     setSelKind('text');
   }
   const selTextItem = textLayers.find((l) => l.key === selText) || null;
+  // prévia na camada selecionada ao passar o mouse num cartão de animação/movimento da
+  // biblioteca: a prévia toca a animação nela, sem mudar nada (sai ao tirar o mouse)
+  const [fxHoverPv, setFxHoverPv] = useState(null); // { id, label, clip?, textPatch?, mediaPatch? }
+  const stagePreview = (() => {
+    const h = fxHoverPv;
+    if (!h) return null;
+    if (selKind === 'text' && selTextItem) {
+      const l = selTextItem;
+      const patch = h.clip ? pasteAnim(h.clip, l, 'text') : h.textPatch;
+      const len = l.end - l.start;
+      return patch ? { id: h.id, label: h.label, kind: 'text', key: l.key, patch, dur: Math.max(0.3, Math.min(len, h.clip ? Math.max(1, h.clip.dur) : Math.min(len, 4))) } : null;
+    }
+    if (selKind === 'media' && selMediaItem && selMediaItem.kind !== 'audio') {
+      const m = selMediaItem;
+      const patch = h.clip ? pasteAnim(h.clip, m, 'media') : h.mediaPatch;
+      return patch ? { id: h.id, label: h.label, kind: 'media', key: m.key, patch, dur: Math.max(0.3, Math.min(m.duration, h.clip ? Math.max(1, h.clip.dur) : Math.min(m.duration, 4))) } : null;
+    }
+    return null;
+  })();
   useEffect(() => {
     const n = selTexts.length + selMedias.length;
     const focusIn = (selKind === 'text' && selTexts.includes(selText)) || (selKind === 'media' && selMedias.includes(selMedia));
@@ -5346,12 +5365,12 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       {cbox && <StageLayers part="media" z={2} videoRef={clockRef} box={cbox} cur={cur} media={visTop} texts={visTexts} editable={tab === 'midias' || tab === 'texto' || tab === 'graficos' || tab === 'propriedades'} selMedia={selMedia} selText={selText}
         onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }}
         selTexts={selTexts} onTextShift={toggleMultiText} onPickText={pickText} pathOps={pathOps} onMarquee={marqueeTexts} selKind={selKind}
-        selMedias={selMedias} onMediaShift={(k) => toggleMulti('media', k)} onGroupStart={groupStart} onGroupEnd={() => { groupSnapRef.current = null; }} />}
+        selMedias={selMedias} onMediaShift={(k) => toggleMulti('media', k)} onGroupStart={groupStart} onGroupEnd={() => { groupSnapRef.current = null; }} preview={stagePreview} />}
       {cap.captions && !outVideo && cbox && <CaptionOverlay videoRef={videoRef} segments={overlaySegs} options={cap} box={cbox} sample={tab === 'legenda'} editable={tab === 'legenda'} onDragPos={onCapDrag} centerWindows={capCenterWins} />}
       {cbox && <StageLayers part="texts" z={3} videoRef={clockRef} box={cbox} cur={cur} media={visMedia} texts={visTexts} editable={tab === 'midias' || tab === 'texto' || tab === 'graficos' || tab === 'propriedades'} selMedia={selMedia} selText={selText}
         onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }}
         selTexts={selTexts} onTextShift={toggleMultiText} onPickText={pickText} pathOps={pathOps} onMarquee={marqueeTexts} selKind={selKind}
-        selMedias={selMedias} onMediaShift={(k) => toggleMulti('media', k)} onGroupStart={groupStart} onGroupEnd={() => { groupSnapRef.current = null; }} />}
+        selMedias={selMedias} onMediaShift={(k) => toggleMulti('media', k)} onGroupStart={groupStart} onGroupEnd={() => { groupSnapRef.current = null; }} preview={stagePreview} />}
     </div>
   );
 
@@ -5607,6 +5626,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     { id: 'fontes', label: 'Fontes animadas', icon: 'Aa' },
     { id: 'movimentos', label: 'Movimentos', icon: '∿' },
     { id: 'animacoes', label: 'Minhas animações', icon: '◆' },
+    { id: 'equipe', label: 'Da equipe', icon: '⚑' },
     { id: 'som', label: 'Sons', icon: '♪' },
     { id: 'camera', label: 'Câmera', icon: '⤢' },
     // efeitos de vídeo nas categorias do Premiere (como o painel do Film Impact)
@@ -5672,6 +5692,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     { label: 'Copiar animação (Ctrl+Alt+C)', act: () => copyAnimOf(kind, key) },
     { label: animClip ? `Colar animação de "${animClip.label}" (Ctrl+Alt+V)` : 'Colar animação (Ctrl+Alt+V)', off: !animClip, act: () => pasteAnimTo(kind, key) },
     { label: 'Salvar animação na biblioteca…', act: () => saveAnimToLib(kind, key) },
+    ...(teamLib?.team ? [{ label: `Compartilhar animação com "${teamLib.team.name}"…`, act: () => shareLayerToTeam(kind, key) }] : []),
   ];
   const [myMotions, setMyMotions] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_my_motions') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } });
   const saveMyMotions = (list, push = true) => { setMyMotions(list); try { localStorage.setItem('rf_my_motions', JSON.stringify(list)); } catch { /* sem armazenamento */ } if (push) pushLib({ motions: list }); };
@@ -5733,6 +5754,31 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       flashNote(`Não deu para importar: ${err.message}.`);
     }
   }
+  // ── biblioteca da equipe ──
+  const [teamLib, setTeamLib] = useState(null); // null = carregando; { off: true } = sem conta
+  const teamCall = (p, ok = null) => p.then((d) => { setTeamLib(d); if (ok) flashNote(ok); return d; }).catch((e) => { flashNote(`Equipe: ${e.message}.`); return null; });
+  const loadTeam = () => getTeamLibraryApi().then(setTeamLib).catch(() => setTeamLib({ off: true }));
+  useEffect(() => { loadTeam(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  function createTeamUi() {
+    const name = (window.prompt('Nome da equipe (quem entrar com o código vê e usa as animações compartilhadas):', 'Minha equipe') || '').trim();
+    if (name) teamCall(createTeamApi(name), 'Equipe criada — copie o código e passe para quem vai participar.');
+  }
+  function joinTeamUi() {
+    const code = (window.prompt('Código da equipe (ex.: ABCDE-23456):', '') || '').trim();
+    if (code) teamCall(joinTeamApi(code)).then((d) => { if (d?.team) flashNote(`Você entrou na equipe "${d.team.name}".`); });
+  }
+  /** Compartilha uma animação (clip) ou um movimento (anim) com a equipe. */
+  function shareToTeam(kind, name, body) {
+    if (!teamLib?.team) { flashNote('Crie ou entre em uma equipe antes (Efeitos › Da equipe).'); return; }
+    teamCall(addTeamItemApi(kind, { name, ...body }), `"${name}" compartilhada com a equipe "${teamLib.team.name}".`);
+  }
+  function shareLayerToTeam(kind, key) {
+    const l = kind === 'text' ? textLayers.find((x) => x.key === key) : media.find((x) => x.key === key);
+    const clip = copyAnim(l, kind);
+    if (!clip) { flashNote('Essa camada não tem animação para compartilhar.'); return; }
+    const name = (window.prompt('Nome da animação para a equipe:', 'Animação da equipe') || '').trim().slice(0, 40);
+    if (name) shareToTeam('anim', name, { clip });
+  }
   function saveAsMyMotion(l) {
     const anim = animOf(l);
     if (!Object.keys(anim).length) { flashNote('Esse texto ainda não tem animação para salvar (escolha entrada, movimento ou saída).'); return; }
@@ -5758,6 +5804,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     // "Meus movimentos" (salvos pela pessoa) e animações completas (entrada + movimento + saída)
     // animações salvas (quadros-chave + curvas + movimento + entrada/saída), com prévia
     ...myAnims.map((a) => ({ cat: 'animacoes', kind: 'myanim', id: a.id, label: a.name, anim: 'motion', clip: a.clip })),
+    // biblioteca da equipe (compartilhada por código de convite)
+    ...(teamLib?.anims || []).map((a) => ({ cat: 'equipe', kind: 'teamanim', id: a.id, label: `${a.name} · ${a.byName}`, name: a.name, anim: 'motion', clip: a.clip, mine: a.mine })),
+    ...(teamLib?.motions || []).map((m) => ({ cat: 'equipe', kind: 'teammotion', id: m.id, label: `${m.name} · ${m.byName}`, name: m.name, anim: 'motion', preset: m.anim, mine: m.mine })),
     ...myMotions.map((m) => ({ cat: 'movimentos', kind: 'mymotion', id: m.id, label: `★ ${m.name}`, anim: 'motion', preset: m.anim })),
     ...ANIM_PRESETS.map((a) => ({ cat: 'movimentos', kind: 'animpreset', id: a.id, label: a.label, anim: 'motion', preset: a.patch })),
     // movimento contínuo: vale no texto/forma/mídia selecionado (ou num texto novo)
@@ -6260,7 +6309,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         setSelText(nt.key);
         setSelKind('text');
       }
-    } else if (item.kind === 'myanim') {
+    } else if (item.kind === 'myanim' || item.kind === 'teamanim') {
       // animação salva: cola (relativa) na camada selecionada — ou num texto novo no ponto
       if (selKind === 'text' && selTextItem) pasteAnimTo('text', selTextItem.key, item.clip);
       else if (selKind === 'media' && selMediaItem && selMediaItem.kind !== 'audio') pasteAnimTo('media', selMediaItem.key, item.clip);
@@ -6272,7 +6321,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         setSelText(nt.key);
         setSelKind('text');
       }
-    } else if (item.kind === 'animpreset' || item.kind === 'mymotion') {
+    } else if (item.kind === 'animpreset' || item.kind === 'mymotion' || item.kind === 'teammotion') {
       // animação completa (entrada + movimento + saída): no texto/forma selecionado ou num texto novo
       const patch = animPatch(item.preset);
       if (selKind === 'text' && selTextItem) updateText(selTextItem.key, patch);
@@ -7365,6 +7414,34 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               {mediaErr && <span style={{ fontSize: 11.5, color: C.red }}>{mediaErr}</span>}
             </div>
           )}
+          {fxCat === 'equipe' && !fxQ && (
+            <div data-team-bar style={{ display: 'grid', gap: 6, margin: '0 0 8px', padding: 8, borderRadius: 8, border: `1px solid ${C.border}`, background: 'rgba(124,58,237,0.08)' }}>
+              {teamLib == null ? <span style={{ fontSize: 11, color: C.faint }}>Carregando a biblioteca da equipe…</span>
+                : teamLib.off ? <span style={{ fontSize: 11, color: C.faint }}>Sem conexão com a conta: a biblioteca da equipe precisa da conta.</span>
+                : !teamLib.team ? (
+                  <>
+                    <span style={{ fontSize: 11.5, color: C.text }}>Compartilhe animações e movimentos com a sua equipe: crie uma biblioteca e passe o código, ou entre com o código que você recebeu.</span>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button data-team-create onClick={createTeamUi} style={miniBtn(true, false)}>Criar biblioteca da equipe</button>
+                      <button data-team-join onClick={joinTeamUi} style={miniBtn(false, false)}>Entrar com código</button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <span data-team-info style={{ fontSize: 11.5, color: C.text }}>
+                      <b>{teamLib.team.name}</b> · {teamLib.team.members} {teamLib.team.members === 1 ? 'pessoa' : 'pessoas'} ({teamLib.team.memberNames.join(', ')}) · código <b data-team-code style={{ letterSpacing: 1 }}>{teamLib.team.code}</b>
+                    </span>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button onClick={() => { try { navigator.clipboard.writeText(teamLib.team.code); flashNote('Código copiado — passe para quem vai participar.'); } catch { flashNote(`Código: ${teamLib.team.code}`); } }} style={miniBtn(false, false)}>Copiar código</button>
+                      <button onClick={() => loadTeam()} style={miniBtn(false, false)}>Atualizar</button>
+                      {teamLib.team.isOwner && <button onClick={() => { if (window.confirm('Trocar o código? O atual para de funcionar (quem já entrou continua).')) teamCall(resetTeamCodeApi(), 'Código novo criado.'); }} style={miniBtn(false, false)}>Trocar código</button>}
+                      <button data-team-leave onClick={() => { if (window.confirm(`Sair da equipe "${teamLib.team.name}"?`)) teamCall(leaveTeamApi(), 'Você saiu da equipe.'); }} style={miniBtn(false, false)}>Sair da equipe</button>
+                    </div>
+                    <span style={{ fontSize: 10.5, color: C.faint }}>Para compartilhar: ⇪ equipe nos cartões de Minhas animações/Movimentos, ou botão direito num bloco → Compartilhar animação.</span>
+                  </>
+                )}
+            </div>
+          )}
           {(fxCat === 'animacoes' || fxCat === 'movimentos') && !fxQ && (
             <div data-lib-bar style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', margin: '0 0 8px' }}>
               <span data-lib-cloud={libCloud} style={{ fontSize: 10.5, color: libCloud === 'ok' ? C.green || '#4ADE80' : C.faint, flex: 1, minWidth: 140 }}>
@@ -7375,7 +7452,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               <input ref={libFileRef} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={(e) => { importLibraryFile(e.target.files?.[0]); e.target.value = ''; }} />
             </div>
           )}
-          {fxShown.length === 0 && !(sfxOnline && (sfxOn.busy || sfxOn.err)) && <div style={{ fontSize: 11.5, color: C.faint, padding: 16, textAlign: 'center' }}>{fxCat === 'fav' && !fxQ ? 'Clique na ★ de um efeito para guardar aqui.' : fxCat === 'animacoes' && !fxQ ? 'Anime uma camada (quadros-chave, movimento, entrada/saída) e use “Salvar animação” nas Propriedades ou no botão direito do bloco.' : sfxOnline ? 'Nenhum som encontrado — tente outra palavra (em inglês acha mais).' : sfxMine ? (library == null ? 'Carregando…' : 'Você ainda não importou sons. Clique em “+ Importar sons”.') : 'Nenhum efeito encontrado.'}</div>}
+          {fxShown.length === 0 && !(sfxOnline && (sfxOn.busy || sfxOn.err)) && <div style={{ fontSize: 11.5, color: C.faint, padding: 16, textAlign: 'center' }}>{fxCat === 'fav' && !fxQ ? 'Clique na ★ de um efeito para guardar aqui.' : fxCat === 'equipe' && !fxQ ? (teamLib?.team ? 'Ninguém compartilhou nada ainda.' : '') : fxCat === 'animacoes' && !fxQ ? 'Anime uma camada (quadros-chave, movimento, entrada/saída) e use “Salvar animação” nas Propriedades ou no botão direito do bloco.' : sfxOnline ? 'Nenhum som encontrado — tente outra palavra (em inglês acha mais).' : sfxMine ? (library == null ? 'Carregando…' : 'Você ainda não importou sons. Clique em “+ Importar sons”.') : 'Nenhum efeito encontrado.'}</div>}
           <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${['titulos', 'componentes', 'fontes'].includes(fxCat) && !fxQ ? 150 : ['trans', 'camera', 'tempo', 'som', 'fav'].includes(fxCat) || fxQ ? 104 : 132}px, 1fr))`, gap: 8 }}>
             {fxShown.map((x) => {
               const fav = fxFavs.includes(x.uid);
@@ -7384,6 +7461,13 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                   onDragStart={(e) => { e.dataTransfer.setData('text/plain', x.label); e.dataTransfer.effectAllowed = 'copy'; setDragFx(x); }}
                   onDragEnd={() => { setDragFx(null); setDropT(null); }}
                   onDoubleClick={() => addEffectAt(x, cur)}
+                  onMouseEnter={() => {
+                    // prévia na camada selecionada (as animações com quadros-chave valem para texto e mídia)
+                    if (x.kind === 'myanim' || x.kind === 'teamanim') setFxHoverPv({ id: x.uid, label: x.name || x.label, clip: x.clip });
+                    else if (x.kind === 'animpreset' || x.kind === 'mymotion' || x.kind === 'teammotion') setFxHoverPv({ id: x.uid, label: x.name || x.label, textPatch: animPatch(x.preset) });
+                    else if (x.kind === 'motion') setFxHoverPv({ id: x.uid, label: x.label, textPatch: { motion: x.id }, mediaPatch: { motion: x.id } });
+                  }}
+                  onMouseLeave={() => setFxHoverPv(null)}
                   title={`${x.label} — arraste para a timeline ou para o vídeo · clique duplo coloca no playhead (${fmtDuration(cur)})`}
                   style={{ borderRadius: 9, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.03)', cursor: isMobile ? 'pointer' : 'grab', overflow: 'hidden', userSelect: 'none' }}>
                   <div style={{ position: 'relative', aspectRatio: '16 / 9', overflow: 'hidden', background: '#111' }}>
@@ -7395,9 +7479,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                       </div>
                     ) : x.kind === 'pack' ? (
                       <PackThumb id={x.id} />
-                    ) : x.kind === 'myanim' ? (
+                    ) : x.kind === 'myanim' || x.kind === 'teamanim' ? (
                       <AnimThumb clip={x.clip} />
-                    ) : x.kind === 'motion' || x.kind === 'animpreset' || x.kind === 'mymotion' ? (
+                    ) : x.kind === 'motion' || x.kind === 'animpreset' || x.kind === 'mymotion' || x.kind === 'teammotion' ? (
                       <MotionThumb motion={x.preset ? x.preset.motion || 'none' : x.id} />
                     ) : (
                       <>
@@ -7411,7 +7495,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                       style={{ position: 'absolute', top: 2, right: 3, background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: 'rgba(255,255,255,0.75)', textShadow: '0 1px 3px #000', padding: 0 }}>✕</button>}
                     {x.kind === 'myanim' && <button data-myanim-del onClick={(e) => { e.stopPropagation(); if (window.confirm(`Apagar "${x.label}" das suas animações?`)) saveMyAnims(myAnims.filter((a) => a.id !== x.id)); }} aria-label="Apagar das minhas animações"
                       style={{ position: 'absolute', top: 2, right: 3, background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: 'rgba(255,255,255,0.75)', textShadow: '0 1px 3px #000', padding: 0 }}>✕</button>}
-                    {!x.online && x.kind !== 'mysound' && x.kind !== 'mymotion' && x.kind !== 'myanim' && <button onClick={(e) => { e.stopPropagation(); toggleFav(x.uid); }} aria-label={fav ? 'Tirar dos favoritos' : 'Favoritar'}
+                    {(x.kind === 'teamanim' || x.kind === 'teammotion') && x.mine && <button data-team-del onClick={(e) => { e.stopPropagation(); if (window.confirm(`Apagar "${x.name}" da biblioteca da equipe (some para todos)?`)) teamCall(removeTeamItemApi(x.id)); }} aria-label="Apagar da biblioteca da equipe"
+                      style={{ position: 'absolute', top: 2, right: 3, background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: 'rgba(255,255,255,0.75)', textShadow: '0 1px 3px #000', padding: 0 }}>✕</button>}
+                    {(x.kind === 'myanim' || x.kind === 'mymotion') && teamLib?.team && <button data-team-share onClick={(e) => { e.stopPropagation(); if (x.kind === 'myanim') shareToTeam('anim', x.label, { clip: x.clip }); else shareToTeam('motion', x.label.replace(/^★ /, ''), { anim: x.preset }); }} aria-label="Compartilhar com a equipe" title={`Compartilhar com a equipe "${teamLib.team.name}"`}
+                      style={{ position: 'absolute', top: 2, left: 4, background: 'rgba(0,0,0,0.45)', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 10.5, fontWeight: 800, color: '#fff', padding: '1px 5px' }}>⇪ equipe</button>}
+                    {!x.online && x.kind !== 'mysound' && x.kind !== 'mymotion' && x.kind !== 'myanim' && x.kind !== 'teamanim' && x.kind !== 'teammotion' && <button onClick={(e) => { e.stopPropagation(); toggleFav(x.uid); }} aria-label={fav ? 'Tirar dos favoritos' : 'Favoritar'}
                       style={{ position: 'absolute', top: 2, right: 3, background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, color: fav ? '#FACC15' : 'rgba(255,255,255,0.55)', textShadow: '0 1px 3px #000', padding: 0 }}>{fav ? '★' : '☆'}</button>}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '5px 6px' }}>
@@ -8852,12 +8940,12 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                 {vbox && <StageLayers part="media" z={2} videoRef={clockRef} box={vbox} cur={cur} media={visTop} texts={visTexts} editable={tab === 'midias' || tab === 'texto' || tab === 'graficos' || tab === 'propriedades'} selMedia={selMedia} selText={selText}
                   onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }}
         selTexts={selTexts} onTextShift={toggleMultiText} onPickText={pickText} pathOps={pathOps} onMarquee={marqueeTexts} selKind={selKind}
-        selMedias={selMedias} onMediaShift={(k) => toggleMulti('media', k)} onGroupStart={groupStart} onGroupEnd={() => { groupSnapRef.current = null; }} />}
+        selMedias={selMedias} onMediaShift={(k) => toggleMulti('media', k)} onGroupStart={groupStart} onGroupEnd={() => { groupSnapRef.current = null; }} preview={stagePreview} />}
                 {cap.captions && !outVideo && <CaptionOverlay videoRef={videoRef} segments={overlaySegs} options={cap} box={vbox} sample={tab === 'legenda'} editable={tab === 'legenda' && !showFormatPreview} onDragPos={onCapDrag} />}
                 {vbox && <StageLayers part="texts" z={3} videoRef={clockRef} box={vbox} cur={cur} media={visMedia} texts={visTexts} editable={tab === 'midias' || tab === 'texto' || tab === 'graficos' || tab === 'propriedades'} selMedia={selMedia} selText={selText}
                   onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }}
         selTexts={selTexts} onTextShift={toggleMultiText} onPickText={pickText} pathOps={pathOps} onMarquee={marqueeTexts} selKind={selKind}
-        selMedias={selMedias} onMediaShift={(k) => toggleMulti('media', k)} onGroupStart={groupStart} onGroupEnd={() => { groupSnapRef.current = null; }} />}
+        selMedias={selMedias} onMediaShift={(k) => toggleMulti('media', k)} onGroupStart={groupStart} onGroupEnd={() => { groupSnapRef.current = null; }} preview={stagePreview} />}
                 {framingMode === 'manual' && (
                   <div
                     ref={framingBoxRef}
@@ -11312,7 +11400,7 @@ const layerRot = (m) => (Math.abs(Number(m.rot) || 0) > 0.05 ? { transform: `rot
 
 // Ordem igual à do vídeo final: mídias (camadas) → legenda → textos. Por isso a prévia usa
 // duas StageLayers: part="media" (zIndex 2, embaixo da legenda) e part="texts" (por cima).
-function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, selText, selTexts, selKind, selMedias, onMediaShift, onGroupStart, onGroupEnd, onTextShift, onPickText, pathOps, onMarquee, onMedia, onText, part = 'all', z = 3 }) {
+function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, selText, selTexts, selKind, selMedias, onMediaShift, onGroupStart, onGroupEnd, onTextShift, onPickText, pathOps, onMarquee, preview = null, onMedia, onText, part = 'all', z = 3 }) {
   const [aspect, setAspect] = useState({}); // altura/largura de cada mídia (da prévia)
   const [guides, setGuides] = useState(null); // linhas de centralização enquanto arrasta
   const dragRef = useRef(null);
@@ -11396,12 +11484,35 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
     return () => cancelAnimationFrame(id);
   }, [animated, videoRef]);
   const T = liveT ?? cur;
+  // prévia de um cartão da biblioteca: a camada toca a animação em volta do playhead
+  const [pvT, setPvT] = useState(null);
+  const pvId = preview ? `${preview.id}|${preview.key}` : '';
+  useEffect(() => {
+    if (!preview) { setPvT(null); return undefined; }
+    let id;
+    const t0 = performance.now();
+    const d = preview.dur;
+    const loop = () => {
+      const t = ((performance.now() - t0) / 1000) % (d + 0.5); // anima e para meio segundo
+      setPvT(Math.min(t, d - 0.001));
+      id = requestAnimationFrame(loop);
+    };
+    id = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(id);
+  }, [pvId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pvOn = preview && pvT != null;
+  const withPv = (l) => {
+    if (!pvOn || l.key !== preview.key) return l;
+    const n = { ...l, ...preview.patch, start: T - pvT };
+    if (preview.kind === 'text') n.end = n.start + (l.end - l.start);
+    return n;
+  };
   if (!box || box.h < 10) return null;
-  const visible = (media || [])
+  const visible = (media || []).map(withPv)
     .filter((m) => ofPart(m) && m.kind !== 'audio' && (m.previewUrl || m.motionScene) && T >= m.start && T < m.start + m.duration)
     .map((m) => layerAt(m, T)) // quadros-chave: posição/escala/giro/opacidade deste instante
     .sort((a, b) => (a.layer || 0) - (b.layer || 0));
-  const liveTexts = (part === 'media' ? [] : texts || []).filter((l) => T >= l.start && T < l.end);
+  const liveTexts = (part === 'media' ? [] : texts || []).map(withPv).filter((l) => T >= l.start && T < l.end);
   if (!visible.length && !liveTexts.length) return null;
   // caminho do movimento da camada selecionada (texto/forma ou imagem/vídeo livre)
   const pathText = editable && selKind !== 'media' ? liveTexts.find((l) => l.key === selText && l.kf?.pos?.length > 1) : null;
@@ -11618,6 +11729,9 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
       })}
       {/* objetos e rabiscos das cenas de motion: por cima dos textos (como no render) */}
       {visible.filter((m) => m.above).map(drawMedia)}
+      {pvOn && part !== 'media' && (
+        <div data-stage-preview style={{ position: 'absolute', left: 8, top: 8, padding: '3px 8px', borderRadius: 6, background: 'rgba(124,58,237,0.85)', color: '#fff', fontSize: 11, fontWeight: 700, pointerEvents: 'none' }}>Prévia: {preview.label}</div>
+      )}
       {lasso && (
         <div style={{ position: 'absolute', left: Math.min(lasso.x0, lasso.x1), top: Math.min(lasso.y0, lasso.y1), width: Math.abs(lasso.x1 - lasso.x0), height: Math.abs(lasso.y1 - lasso.y0), border: '1px dashed #E8A020', background: 'rgba(232,160,32,0.12)', pointerEvents: 'none' }} />
       )}

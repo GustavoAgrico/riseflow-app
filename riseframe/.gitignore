@@ -23,6 +23,7 @@ data/settings.json
 data/billing.json
 data/media.json
 data/motionlib.json
+data/teamlibs.json
 data/templates.json
 
 # logs
