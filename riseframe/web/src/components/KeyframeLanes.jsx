@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { C } from '../theme.js';
-import { LAYER_KF_PROPS, KF_INTERPS, kfInterpOf, withInterp } from '../../../shared/layerKeys.js';
+import { LAYER_KF_PROPS, KF_INTERPS, KF_INTERP_LABEL, kfInterpOf, withInterp } from '../../../shared/layerKeys.js';
 
 const LABEL = { pos: 'Posição', scale: 'Escala', rot: 'Rotação', opacity: 'Opacidade' };
 /** Linhas das propriedades de uma camada (Propriedades/Controle de efeitos). */
@@ -12,6 +12,8 @@ const fmtT = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
 function KeyIcon({ interp, on }) {
   const fill = on ? '#FACC15' : '#D1D5DB';
   const st = { stroke: '#111', strokeWidth: 1 };
+  // curva de velocidade personalizada: losango com uma curva dentro
+  if (interp === 'custom') return <svg width="11" height="11" viewBox="0 0 11 11"><path d="M5.5 1 L10 5.5 L5.5 10 L1 5.5 Z" fill={fill} {...st} /><path d="M3 7.5 C5 7.5 6 3.5 8 3.5" fill="none" stroke="#111" strokeWidth="1.2" /></svg>;
   if (interp === 'hold') return <svg width="11" height="11" viewBox="0 0 11 11"><rect x="1.5" y="1.5" width="8" height="8" fill={fill} {...st} /></svg>;
   if (interp === 'bezier') return <svg width="11" height="11" viewBox="0 0 11 11"><circle cx="5.5" cy="5.5" r="4.3" fill={fill} {...st} /></svg>;
   if (interp === 'easeIn') return <svg width="11" height="11" viewBox="0 0 11 11"><path d="M5.5 1 L10 5.5 L5.5 10 A4.5 4.5 0 0 1 5.5 1 Z" fill={fill} {...st} /></svg>;
@@ -25,7 +27,7 @@ function KeyIcon({ interp, on }) {
  * clique para ir até ele e use o botão direito para a interpolação (Linear, Bezier, Ease
  * In/Out, Manter) ou para apagar.
  */
-export default function KeyframeLanes({ start = 0, duration, rows, cur, onSeek }) {
+export default function KeyframeLanes({ start = 0, duration, rows, cur, onSeek, onCurve = null }) {
   const stripRef = useRef(null);
   const [sel, setSel] = useState(null); // { prop, t }
   const [menu, setMenu] = useState(null); // { x, y, prop, t }
@@ -103,7 +105,7 @@ export default function KeyframeLanes({ start = 0, duration, rows, cur, onSeek }
                 <button key={`${i}-${k.t}`} type="button"
                   onPointerDown={(e) => { if (e.button !== 0) return; e.stopPropagation(); e.preventDefault(); setSel({ prop: p, t: k.t }); drag.current = { prop: p, i, t: k.t, x0: e.clientX, moved: false }; }}
                   onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setSel({ prop: p, t: k.t }); setMenu({ x: e.clientX, y: e.clientY, prop: p, t: k.t }); }}
-                  title={`${label} em ${fmtT(k.t)} · ${KF_INTERPS[interp]} — arraste para mudar o tempo · botão direito: interpolação`}
+                  title={`${label} em ${fmtT(k.t)} · ${KF_INTERP_LABEL[interp]} — arraste para mudar o tempo · botão direito: interpolação`}
                   aria-label={`Quadro-chave de ${label} em ${fmtT(k.t)}`}
                   style={{ position: 'absolute', left: `${(k.t / dur) * 100}%`, top: '50%', transform: 'translate(-50%, -50%)', width: 16, height: 16, padding: 0, border: 'none', background: 'transparent', display: 'grid', placeItems: 'center', cursor: 'ew-resize', zIndex: 2 }}>
                   <KeyIcon interp={interp} on={on} />
@@ -125,6 +127,12 @@ export default function KeyframeLanes({ start = 0, duration, rows, cur, onSeek }
                 <span style={{ width: 12, color: '#7DB6FF', fontWeight: 800 }}>{kfInterpOf(keyOf) === id ? '✓' : ''}</span><KeyIcon interp={id} /> {label}
               </button>
             ))}
+            {onCurve && (
+              <button data-speed-open onClick={() => { onCurve(menu.prop, menu.t); setMenu(null); }}
+                style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '6px 8px', border: 'none', borderRadius: 6, background: 'transparent', color: C.text, fontSize: 12.5, fontFamily: 'inherit', cursor: 'pointer', textAlign: 'left' }}>
+                <span style={{ width: 12, color: '#7DB6FF', fontWeight: 800 }}>{kfInterpOf(keyOf) === 'custom' ? '✓' : ''}</span><KeyIcon interp="custom" /> Gráfico de velocidade…
+              </button>
+            )}
             <div style={{ height: 1, background: C.border, margin: '4px 2px' }} />
             <button onClick={() => { onSeek(start + menu.t); setMenu(null); }} style={{ display: 'block', width: '100%', padding: '6px 8px 6px 28px', border: 'none', borderRadius: 6, background: 'transparent', color: C.text, fontSize: 12.5, fontFamily: 'inherit', cursor: 'pointer', textAlign: 'left' }}>Ir até o quadro</button>
             <button onClick={() => { removeKey(menu.prop, menu.t); setMenu(null); setSel(null); }} style={{ display: 'block', width: '100%', padding: '6px 8px 6px 28px', border: 'none', borderRadius: 6, background: 'transparent', color: C.red, fontSize: 12.5, fontFamily: 'inherit', cursor: 'pointer', textAlign: 'left' }}>Apagar o quadro</button>

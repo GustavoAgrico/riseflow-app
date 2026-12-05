@@ -8,9 +8,12 @@
 
 /** Interpolações do menu do quadro (Premiere › Interpolação temporal). */
 export const KF_INTERPS = { linear: 'Linear', bezier: 'Bezier (suave)', easeIn: 'Ease In (chega devagar)', easeOut: 'Ease Out (sai devagar)', hold: 'Manter (Hold)' };
+/** Rótulos com a curva personalizada (gráfico de velocidade), que não entra nos menus simples. */
+export const KF_INTERP_LABEL = { ...KF_INTERPS, custom: 'Curva de velocidade personalizada' };
 /** Interpolação de um quadro, para o menu. Puro. */
 export function kfInterpOf(k) {
   if (k?.hold) return 'hold';
+  if (Array.isArray(k?.cb)) return 'custom';
   if (k?.ei && k?.eo) return 'bezier';
   if (k?.ei) return 'easeIn';
   if (k?.eo) return 'easeOut';
@@ -18,7 +21,8 @@ export function kfInterpOf(k) {
 }
 /** O quadro com a interpolação escolhida (sem os campos antigos). Puro. */
 export function withInterp(k, id) {
-  const { ease, ei, eo, hold, ...rest } = k;
+  const { ease, ei, eo, hold, cb, ...rest } = k;
+  if (id === 'custom') return { ...rest, cb: cb || [0.42, 0, 0.58, 1] };
   if (id === 'hold') return { ...rest, hold: true };
   if (id === 'bezier') return { ...rest, ei: true, eo: true };
   if (id === 'easeIn') return { ...rest, ei: true };
@@ -34,6 +38,56 @@ const num = (v, [lo, hi]) => {
   const n = Number(v);
   return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : null;
 };
+
+/**
+ * Curva de velocidade do trecho que SAI do quadro (gráfico de velocidade, como no After
+ * Effects): [x1, y1, x2, y2] como o cubic-bezier do CSS — x (tempo) de 0 a 1; y (quanto do
+ * caminho) pode passar de 0–1 para passar do ponto e voltar. null se inválida. Puro.
+ */
+export function cleanSpeedCurve(c) {
+  if (!Array.isArray(c) || c.length !== 4) return null;
+  const x1 = num(c[0], [0, 1]);
+  const y1 = num(c[1], [-1, 2]);
+  const x2 = num(c[2], [0, 1]);
+  const y2 = num(c[3], [-1, 2]);
+  if ([x1, y1, x2, y2].some((v) => v == null)) return null;
+  return [x1, y1, x2, y2].map((v) => +v.toFixed(3));
+}
+/** y da curva de velocidade [x1,y1,x2,y2] no tempo q (0–1): resolve x(s) = q. Puro. */
+export function speedCurveAt(c, q) {
+  if (q <= 0) return 0;
+  if (q >= 1) return 1;
+  const [x1, y1, x2, y2] = c;
+  const bx = (s) => 3 * (1 - s) * (1 - s) * s * x1 + 3 * (1 - s) * s * s * x2 + s * s * s;
+  const by = (s) => 3 * (1 - s) * (1 - s) * s * y1 + 3 * (1 - s) * s * s * y2 + s * s * s;
+  // Newton, com bissecção de reserva (x(s) é crescente para x1, x2 em 0–1)
+  let s = q;
+  for (let i = 0; i < 8; i++) {
+    const dx = 3 * (1 - s) * (1 - s) * x1 + 6 * (1 - s) * s * (x2 - x1) + 3 * s * s * (1 - x2);
+    const e = bx(s) - q;
+    if (Math.abs(e) < 1e-7) return by(s);
+    if (Math.abs(dx) < 1e-6) break;
+    s = Math.max(0, Math.min(1, s - e / dx));
+  }
+  let lo = 0;
+  let hi = 1;
+  s = q;
+  for (let i = 0; i < 40; i++) {
+    if (bx(s) < q) lo = s; else hi = s;
+    s = (lo + hi) / 2;
+  }
+  return by(s);
+}
+/** Curvas de velocidade prontas (o editor do gráfico mostra como botões). */
+export const SPEED_PRESETS = [
+  { id: 'linear', label: 'Constante', cb: [0, 0, 1, 1] },
+  { id: 'suave', label: 'Suave', cb: [0.42, 0, 0.58, 1] },
+  { id: 'acelera', label: 'Acelera', cb: [0.55, 0, 1, 0.45] },
+  { id: 'freia', label: 'Freia', cb: [0, 0.55, 0.45, 1] },
+  { id: 'forte', label: 'Forte', cb: [0.8, 0, 0.2, 1] },
+  { id: 'passa', label: 'Passa e volta', cb: [0.34, 1.56, 0.64, 1] },
+  { id: 'recua', label: 'Recua e vai', cb: [0.36, -0.5, 0.66, 1] },
+];
 
 /** Alça de curva válida ([dx, dy], na unidade da tela) ou null. Puro. */
 function cleanHandle(h) {
@@ -71,7 +125,8 @@ export function cleanLayerKf(raw, maxKeys = MAX_KEYS, { curves = false } = {}) {
       }
       const so = curves && p === 'pos' ? cleanHandle(k.so) : null;
       const si = curves && p === 'pos' ? cleanHandle(k.si) : null;
-      list.push({ t: +t.toFixed(3), v, ...(k.ease ? { ease: true } : {}), ...(k.ei ? { ei: true } : {}), ...(k.eo ? { eo: true } : {}), ...(k.hold ? { hold: true } : {}), ...(so ? { so } : {}), ...(si ? { si } : {}) });
+      const cbv = k.hold ? null : cleanSpeedCurve(k.cb);
+      list.push({ t: +t.toFixed(3), v, ...(k.ease ? { ease: true } : {}), ...(k.ei ? { ei: true } : {}), ...(k.eo ? { eo: true } : {}), ...(k.hold ? { hold: true } : {}), ...(cbv ? { cb: cbv } : {}), ...(so ? { so } : {}), ...(si ? { si } : {}) });
     }
     list.sort((a, b) => a.t - b.t);
     const dedup = list.filter((k, i) => i === 0 || k.t - list[i - 1].t >= 0.02).slice(0, maxKeys);
@@ -89,6 +144,7 @@ export function cleanLayerKf(raw, maxKeys = MAX_KEYS, { curves = false } = {}) {
 
 /** Curva do trecho a → b (q de 0 a 1): sai devagar de a (eo), chega devagar em b (ei). Puro. */
 export function kfCurve(a, b, q) {
+  if (Array.isArray(a.cb)) return speedCurveAt(a.cb, q); // gráfico de velocidade do trecho
   const slowStart = !!(a.eo || a.ease);
   const slowEnd = !!(b.ei || a.ease);
   if (slowStart && slowEnd) return q * q * (3 - 2 * q);
@@ -158,7 +214,13 @@ export function kfExpr(track, { tv = 't', start = 0, idx = null } = {}) {
     const q = `((${R}-${f4(a.t)})/${f4(d)})`;
     const slowStart = !!(a.eo || a.ease);
     const slowEnd = !!(b.ei || a.ease);
-    const qq = slowStart && slowEnd ? `(${q}*${q}*(3-2*${q}))` : slowStart ? `(${q}*${q})` : slowEnd ? `(${q}*(2-${q}))` : q;
+    let qq = slowStart && slowEnd ? `(${q}*${q}*(3-2*${q}))` : slowStart ? `(${q}*${q})` : slowEnd ? `(${q}*(2-${q}))` : q;
+    // curva de velocidade personalizada: 16 retas somadas (sem aninhar if) — erro < 0,5 %
+    if (Array.isArray(a.cb)) {
+      const N = 16;
+      const ys = Array.from({ length: N + 1 }, (_, j) => speedCurveAt(a.cb, j / N));
+      qq = `(${ys.slice(1).map((y, j) => `(${f4(y - ys[j])})*clip(${q}*${N}-${j},0,1)`).join('+')})`;
+    }
     let seg = a.hold ? f4(val(a)) : `${f4(val(a))}+(${f4(val(b) - val(a))})*${qq}`;
     // caminho curvo (alças do quadro de posição): a mesma Bezier cúbica do kfValue, como
     // polinômio em q (Horner) — p0 + q·(c1 + q·(c2 + q·c3))
@@ -187,7 +249,7 @@ export function upsertKey(track, t, v) {
   const old = (track || []).find((k) => Math.abs(k.t - t) < 0.04);
   const list = (track || []).filter((k) => Math.abs(k.t - t) >= 0.04);
   // trocar o valor mantém a interpolação escolhida para o quadro (e as alças do caminho)
-  list.push({ ...(old ? withInterp({}, kfInterpOf(old)) : {}), ...(old?.so ? { so: old.so } : {}), ...(old?.si ? { si: old.si } : {}), t: +Math.max(0, t).toFixed(3), v });
+  list.push({ ...(old ? withInterp({}, kfInterpOf(old)) : {}), ...(old?.cb ? { cb: old.cb } : {}), ...(old?.so ? { so: old.so } : {}), ...(old?.si ? { si: old.si } : {}), t: +Math.max(0, t).toFixed(3), v });
   return list.sort((a, b) => a.t - b.t);
 }
 

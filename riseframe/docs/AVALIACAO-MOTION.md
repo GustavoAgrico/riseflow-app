@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.116)
+# Avaliação de motion e interações do editor (v1.113 → v1.117)
 
 ## O que o editor já tinha
 
@@ -70,7 +70,16 @@ Também: um clique numa camada da prévia já a seleciona (antes só arrastando)
 | Caminho curvo nas mídias | Imagens e vídeos sobrepostos (PiP) com 2+ quadros de posição mostram o mesmo caminho na prévia, com pontos e alças. O render faz a curva na expressão do FFmpeg (`kfExpr`: Bezier cúbica como polinômio em q, sem aninhar mais) — conferido avaliando a expressão contra a prévia e pelos pixels de um vídeo renderizado. |
 | Laço na timeline | Arrastar no vazio **só dentro da faixa TEXTOS** seleciona os blocos tocados (troca a seleção; com Shift soma). Uma caixa que pega outras faixas continua escolhendo um trecho de tempo, como antes. |
 
+## Ideias para depois — feitas na v1.117
+
+| Ideia | Como ficou |
+|---|---|
+| Gráfico de velocidade | Botão direito num ◆ (blocos de texto na timeline ou faixas de quadros das mídias no Controle de efeitos) → **Gráfico de velocidade…**: curva de valor com duas alças, gráfico da velocidade embaixo, bolinha mostrando o ritmo e curvas prontas (Constante, Suave, Acelera, Freia, Forte, Passa e volta, Recua e vai). Vale para o trecho que sai do quadro. Guardada como `cb` ([x1, y1, x2, y2], como o cubic-bezier do CSS); prévia e render de textos usam `speedCurveAt`; nas mídias, a expressão do FFmpeg soma 16 retas (sem aninhar) — conferido contra a prévia e pelos pixels. |
+| Seleção mista (mídias + textos) | Shift+clique em imagens/vídeos (prévia ou timeline) entra na mesma seleção dos textos/formas; o laço da prévia também pega mídias livres. Arrastar uma move todas na tela (as outras seguem o deslocamento a partir de onde estavam) e no tempo; alinhar/distribuir vale para todas. |
+
+Também: o ◆ no começo de um bloco de texto ficava embaixo da alça de aparar e não dava para clicar — agora fica por cima.
+
 ## Ideias para depois
 
-- Alças de curva também na **velocidade** (gráfico de valor/velocidade, como no After Effects).
-- Seleção múltipla misturando mídias e textos.
+- Editar propriedades de várias mídias juntas (opacidade, mistura), como já é feito nos textos.
+- Copiar e colar a animação (quadros-chave + curvas) de uma camada para outra.
