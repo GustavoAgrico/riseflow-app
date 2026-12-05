@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.119)
+# Avaliação de motion e interações do editor (v1.113 → v1.120)
 
 ## O que o editor já tinha
 
@@ -95,7 +95,14 @@ Também: botão direito num bloco da timeline não muda mais a seleção no cliq
 | Atalhos de animação | **Ctrl+Alt+C** copia e **Ctrl+Alt+V** cola a animação da camada selecionada (texto, forma ou mídia; com seleção múltipla, cola em todas). Usa o código da tecla, então funciona também no teclado ABNT (onde Ctrl+Alt é o AltGr). Aparecem nos menus e na lista de atalhos. |
 | Biblioteca de animações | **◆ Salvar animação** (Propriedades do texto/forma e da mídia, ou botão direito no bloco) guarda a animação inteira com um nome em **Efeitos › Minhas animações**. O cartão mostra o caminho e, ao passar o mouse, um "Aa" fazendo a animação. Clicar/arrastar aplica na camada selecionada (colar relativo) ou cria um texto novo com ela; ✕ apaga. Fica no navegador (`rf_my_anims`). |
 
+## Ideias para depois — feitas na v1.120
+
+| Ideia | Como ficou |
+|---|---|
+| Biblioteca na conta | "Minhas animações" e "Meus movimentos" ficam na conta (`GET/PUT /api/motion-library`, `data/motionlib.json`, copiado na nuvem com as contas). Ao abrir o editor, a biblioteca da conta é mesclada com a do navegador: a conta manda; o que foi criado sem conexão entra; o que foi apagado em outro computador não volta. Cada mudança é gravada na conta (o navegador guarda uma cópia para quando estiver sem conexão). Limpeza igual no navegador e no servidor (`shared/motionLibrary.js`). |
+| Exportar/importar | Em Efeitos › Minhas animações (e Movimentos): **Exportar biblioteca** baixa um `.json` com tudo; **Importar…** junta um arquivo exportado — o que já existe igual não repete, id repetido ganha id novo e arquivo errado dá um aviso claro. |
+
 ## Ideias para depois
 
-- Guardar "Minhas animações" e "Meus movimentos" na conta (servidor), para usar em outro computador.
-- Exportar/importar a biblioteca de animações como arquivo para compartilhar com a equipe.
+- Biblioteca da equipe: animações compartilhadas entre as contas de um mesmo time.
+- Prévia das "Minhas animações" no próprio texto selecionado ao passar o mouse no cartão.

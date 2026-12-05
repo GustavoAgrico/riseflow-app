@@ -5,7 +5,7 @@ import { PrimaryButton, GhostButton } from './ui.jsx';
 import Icon from './Icon.jsx';
 import Processing from './Processing.jsx';
 import { pickExportTarget, setPendingExport } from '../exportTarget.js';
-import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange } from '../api.js';
+import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange } from '../api.js';
 import CostLine, { openPlans } from './CostLine.jsx';
 import { APP_VERSION } from '../version.js';
 import { useAuth } from '../AuthContext.jsx';
@@ -14,6 +14,7 @@ import SnapGuides, { snapCenter, setUserGuides } from './SnapGuides.jsx';
 import MonitorGuides, { GUIDE_TEMPLATES, withIds } from './MonitorGuides.jsx';
 import SpeedCurveEditor from './SpeedCurveEditor.jsx';
 import { copyAnim, pasteAnim, sharedMediaPatch } from '../../../shared/animClip.js';
+import { mergeMotionLibrary, libraryFile, parseLibraryFile, importMotionLibrary } from '../../../shared/motionLibrary.js';
 import KeyframeLanes, { layerRows } from './KeyframeLanes.jsx';
 import { v1PiecesOf, pieceKeys } from '../v1Pieces.js';
 import { loadAutosave, saveAutosave, markAutosaveSubmitted, clearAutosave, packState, unpackState } from '../autosave.js';
@@ -5653,9 +5654,10 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   }
   // biblioteca "Minhas animações" (Efeitos › Minhas animações): fica no navegador
   const [myAnims, setMyAnims] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_my_anims') || '[]'); return Array.isArray(v) ? v.filter((a) => a && a.clip) : []; } catch { return []; } });
-  function saveMyAnims(list) {
+  function saveMyAnims(list, push = true) {
     setMyAnims(list);
-    try { localStorage.setItem('rf_my_anims', JSON.stringify(list)); } catch { flashNote('Não deu para guardar no navegador (sem espaço).'); }
+    try { localStorage.setItem('rf_my_anims', JSON.stringify(list)); } catch { /* sem espaço: fica na conta */ }
+    if (push) pushLib({ anims: list });
   }
   function saveAnimToLib(kind, key) {
     const l = kind === 'text' ? textLayers.find((x) => x.key === key) : media.find((x) => x.key === key);
@@ -5672,7 +5674,65 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     { label: 'Salvar animação na biblioteca…', act: () => saveAnimToLib(kind, key) },
   ];
   const [myMotions, setMyMotions] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_my_motions') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } });
-  const saveMyMotions = (list) => { setMyMotions(list); try { localStorage.setItem('rf_my_motions', JSON.stringify(list)); } catch { /* sem armazenamento */ } };
+  const saveMyMotions = (list, push = true) => { setMyMotions(list); try { localStorage.setItem('rf_my_motions', JSON.stringify(list)); } catch { /* sem armazenamento */ } if (push) pushLib({ motions: list }); };
+  // ── a biblioteca na conta: carrega ao abrir (mescla com a do navegador) e grava a cada mudança
+  const libRef = useRef({ anims: [], motions: [] });
+  libRef.current = { anims: libRef.current.pending?.anims ?? myAnims, motions: libRef.current.pending?.motions ?? myMotions };
+  const [libCloud, setLibCloud] = useState('loading'); // loading | ok | off (sem conta/conexão) | error
+  const libCloudRef = useRef('loading');
+  const libTimer = useRef(null);
+  function pushLib(next) {
+    const lib = { anims: next.anims ?? libRef.current.anims, motions: next.motions ?? libRef.current.motions };
+    libRef.current = { ...lib, pending: lib };
+    if (libCloudRef.current === 'off' || libCloudRef.current === 'loading') return; // ao carregar, a mescla leva o que é novo
+    clearTimeout(libTimer.current);
+    libTimer.current = setTimeout(() => {
+      saveMotionLibraryApi({ anims: lib.anims, motions: lib.motions })
+        .then(() => { libCloudRef.current = 'ok'; setLibCloud('ok'); })
+        .catch(() => { libCloudRef.current = 'error'; setLibCloud('error'); });
+    }, 700);
+  }
+  useEffect(() => {
+    let alive = true;
+    getMotionLibraryApi().then((srv) => {
+      if (!alive || !srv || !Array.isArray(srv.anims)) throw new Error('sem biblioteca');
+      const m = mergeMotionLibrary(libRef.current, srv, srv.updatedAt);
+      libCloudRef.current = 'ok';
+      setLibCloud('ok');
+      saveMyAnims(m.anims, false);
+      saveMyMotions(m.motions, false);
+      libRef.current = { anims: m.anims, motions: m.motions };
+      if (m.changed || !srv.updatedAt) pushLib({ anims: m.anims, motions: m.motions });
+    }).catch(() => { if (alive) { libCloudRef.current = 'off'; setLibCloud('off'); } });
+    return () => { alive = false; clearTimeout(libTimer.current); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // exportar/importar a biblioteca como arquivo (para passar para a equipe)
+  const libFileRef = useRef(null);
+  function exportLibrary() {
+    const lib = libRef.current;
+    if (!lib.anims.length && !lib.motions.length) { flashNote('A biblioteca está vazia: salve uma animação ou um movimento antes.'); return; }
+    const blob = new Blob([JSON.stringify(libraryFile(lib), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `riseframe-animacoes-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    flashNote(`Biblioteca exportada: ${lib.anims.length} animações e ${lib.motions.length} movimentos.`);
+  }
+  async function importLibraryFile(file) {
+    if (!file) return;
+    try {
+      if (file.size > 2 * 1024 * 1024) throw new Error('arquivo grande demais');
+      const inc = parseLibraryFile(await file.text());
+      const r = importMotionLibrary(libRef.current, inc);
+      saveMyAnims(r.lib.anims, false);
+      saveMyMotions(r.lib.motions, false);
+      pushLib(r.lib);
+      flashNote(r.added.anims + r.added.motions ? `Importado: ${r.added.anims} animações e ${r.added.motions} movimentos.` : 'Nada novo: tudo do arquivo já estava na sua biblioteca.');
+    } catch (err) {
+      flashNote(`Não deu para importar: ${err.message}.`);
+    }
+  }
   function saveAsMyMotion(l) {
     const anim = animOf(l);
     if (!Object.keys(anim).length) { flashNote('Esse texto ainda não tem animação para salvar (escolha entrada, movimento ou saída).'); return; }
@@ -7303,6 +7363,16 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                 <span style={{ fontSize: 10.5, color: C.faint }}>MP3, WAV, M4A… ou solte os arquivos aqui. Ficam salvos na sua biblioteca para usar em qualquer projeto.</span>
               </div>
               {mediaErr && <span style={{ fontSize: 11.5, color: C.red }}>{mediaErr}</span>}
+            </div>
+          )}
+          {(fxCat === 'animacoes' || fxCat === 'movimentos') && !fxQ && (
+            <div data-lib-bar style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', margin: '0 0 8px' }}>
+              <span data-lib-cloud={libCloud} style={{ fontSize: 10.5, color: libCloud === 'ok' ? C.green || '#4ADE80' : C.faint, flex: 1, minWidth: 140 }}>
+                {libCloud === 'ok' ? '☁ Suas animações e movimentos ficam na sua conta (qualquer computador).' : libCloud === 'loading' ? 'Carregando a biblioteca da sua conta…' : libCloud === 'error' ? 'Não deu para gravar na conta agora — ficou neste navegador; tento de novo na próxima mudança.' : 'Sem conexão com a conta: a biblioteca fica só neste navegador.'}
+              </span>
+              <button data-lib-export onClick={exportLibrary} title="Baixa um arquivo com todas as suas animações e movimentos, para passar para a equipe" style={miniBtn(false, false)}>Exportar biblioteca</button>
+              <button data-lib-import onClick={() => libFileRef.current?.click()} title="Junta as animações e movimentos de um arquivo exportado (o que já existe não repete)" style={miniBtn(false, false)}>Importar…</button>
+              <input ref={libFileRef} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={(e) => { importLibraryFile(e.target.files?.[0]); e.target.value = ''; }} />
             </div>
           )}
           {fxShown.length === 0 && !(sfxOnline && (sfxOn.busy || sfxOn.err)) && <div style={{ fontSize: 11.5, color: C.faint, padding: 16, textAlign: 'center' }}>{fxCat === 'fav' && !fxQ ? 'Clique na ★ de um efeito para guardar aqui.' : fxCat === 'animacoes' && !fxQ ? 'Anime uma camada (quadros-chave, movimento, entrada/saída) e use “Salvar animação” nas Propriedades ou no botão direito do bloco.' : sfxOnline ? 'Nenhum som encontrado — tente outra palavra (em inglês acha mais).' : sfxMine ? (library == null ? 'Carregando…' : 'Você ainda não importou sons. Clique em “+ Importar sons”.') : 'Nenhum efeito encontrado.'}</div>}

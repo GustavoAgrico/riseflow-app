@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { getSettings, saveSettings } from '../auth/settings.js';
+import { getMotionLibrary, saveMotionLibrary } from '../motionLibraryStore.js';
 import { requireAuth } from './auth.js';
 import { config, capabilities } from '../config.js';
 import { cloudStatus, cloudSyncNow } from '../cloudSync.js';
@@ -55,6 +56,20 @@ settingsRouter.put('/settings', requireAuth, (req, res) => {
   if (anthropicKey !== undefined) patch.anthropicKey = anthropicKey;
   saveSettings(req.user.id, patch);
   res.json(payload(req.user.id, req.user.email));
+});
+
+// GET /api/motion-library → "Minhas animações" e "Meus movimentos" da conta
+settingsRouter.get('/motion-library', requireAuth, (req, res) => {
+  res.json(getMotionLibrary(req.user.id));
+});
+
+// PUT /api/motion-library { anims, motions } → troca a biblioteca inteira (limpa no servidor)
+settingsRouter.put('/motion-library', requireAuth, (req, res) => {
+  try {
+    res.json(saveMotionLibrary(req.user.id, req.body || {}));
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message });
+  }
 });
 
 // POST /api/settings/cloud/sync (admin) → sobe tudo para o Supabase agora e mostra o resultado

@@ -1,0 +1,74 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { tmpDir } from '../testkit/tmp.js';
+import { cleanAnimClip, cleanMotionLibrary, mergeMotionLibrary, libraryFile, parseLibraryFile, importMotionLibrary, cleanLibName, LIB_FILE_TYPE } from '../../shared/motionLibrary.js';
+import { copyAnim } from '../../shared/animClip.js';
+
+process.env.DATA_DIR = tmpDir('rf-mlib-');
+const { config } = await import('../src/config.js');
+const store = await import('../src/motionLibraryStore.js');
+
+const clip = copyAnim({ x: 0.5, y: 0.5, start: 0, end: 3, motion: 'float', kf: { pos: [{ t: 0, v: [0.2, 0.5], cb: [0, 0.55, 0.45, 1], so: [0, -0.2] }, { t: 1, v: [0.5, 0.5] }] } }, 'text');
+const anim = (id, name = 'Sobe') => ({ id, name, clip });
+const mot = (id, name = 'Flutua') => ({ id, name, anim: { animIn: 'fade', motion: 'float', animInDur: 0.5 } });
+
+test('biblioteca: limpeza do que vem do navegador, da conta ou de um arquivo', () => {
+  const c = cleanAnimClip({ ...clip, kind: 'x' });
+  assert.equal(c, null, 'tipo desconhecido');
+  const ok = cleanAnimClip({ ...clip, motion: 'nao-existe', animIn: '<script>', dur: 9999, base: { pos: [9, 0.3], scale: 1, rot: 0 } });
+  assert.equal(ok.motion, undefined);
+  assert.equal(ok.animIn, undefined);
+  assert.equal(ok.dur, 600);
+  assert.deepEqual(ok.base.pos, [2, 0.3]);
+  assert.deepEqual(ok.kf.pos[0].cb, [0, 0.55, 0.45, 1], 'curvas de velocidade e alças ficam');
+  assert.deepEqual(ok.kf.pos[0].so, [0, -0.2]);
+  assert.equal(cleanLibName('  a\u0000b \n c  '), 'a b c');
+  const lib = cleanMotionLibrary({ anims: [anim('ma1'), anim('ma1'), anim('bad id!'), { id: 'ma2', name: '', clip }, { id: 'ma3', name: 'vazio', clip: { kind: 'text' } }], motions: [mot('mm1'), { id: 'mm2', name: 'nada', anim: {} }] });
+  assert.deepEqual(lib.anims.map((a) => a.id), ['ma1'], 'sem repetir id, sem nome, sem animação');
+  assert.equal(lib.anims[0].clip.label, 'Sobe');
+  assert.deepEqual(lib.motions.map((m) => m.id), ['mm1']);
+});
+
+test('biblioteca: mescla navegador × conta (a conta manda; novos sem conexão entram)', () => {
+  const server = { anims: [anim('ma1000')], motions: [mot('mm1000')] };
+  const local = { anims: [anim('ma500', 'apagada em outro PC'), anim('ma1000'), anim('ma3000', 'feita sem conexão')], motions: [mot('mm2999', 'nova')] };
+  const m = mergeMotionLibrary(local, server, 2000);
+  assert.deepEqual(m.anims.map((a) => a.id), ['ma3000', 'ma1000']);
+  assert.deepEqual(m.motions.map((a) => a.id), ['mm2999', 'mm1000']);
+  assert.equal(m.changed, true);
+  // conta vazia (primeira vez): tudo do navegador sobe
+  const first = mergeMotionLibrary(local, { anims: [], motions: [] }, 0);
+  assert.equal(first.anims.length, 3);
+  assert.equal(mergeMotionLibrary(server, server, 2000).changed, false);
+});
+
+test('biblioteca: exportar e importar arquivo (sem duplicar, id novo se repetir)', () => {
+  const file = libraryFile({ anims: [anim('ma1'), anim('ma2', 'Gira')], motions: [mot('mm1')] }, '2026-12-05T00:00:00Z');
+  assert.equal(file.type, LIB_FILE_TYPE);
+  const parsed = parseLibraryFile(JSON.stringify(file));
+  assert.equal(parsed.anims.length, 2);
+  assert.throws(() => parseLibraryFile('{oi'), /JSON/);
+  assert.throws(() => parseLibraryFile(JSON.stringify({ type: 'outra-coisa' })), /não é uma biblioteca/);
+  assert.throws(() => parseLibraryFile(JSON.stringify({ type: LIB_FILE_TYPE, anims: [] })), /não tem/);
+  const cur = { anims: [anim('ma1'), anim('ma2', 'Outra com o mesmo id')], motions: [] };
+  const r = importMotionLibrary(cur, parsed, 5000);
+  assert.deepEqual(r.added, { anims: 1, motions: 1 }, '"Sobe" igual não repete; "Gira" e o movimento entram');
+  const gira = r.lib.anims.find((a) => a.name === 'Gira');
+  assert.equal(gira.id, 'ma5000', 'id repetido ganha id novo');
+  assert.equal(r.lib.anims.length, 3);
+  // importar de novo não muda nada
+  assert.deepEqual(importMotionLibrary(r.lib, parsed, 6000).added, { anims: 0, motions: 0 });
+});
+
+test('biblioteca na conta: cada usuário a sua, limpa e guardada no disco', () => {
+  assert.deepEqual(store.getMotionLibrary('u1'), { anims: [], motions: [], updatedAt: 0 });
+  const saved = store.saveMotionLibrary('u1', { anims: [anim('ma1'), { id: 'x', name: 'ruim', clip: {} }], motions: [mot('mm1')] }, 1234);
+  assert.equal(saved.updatedAt, 1234);
+  assert.deepEqual(saved.anims.map((a) => a.id), ['ma1']);
+  assert.equal(store.getMotionLibrary('u2').anims.length, 0, 'cada conta vê só a sua');
+  assert.ok(fs.existsSync(path.join(config.paths.data, 'motionlib.json')));
+  const big = { anims: Array.from({ length: 80 }, (_, i) => ({ id: `ma${i}`, name: `a${i}`, clip: { ...clip, kf: { pos: Array.from({ length: 160 }, (__, j) => ({ t: j * 0.05, v: [0.1234 + j / 1000, 0.5678], cb: [0.123, 0.456, 0.789, 0.987], so: [0.1111, -0.2222], si: [-0.1111, 0.2222] })) } } })) };
+  assert.throws(() => store.saveMotionLibrary('u1', big), /grande demais/);
+});

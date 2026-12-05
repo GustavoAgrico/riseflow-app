@@ -22,6 +22,8 @@ data/auth_secret
 data/settings.json
 data/billing.json
 data/media.json
+data/motionlib.json
+data/templates.json
 
 # logs
 *.log

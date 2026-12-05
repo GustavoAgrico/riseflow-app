@@ -787,6 +787,9 @@ export const createSequence = (body) => jsonReq('POST', `${BASE}/sequence`, body
 /** Timeline em branco: abre o editor na hora (sem clipes, sem cobrar). */
 export const createBlankTimeline = (body = {}) => jsonReq('POST', `${BASE}/sequence/blank`, body);
 /** Meus modelos (estilo da legenda, mídias, textos, cor…). */
+// "Minhas animações" e "Meus movimentos" na conta (shared/motionLibrary.js limpa dos dois lados)
+export const getMotionLibraryApi = () => jsonReq('GET', `${BASE}/motion-library`);
+export const saveMotionLibraryApi = (lib) => jsonReq('PUT', `${BASE}/motion-library`, lib);
 export const listTemplatesApi = () => jsonReq('GET', `${BASE}/templates`).then((d) => d.templates || []);
 export const saveTemplateApi = (t) => jsonReq('POST', `${BASE}/templates`, t);
 export const deleteTemplateApi = (id) => jsonReq('DELETE', `${BASE}/templates/${encodeURIComponent(id)}`).then((d) => d.templates || []);
