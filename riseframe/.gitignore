@@ -21,6 +21,7 @@ data/users.json
 data/auth_secret
 data/settings.json
 data/billing.json
+data/media.json
 
 # logs
 *.log
