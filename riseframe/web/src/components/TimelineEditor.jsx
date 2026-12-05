@@ -13,6 +13,7 @@ import { CaptionOverlay } from './CaptionPreview.jsx';
 import SnapGuides, { snapCenter, setUserGuides } from './SnapGuides.jsx';
 import MonitorGuides, { GUIDE_TEMPLATES, withIds } from './MonitorGuides.jsx';
 import SpeedCurveEditor from './SpeedCurveEditor.jsx';
+import { copyAnim, pasteAnim, sharedMediaPatch } from '../../../shared/animClip.js';
 import KeyframeLanes, { layerRows } from './KeyframeLanes.jsx';
 import { v1PiecesOf, pieceKeys } from '../v1Pieces.js';
 import { loadAutosave, saveAutosave, markAutosaveSubmitted, clearAutosave, packState, unpackState } from '../autosave.js';
@@ -2643,7 +2644,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     return (
       <div
         key={m.key}
-        onMouseDown={(e) => { if (e.shiftKey && m.kind !== 'audio') { e.stopPropagation(); e.preventDefault(); toggleMulti('media', m.key); return; } startMediaDrag(m, 'move', e); }}
+        onMouseDown={(e) => { if (e.button !== 0) { e.stopPropagation(); return; } if (e.shiftKey && m.kind !== 'audio') { e.stopPropagation(); e.preventDefault(); toggleMulti('media', m.key); return; } startMediaDrag(m, 'move', e); }}
         onClick={(e) => { e.stopPropagation(); if (e.shiftKey) return; setSelMedia(m.key); setSelKind('media'); seek(m.start); }}
         onContextMenu={(e) => {
           setSelMedia(m.key); setSelKind('media');
@@ -2654,6 +2655,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
             { label: 'Esticar até o fim do vídeo', off: Math.abs(toEnd - m.duration) < 0.05, act: () => updateMedia(m.key, { duration: toEnd }) },
             { label: 'Do começo ao fim do vídeo', off: m.start < 0.05 && Math.abs(toEnd - m.duration) < 0.05, act: () => updateMedia(m.key, { start: 0, duration: +Math.max(0.3, Math.min(room, dur)).toFixed(2) }) },
             { sep: true },
+            ...(m.kind !== 'audio' ? [...animMenu('media', m.key), { sep: true }] : []),
             { label: 'Excluir', danger: true, act: () => setMedia((l) => normalizeLayers(l.filter((x) => x.key !== m.key))) },
           ]);
         }}
@@ -4450,13 +4452,18 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
             <button key={id} data-align={id} onClick={() => alignSelected(id)} title={label} style={miniBtn(false, false)}>{label}</button>
           ))}
         </div>
-        <div style={{ fontSize: 10, color: C.muted, marginTop: 6 }}>Arraste uma delas na prévia ou na timeline para mover todas (na tela e no tempo). Cor, fonte, tamanho e movimento mudados abaixo valem para todas do mesmo tipo (texto ou forma). Shift+clique tira ou põe camadas; Shift+arrastar no vazio da prévia faz um laço.</div>
+        <div style={{ fontSize: 10, color: C.muted, marginTop: 6 }}>Arraste uma delas na prévia ou na timeline para mover todas (na tela e no tempo). Estilo e movimento mudados abaixo valem para todas do mesmo tipo (textos, formas ou mídias). Shift+clique tira ou põe camadas; Shift+arrastar no vazio da prévia faz um laço.</div>
       </div>
     ) : null;
     if (propTarget === 'media') {
       const m = selMediaItem;
       const visual = m.kind !== 'audio';
-      const up = (patch) => patchLayer(m.key, patch);
+      const up = (patch) => {
+        patchLayer(m.key, patch);
+        // várias mídias selecionadas: opacidade, mistura, cor, movimento… valem para todas
+        const sp = sharedMediaPatch(patch);
+        if (selMedias.length > 1 && selMedias.includes(m.key) && Object.keys(sp).length) for (const k of selMedias) if (k !== m.key) patchLayer(k, sp);
+      };
       // mexer na posição/tamanho de uma camada em tela cheia a deixa livre (como arrastar na prévia)
       const free = (patch) => up(m.mode === 'pip' || m.kf?.pos || m.kf?.scale ? patch : { mode: 'pip', scale: 1, cx: 0.5, cy: 0.5, ...patch });
       const now = layerAt(m, cur); // valores deste instante (com os quadros-chave)
@@ -4501,6 +4508,12 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         <div style={{ display: 'grid', gap: 10 }}>
           {head('Propriedades', `${m.kind === 'video' ? 'Vídeo' : m.kind === 'image' ? 'Imagem' : 'Áudio'} · ${m.filename}`)}
           {multiBarEl}
+          {visual && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+              <button data-anim-copy onClick={() => copyAnimOf('media', m.key)} title="Copia os quadros-chave (com as curvas), o movimento e a entrada/saída para colar em outra camada" style={miniBtn(false, false)}>Copiar animação</button>
+              {animClip && <button data-anim-paste onClick={() => pasteAnimTo('media', m.key)} title={`Cola a animação de "${animClip.label}" nesta mídia (ou em todas as selecionadas)`} style={miniBtn(false, false)}>Colar animação</button>}
+            </div>
+          )}
           {visual && (
             <PropSection title="Transformar" onReset={() => up({ mode: 'cover', scale: 0.4, cx: undefined, cy: undefined, rot: 0, opacity: 1 })}>
               <div style={{ display: 'flex', gap: 6 }}>
@@ -4574,7 +4587,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       );
       // seleção múltipla: barra de alinhamento/distribuição acima das propriedades
       const multiBar = multiBarEl;
-      const motionUi = <TextMotionSection l={l} up={(patch) => updateTextAll(l, patch)} onSave={() => saveAsMyMotion(l)} onPulse={(src) => pulseTextOn(l, src)} onUngroup={l.group ? () => setTextLayers((all) => all.map((x) => (x.group === l.group ? { ...x, group: undefined } : x))) : null} />;
+      const motionUi = <TextMotionSection l={l} up={(patch) => updateTextAll(l, patch)} onSave={() => saveAsMyMotion(l)}
+        onCopy={() => copyAnimOf('text', l.key)} onPaste={animClip ? () => pasteAnimTo('text', l.key) : null} pasteLabel={animClip ? `a animação de "${animClip.label}"` : ''} onPulse={(src) => pulseTextOn(l, src)} onUngroup={l.group ? () => setTextLayers((all) => all.map((x) => (x.group === l.group ? { ...x, group: undefined } : x))) : null} />;
       if (l.kind === 'shape') return <>{multiBar}<ShapeProps l={l} now={textLayerAt(l, cur)} kf={textKfFor(l)} motionUi={motionUi} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateTextAll(l, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} /></>;
       return <>{multiBar}<TextProps l={l} now={textLayerAt(l, cur)} kf={textKfFor(l)} motionUi={motionUi} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateTextAll(l, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} /></>;
     }
@@ -5602,6 +5616,33 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   const VFX_GROUP = { bw: 'cor', nostalgic: 'cor', cold: 'cor', warm: 'cor', saturated: 'cor', negative: 'imagem', retro: 'estilo', vhs: 'distorcao', glitch: 'distorcao', shake: 'transformar', pixel: 'distorcao', mirror: 'distorcao', strobe: 'luz', glow: 'luz', grain: 'ruido', vignette: 'gerar', film: 'gerar', blur: 'nitidez', blursoft: 'nitidez', bokeh: 'nitidez', chblur: 'nitidez', motionblur: 'nitidez', sharpen: 'nitidez', faded: 'cor', contrast: 'cor', tealorange: 'cor', cinematic: 'cor', desat: 'cor', tint: 'cor', brighten: 'imagem', darken: 'imagem', exposure: 'imagem', vflip: 'distorcao', fisheye: 'distorcao', tilt: 'perspectiva', posterize: 'estilo', edges: 'estilo', sketch: 'estilo', emboss: 'estilo', noisehard: 'ruido', goldlight: 'luz', zoomfix: 'transformar', zoomfix2: 'transformar', sway: 'transformar', handheld: 'transformar', shakehard: 'transformar', persp3d: 'perspectiva', tiltr: 'perspectiva', wideangle: 'distorcao', rgbsplit: 'distorcao', pixelbig: 'distorcao', grid3: 'gerar', frame: 'gerar', black: 'utilitario', white: 'utilitario', letterbox: 'utilitario', pillarbox: 'utilitario', pulse: 'luz', coolglow: 'luz', scanlines: 'ruido', static: 'ruido', summer: 'cor', winter: 'cor', matrix: 'cor', noir: 'estilo', popart: 'estilo', echo: 'tempo', trails: 'tempo', ghost: 'tempo', motionpop: 'tempo' };
   const shortLabel = (l) => String(l).replace(/\s*\(.*\)\s*$/, '');
   // "Meus movimentos": animações salvas pela pessoa (neste navegador/computador)
+  // animação copiada (Copiar/Colar animação): fica guardada no navegador
+  const [animClip, setAnimClip] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_anim_clip') || 'null'); return v && v.kind ? v : null; } catch { return null; } });
+  function copyAnimOf(kind, key) {
+    const l = kind === 'text' ? textLayers.find((x) => x.key === key) : media.find((x) => x.key === key);
+    const clip = copyAnim(l, kind);
+    if (!clip) { flashNote('Essa camada não tem animação para copiar (quadros-chave, movimento ou entrada/saída).'); return; }
+    const label = kind === 'text' ? (l.kind === 'shape' ? 'forma' : String(l.text || '').split('\n')[0].slice(0, 24)) : (l.filename || 'mídia');
+    const c = { ...clip, label };
+    setAnimClip(c);
+    try { localStorage.setItem('rf_anim_clip', JSON.stringify(c)); } catch { /* sem espaço: fica só nesta sessão */ }
+    flashNote(`Animação copiada de "${label}". Botão direito em outra camada → Colar animação.`);
+  }
+  /** Cola na camada clicada — ou em todas as selecionadas, se ela faz parte da seleção múltipla. */
+  function pasteAnimTo(kind, key) {
+    if (!animClip) return;
+    const inMulti = (kind === 'text' ? selTexts : selMedias).includes(key) && selTexts.length + selMedias.length > 1;
+    const T = inMulti ? selTexts : kind === 'text' ? [key] : [];
+    const M = inMulti ? selMedias : kind === 'media' ? [key] : [];
+    if (T.length) setTextLayers((all) => all.map((l) => (T.includes(l.key) ? { ...l, ...pasteAnim(animClip, l, 'text') } : l)));
+    if (M.length) setMedia((all) => all.map((m) => (M.includes(m.key) && m.kind !== 'audio' ? { ...m, ...pasteAnim(animClip, m, 'media') } : m)));
+    const n = T.length + M.length;
+    flashNote(`Animação de "${animClip.label}" colada${n > 1 ? ` em ${n} camadas` : ''}.${animClip.kind !== kind || (inMulti && T.length && M.length) ? ' Entre texto e mídia vão os quadros-chave e o movimento (a entrada/saída só entre camadas do mesmo tipo).' : ''}`);
+  }
+  const animMenu = (kind, key) => [
+    { label: 'Copiar animação', act: () => copyAnimOf(kind, key) },
+    { label: animClip ? `Colar animação de "${animClip.label}"` : 'Colar animação', off: !animClip, act: () => pasteAnimTo(kind, key) },
+  ];
   const [myMotions, setMyMotions] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_my_motions') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } });
   const saveMyMotions = (list) => { setMyMotions(list); try { localStorage.setItem('rf_my_motions', JSON.stringify(list)); } catch { /* sem armazenamento */ } };
   function saveAsMyMotion(l) {
@@ -10294,8 +10335,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                   return (
                     <div key={l.key} title={`${l.kind === 'shape' ? SHAPES[l.shape] : l.text} — arraste para mover, pontas mudam o tempo`}
                       data-tblock={l.key}
-                      onMouseDown={(e) => { if (e.shiftKey) { e.stopPropagation(); toggleMultiText(l.key); return; } if (!selTexts.includes(l.key)) setSelText(l.key); setSelKind('text'); startRangeDrag(setTextLayers, l, 'move', e); }}
+                      onMouseDown={(e) => { if (e.button !== 0) { e.stopPropagation(); return; } if (e.shiftKey) { e.stopPropagation(); toggleMultiText(l.key); return; } if (!selTexts.includes(l.key)) setSelText(l.key); setSelKind('text'); startRangeDrag(setTextLayers, l, 'move', e); }}
                       onClick={(e) => { e.stopPropagation(); if (e.shiftKey) return; setSelText(l.key); setSelKind('text'); setTab('propriedades'); seek(l.start + 0.05); }}
+                      onContextMenu={(e) => { if (!selTexts.includes(l.key)) { setSelText(l.key); setSelKind('text'); } openCtx(e, l.kind === 'shape' ? 'Forma' : String(l.text || 'Texto').split('\n')[0].slice(0, 30), animMenu('text', l.key)); }}
                       style={{ position: 'absolute', left: X(l.start), width: Math.max(16, W(l.start, l.end) - 1), top: row * rh, height: rh - (txtRows.n > 1 ? 1 : 0), borderRadius: 5, display: 'flex', alignItems: 'center', gap: 4, padding: '0 6px', cursor: 'grab', overflow: 'hidden', whiteSpace: 'nowrap',
                         border: `1px solid ${on ? '#fff' : '#E8A020'}`, background: on ? 'rgba(232,160,32,0.6)' : 'rgba(232,160,32,0.3)', fontSize: 10, fontWeight: 700, color: C.text }}>
                       {l.kind === 'shape'
@@ -12481,7 +12523,7 @@ function PackThumb({ id }) {
  * Movimento do texto/forma (Propriedades): movimento contínuo (os mesmos das mídias) com
  * velocidade e intensidade, e a duração da entrada e da saída. Grupo: desagrupar.
  */
-function TextMotionSection({ l, up, onUngroup = null, onSave = null, onPulse = null }) {
+function TextMotionSection({ l, up, onUngroup = null, onSave = null, onPulse = null, onCopy = null, onPaste = null, pasteLabel = '' }) {
   const on = l.motion && l.motion !== 'none';
   const { inS, outS } = textAnimDur(l);
   return (
@@ -12505,9 +12547,11 @@ function TextMotionSection({ l, up, onUngroup = null, onSave = null, onPulse = n
           </span>
         </PropRow>
       )}
-      {onSave && (
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <button onClick={onSave} title="Guarda a entrada, o movimento e a saída deste texto para usar em outros (Efeitos › Movimentos)" style={miniBtn(false, false)}>★ Salvar como meu movimento</button>
+      {(onSave || onCopy) && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
+          {onCopy && <button data-anim-copy onClick={onCopy} title="Copia os quadros-chave (com as curvas), o movimento e a entrada/saída para colar em outra camada" style={miniBtn(false, false)}>Copiar animação</button>}
+          {onPaste && <button data-anim-paste onClick={onPaste} title={`Cola ${pasteLabel} nesta camada (ou em todas as selecionadas), em volta de onde ela está`} style={miniBtn(false, false)}>Colar animação</button>}
+          {onSave && <button onClick={onSave} title="Guarda a entrada, o movimento e a saída deste texto para usar em outros (Efeitos › Movimentos)" style={miniBtn(false, false)}>★ Salvar como meu movimento</button>}
         </div>
       )}
       {onUngroup && (

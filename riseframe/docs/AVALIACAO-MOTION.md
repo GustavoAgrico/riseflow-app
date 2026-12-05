@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.117)
+# Avaliação de motion e interações do editor (v1.113 → v1.118)
 
 ## O que o editor já tinha
 
@@ -79,7 +79,16 @@ Também: um clique numa camada da prévia já a seleciona (antes só arrastando)
 
 Também: o ◆ no começo de um bloco de texto ficava embaixo da alça de aparar e não dava para clicar — agora fica por cima.
 
+## Ideias para depois — feitas na v1.118
+
+| Ideia | Como ficou |
+|---|---|
+| Editar várias mídias juntas | Com várias imagens/vídeos selecionados, mudar giro, escala, opacidade, mistura, cor, volume, movimento ou entrada/saída nas Propriedades vale para todos (`sharedMediaPatch` deixa de fora posição, tempo, recorte e arquivo). |
+| Copiar e colar animação | Botão direito num bloco de texto/forma ou de mídia (ou os botões **Copiar animação** / **Colar animação** nas Propriedades). Vão os quadros-chave com as curvas de velocidade e as alças do caminho, o movimento contínuo e — entre camadas do mesmo tipo — a entrada/saída. Colar é **relativo**: o caminho fica em volta de onde a camada de destino está parada, a escala vira proporção da dela e o giro soma ao dela; quadros além do fim são cortados com um quadro no fim. Com seleção múltipla, cola em todas. A animação copiada fica guardada no navegador (`shared/animClip.js`). |
+
+Também: botão direito num bloco da timeline não muda mais a seleção no clique (antes, com uma mídia selecionada, a barra dela sumia, a timeline subia e o menu abria para o bloco de baixo).
+
 ## Ideias para depois
 
-- Editar propriedades de várias mídias juntas (opacidade, mistura), como já é feito nos textos.
-- Copiar e colar a animação (quadros-chave + curvas) de uma camada para outra.
+- Atalhos de teclado para copiar/colar animação (Ctrl+Alt+C / Ctrl+Alt+V, como o "Colar atributos" do Premiere).
+- Biblioteca de animações salvas com prévia (como "Meus movimentos", mas com os quadros-chave).
