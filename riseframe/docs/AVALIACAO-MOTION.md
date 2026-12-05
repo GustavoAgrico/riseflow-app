@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.118)
+# Avaliação de motion e interações do editor (v1.113 → v1.119)
 
 ## O que o editor já tinha
 
@@ -88,7 +88,14 @@ Também: o ◆ no começo de um bloco de texto ficava embaixo da alça de aparar
 
 Também: botão direito num bloco da timeline não muda mais a seleção no clique (antes, com uma mídia selecionada, a barra dela sumia, a timeline subia e o menu abria para o bloco de baixo).
 
+## Ideias para depois — feitas na v1.119
+
+| Ideia | Como ficou |
+|---|---|
+| Atalhos de animação | **Ctrl+Alt+C** copia e **Ctrl+Alt+V** cola a animação da camada selecionada (texto, forma ou mídia; com seleção múltipla, cola em todas). Usa o código da tecla, então funciona também no teclado ABNT (onde Ctrl+Alt é o AltGr). Aparecem nos menus e na lista de atalhos. |
+| Biblioteca de animações | **◆ Salvar animação** (Propriedades do texto/forma e da mídia, ou botão direito no bloco) guarda a animação inteira com um nome em **Efeitos › Minhas animações**. O cartão mostra o caminho e, ao passar o mouse, um "Aa" fazendo a animação. Clicar/arrastar aplica na camada selecionada (colar relativo) ou cria um texto novo com ela; ✕ apaga. Fica no navegador (`rf_my_anims`). |
+
 ## Ideias para depois
 
-- Atalhos de teclado para copiar/colar animação (Ctrl+Alt+C / Ctrl+Alt+V, como o "Colar atributos" do Premiere).
-- Biblioteca de animações salvas com prévia (como "Meus movimentos", mas com os quadros-chave).
+- Guardar "Minhas animações" e "Meus movimentos" na conta (servidor), para usar em outro computador.
+- Exportar/importar a biblioteca de animações como arquivo para compartilhar com a equipe.

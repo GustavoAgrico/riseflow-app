@@ -43,7 +43,7 @@ import { faceFocus, brollRegionAspect } from '../../../shared/brollFocus.js';
 import { splitPersonCrop, splitFaceInWindow, fullFaceCrop } from '../../../shared/splitFrame.js';
 import { layoutCaption } from '../../../shared/captionKeyword.js';
 import { captionCues, toSrt, toVtt, toTxt, skipMapper } from '../../../shared/captionExport.js';
-import { layerAt, upsertKey, shiftKf, KF_INTERPS, KF_INTERP_LABEL, kfInterpOf, withInterp, cleanVolKeys, volDbAt, VOL_DB_MIN, VOL_DB_MAX } from '../../../shared/layerKeys.js';
+import { layerAt, upsertKey, shiftKf, kfValue, KF_INTERPS, KF_INTERP_LABEL, kfInterpOf, withInterp, cleanVolKeys, volDbAt, VOL_DB_MIN, VOL_DB_MAX } from '../../../shared/layerKeys.js';
 import { PACK_ITEMS, buildPackLayers, fontPackLook, textWidth } from '../../../shared/libraryPacks.js';
 import { textMotionPose, textLayerAt, textAnimDur, hasTextMotion, TEXT_MOTIONS, MOTION_PRESETS, ANIM_PRESETS, animOf, animPatch, beatTimes, pulseScaleKeys, alignLayers, ALIGN_MODES, motionPath, toggleCurveKey, setCurveHandle, sharedPatch } from '../../../shared/textMotion.js';
 import { ELEMENT_ANIMS, ELEMENT_MOTIONS, elemAnimFrame, elemMotionAt, DECORATIVE_STICKERS, STICKER_CATEGORIES, ELEMENT_PRESETS } from '../../../shared/elementMotion.js';
@@ -4510,6 +4510,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           {multiBarEl}
           {visual && (
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+              <button data-anim-save onClick={() => saveAnimToLib('media', m.key)} title="Guarda a animação desta mídia em Efeitos › Minhas animações" style={miniBtn(false, false)}>◆ Salvar animação</button>
               <button data-anim-copy onClick={() => copyAnimOf('media', m.key)} title="Copia os quadros-chave (com as curvas), o movimento e a entrada/saída para colar em outra camada" style={miniBtn(false, false)}>Copiar animação</button>
               {animClip && <button data-anim-paste onClick={() => pasteAnimTo('media', m.key)} title={`Cola a animação de "${animClip.label}" nesta mídia (ou em todas as selecionadas)`} style={miniBtn(false, false)}>Colar animação</button>}
             </div>
@@ -4588,7 +4589,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       // seleção múltipla: barra de alinhamento/distribuição acima das propriedades
       const multiBar = multiBarEl;
       const motionUi = <TextMotionSection l={l} up={(patch) => updateTextAll(l, patch)} onSave={() => saveAsMyMotion(l)}
-        onCopy={() => copyAnimOf('text', l.key)} onPaste={animClip ? () => pasteAnimTo('text', l.key) : null} pasteLabel={animClip ? `a animação de "${animClip.label}"` : ''} onPulse={(src) => pulseTextOn(l, src)} onUngroup={l.group ? () => setTextLayers((all) => all.map((x) => (x.group === l.group ? { ...x, group: undefined } : x))) : null} />;
+        onCopy={() => copyAnimOf('text', l.key)} onSaveAnim={() => saveAnimToLib('text', l.key)} onPaste={animClip ? () => pasteAnimTo('text', l.key) : null} pasteLabel={animClip ? `a animação de "${animClip.label}"` : ''} onPulse={(src) => pulseTextOn(l, src)} onUngroup={l.group ? () => setTextLayers((all) => all.map((x) => (x.group === l.group ? { ...x, group: undefined } : x))) : null} />;
       if (l.kind === 'shape') return <>{multiBar}<ShapeProps l={l} now={textLayerAt(l, cur)} kf={textKfFor(l)} motionUi={motionUi} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateTextAll(l, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} /></>;
       return <>{multiBar}<TextProps l={l} now={textLayerAt(l, cur)} kf={textKfFor(l)} motionUi={motionUi} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateTextAll(l, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} /></>;
     }
@@ -5073,7 +5074,12 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     const all = selCaptions.every((i) => segments[i] && segHidden(segments[i]));
     setCaptionsHidden(!all);
   }
-  keysRef.current = { razorCut, pickTool, rippleTrim, zoomTl, fitAll: () => fitAll(), rangeOn: rangeTool, toggleKeys: () => setShowKeys((v) => !v), pause: () => videoRef.current?.pause(), play: () => videoRef.current?.play()?.catch?.(() => {}), togglePlay, seek, cur, dur, goCaption, splitSelected, deleteSelected, undo, redo, hidden, copySel, pasteAtPlayhead, duplicateSel, toggleMarker, toggleSnap, markRange, selectAllRange, clearRange, toggleCapHidden, toggleRangeTool: () => setRangeTool((v) => !v), openExport: () => openExportRef.current() };
+  keysRef.current = { animKey: (what) => {
+    const tgt = selKind === 'text' && selText ? ['text', selText] : selKind === 'media' && selMedia && media.find((m) => m.key === selMedia)?.kind !== 'audio' ? ['media', selMedia] : null;
+    if (!tgt) return false;
+    if (what === 'copy') copyAnimOf(...tgt); else if (animClip) pasteAnimTo(...tgt); else flashNote('Copie a animação de uma camada antes (Ctrl+Alt+C).');
+    return true;
+  }, razorCut, pickTool, rippleTrim, zoomTl, fitAll: () => fitAll(), rangeOn: rangeTool, toggleKeys: () => setShowKeys((v) => !v), pause: () => videoRef.current?.pause(), play: () => videoRef.current?.play()?.catch?.(() => {}), togglePlay, seek, cur, dur, goCaption, splitSelected, deleteSelected, undo, redo, hidden, copySel, pasteAtPlayhead, duplicateSel, toggleMarker, toggleSnap, markRange, selectAllRange, clearRange, toggleCapHidden, toggleRangeTool: () => setRangeTool((v) => !v), openExport: () => openExportRef.current() };
   useEffect(() => {
     function onKey(e) {
       if (keysRef.current.hidden) return; // escondido durante o render
@@ -5086,6 +5092,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); if (e.shiftKey) k.redo(); else k.undo(); return; }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); k.redo(); return; }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); k.splitSelected(); return; }
+      // Ctrl+Alt+C / Ctrl+Alt+V: copiar / colar a animação da camada selecionada (pelo código da
+      // tecla: no teclado ABNT o Ctrl+Alt é o AltGr e muda o caractere)
+      if ((e.metaKey || e.ctrlKey) && e.altKey && (e.code === 'KeyC' || e.code === 'KeyV')) { if (k.animKey(e.code === 'KeyC' ? 'copy' : 'paste')) e.preventDefault(); return; }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'c' || e.key === 'C')) { if (k.copySel()) e.preventDefault(); return; }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'v' || e.key === 'V')) { if (k.pasteAtPlayhead()) e.preventDefault(); return; }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); k.duplicateSel(); return; }
@@ -5596,6 +5605,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     { id: 'componentes', label: 'Componentes gráficos', icon: '▭' },
     { id: 'fontes', label: 'Fontes animadas', icon: 'Aa' },
     { id: 'movimentos', label: 'Movimentos', icon: '∿' },
+    { id: 'animacoes', label: 'Minhas animações', icon: '◆' },
     { id: 'som', label: 'Sons', icon: '♪' },
     { id: 'camera', label: 'Câmera', icon: '⤢' },
     // efeitos de vídeo nas categorias do Premiere (como o painel do Film Impact)
@@ -5617,7 +5627,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   const shortLabel = (l) => String(l).replace(/\s*\(.*\)\s*$/, '');
   // "Meus movimentos": animações salvas pela pessoa (neste navegador/computador)
   // animação copiada (Copiar/Colar animação): fica guardada no navegador
-  const [animClip, setAnimClip] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_anim_clip') || 'null'); return v && v.kind ? v : null; } catch { return null; } });
+  const [animClipState, setAnimClip] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_anim_clip') || 'null'); return v && v.kind ? v : null; } catch { return null; } });
+  const animClip = animClipState;
   function copyAnimOf(kind, key) {
     const l = kind === 'text' ? textLayers.find((x) => x.key === key) : media.find((x) => x.key === key);
     const clip = copyAnim(l, kind);
@@ -5629,7 +5640,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     flashNote(`Animação copiada de "${label}". Botão direito em outra camada → Colar animação.`);
   }
   /** Cola na camada clicada — ou em todas as selecionadas, se ela faz parte da seleção múltipla. */
-  function pasteAnimTo(kind, key) {
+  function pasteAnimTo(kind, key, clipArg = null) {
+    const animClip = clipArg || animClipState;
     if (!animClip) return;
     const inMulti = (kind === 'text' ? selTexts : selMedias).includes(key) && selTexts.length + selMedias.length > 1;
     const T = inMulti ? selTexts : kind === 'text' ? [key] : [];
@@ -5639,9 +5651,25 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     const n = T.length + M.length;
     flashNote(`Animação de "${animClip.label}" colada${n > 1 ? ` em ${n} camadas` : ''}.${animClip.kind !== kind || (inMulti && T.length && M.length) ? ' Entre texto e mídia vão os quadros-chave e o movimento (a entrada/saída só entre camadas do mesmo tipo).' : ''}`);
   }
+  // biblioteca "Minhas animações" (Efeitos › Minhas animações): fica no navegador
+  const [myAnims, setMyAnims] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_my_anims') || '[]'); return Array.isArray(v) ? v.filter((a) => a && a.clip) : []; } catch { return []; } });
+  function saveMyAnims(list) {
+    setMyAnims(list);
+    try { localStorage.setItem('rf_my_anims', JSON.stringify(list)); } catch { flashNote('Não deu para guardar no navegador (sem espaço).'); }
+  }
+  function saveAnimToLib(kind, key) {
+    const l = kind === 'text' ? textLayers.find((x) => x.key === key) : media.find((x) => x.key === key);
+    const clip = copyAnim(l, kind);
+    if (!clip) { flashNote('Essa camada não tem animação para salvar (quadros-chave, movimento ou entrada/saída).'); return; }
+    const name = (window.prompt('Nome da animação (aparece em Efeitos › Minhas animações):', 'Minha animação') || '').trim().slice(0, 40);
+    if (!name) return;
+    saveMyAnims([{ id: `ma${Date.now()}`, name, clip: { ...clip, label: name } }, ...myAnims].slice(0, 80));
+    flashNote(`"${name}" salva em Efeitos › Minhas animações — clique para aplicar na camada selecionada.`);
+  }
   const animMenu = (kind, key) => [
-    { label: 'Copiar animação', act: () => copyAnimOf(kind, key) },
-    { label: animClip ? `Colar animação de "${animClip.label}"` : 'Colar animação', off: !animClip, act: () => pasteAnimTo(kind, key) },
+    { label: 'Copiar animação (Ctrl+Alt+C)', act: () => copyAnimOf(kind, key) },
+    { label: animClip ? `Colar animação de "${animClip.label}" (Ctrl+Alt+V)` : 'Colar animação (Ctrl+Alt+V)', off: !animClip, act: () => pasteAnimTo(kind, key) },
+    { label: 'Salvar animação na biblioteca…', act: () => saveAnimToLib(kind, key) },
   ];
   const [myMotions, setMyMotions] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_my_motions') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } });
   const saveMyMotions = (list) => { setMyMotions(list); try { localStorage.setItem('rf_my_motions', JSON.stringify(list)); } catch { /* sem armazenamento */ } };
@@ -5668,6 +5696,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     // modelos prontos (títulos, componentes gráficos, fontes animadas): várias camadas de texto/forma
     ...PACK_ITEMS.map((p) => ({ cat: p.cat, kind: 'pack', id: p.id, label: p.label, anim: 'pack' })),
     // "Meus movimentos" (salvos pela pessoa) e animações completas (entrada + movimento + saída)
+    // animações salvas (quadros-chave + curvas + movimento + entrada/saída), com prévia
+    ...myAnims.map((a) => ({ cat: 'animacoes', kind: 'myanim', id: a.id, label: a.name, anim: 'motion', clip: a.clip })),
     ...myMotions.map((m) => ({ cat: 'movimentos', kind: 'mymotion', id: m.id, label: `★ ${m.name}`, anim: 'motion', preset: m.anim })),
     ...ANIM_PRESETS.map((a) => ({ cat: 'movimentos', kind: 'animpreset', id: a.id, label: a.label, anim: 'motion', preset: a.patch })),
     // movimento contínuo: vale no texto/forma/mídia selecionado (ou num texto novo)
@@ -6166,6 +6196,18 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       else {
         const { label: _l, ...tpl } = TEXT_TEMPLATES.simples;
         const nt = { key: `t${Date.now()}`, ...tpl, text: item.id === 'typewriter' ? 'Efeito máquina de escrever' : 'Seu texto aqui', animIn: item.id, start: +t.toFixed(2), end: +Math.min(dur, t + 3).toFixed(2) };
+        setTextLayers((l) => [...l, nt].sort((a, b) => a.start - b.start));
+        setSelText(nt.key);
+        setSelKind('text');
+      }
+    } else if (item.kind === 'myanim') {
+      // animação salva: cola (relativa) na camada selecionada — ou num texto novo no ponto
+      if (selKind === 'text' && selTextItem) pasteAnimTo('text', selTextItem.key, item.clip);
+      else if (selKind === 'media' && selMediaItem && selMediaItem.kind !== 'audio') pasteAnimTo('media', selMediaItem.key, item.clip);
+      else {
+        const { label: _l, ...tpl } = TEXT_TEMPLATES.simples;
+        const base = { key: `t${Date.now()}`, ...tpl, text: 'Seu texto aqui', start: +t.toFixed(2), end: +Math.min(dur, t + Math.max(3, item.clip.dur || 0)).toFixed(2) };
+        const nt = { ...base, ...pasteAnim(item.clip, base, 'text') };
         setTextLayers((l) => [...l, nt].sort((a, b) => a.start - b.start));
         setSelText(nt.key);
         setSelKind('text');
@@ -7263,7 +7305,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               {mediaErr && <span style={{ fontSize: 11.5, color: C.red }}>{mediaErr}</span>}
             </div>
           )}
-          {fxShown.length === 0 && !(sfxOnline && (sfxOn.busy || sfxOn.err)) && <div style={{ fontSize: 11.5, color: C.faint, padding: 16, textAlign: 'center' }}>{fxCat === 'fav' && !fxQ ? 'Clique na ★ de um efeito para guardar aqui.' : sfxOnline ? 'Nenhum som encontrado — tente outra palavra (em inglês acha mais).' : sfxMine ? (library == null ? 'Carregando…' : 'Você ainda não importou sons. Clique em “+ Importar sons”.') : 'Nenhum efeito encontrado.'}</div>}
+          {fxShown.length === 0 && !(sfxOnline && (sfxOn.busy || sfxOn.err)) && <div style={{ fontSize: 11.5, color: C.faint, padding: 16, textAlign: 'center' }}>{fxCat === 'fav' && !fxQ ? 'Clique na ★ de um efeito para guardar aqui.' : fxCat === 'animacoes' && !fxQ ? 'Anime uma camada (quadros-chave, movimento, entrada/saída) e use “Salvar animação” nas Propriedades ou no botão direito do bloco.' : sfxOnline ? 'Nenhum som encontrado — tente outra palavra (em inglês acha mais).' : sfxMine ? (library == null ? 'Carregando…' : 'Você ainda não importou sons. Clique em “+ Importar sons”.') : 'Nenhum efeito encontrado.'}</div>}
           <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${['titulos', 'componentes', 'fontes'].includes(fxCat) && !fxQ ? 150 : ['trans', 'camera', 'tempo', 'som', 'fav'].includes(fxCat) || fxQ ? 104 : 132}px, 1fr))`, gap: 8 }}>
             {fxShown.map((x) => {
               const fav = fxFavs.includes(x.uid);
@@ -7283,6 +7325,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                       </div>
                     ) : x.kind === 'pack' ? (
                       <PackThumb id={x.id} />
+                    ) : x.kind === 'myanim' ? (
+                      <AnimThumb clip={x.clip} />
                     ) : x.kind === 'motion' || x.kind === 'animpreset' || x.kind === 'mymotion' ? (
                       <MotionThumb motion={x.preset ? x.preset.motion || 'none' : x.id} />
                     ) : (
@@ -7295,7 +7339,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                     )}
                     {x.kind === 'mymotion' && <button onClick={(e) => { e.stopPropagation(); if (window.confirm(`Apagar "${x.label.replace(/^★ /, '')}" dos seus movimentos?`)) saveMyMotions(myMotions.filter((m) => m.id !== x.id)); }} aria-label="Apagar dos meus movimentos" title="Apagar dos meus movimentos"
                       style={{ position: 'absolute', top: 2, right: 3, background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: 'rgba(255,255,255,0.75)', textShadow: '0 1px 3px #000', padding: 0 }}>✕</button>}
-                    {!x.online && x.kind !== 'mysound' && x.kind !== 'mymotion' && <button onClick={(e) => { e.stopPropagation(); toggleFav(x.uid); }} aria-label={fav ? 'Tirar dos favoritos' : 'Favoritar'}
+                    {x.kind === 'myanim' && <button data-myanim-del onClick={(e) => { e.stopPropagation(); if (window.confirm(`Apagar "${x.label}" das suas animações?`)) saveMyAnims(myAnims.filter((a) => a.id !== x.id)); }} aria-label="Apagar das minhas animações"
+                      style={{ position: 'absolute', top: 2, right: 3, background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: 'rgba(255,255,255,0.75)', textShadow: '0 1px 3px #000', padding: 0 }}>✕</button>}
+                    {!x.online && x.kind !== 'mysound' && x.kind !== 'mymotion' && x.kind !== 'myanim' && <button onClick={(e) => { e.stopPropagation(); toggleFav(x.uid); }} aria-label={fav ? 'Tirar dos favoritos' : 'Favoritar'}
                       style={{ position: 'absolute', top: 2, right: 3, background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, color: fav ? '#FACC15' : 'rgba(255,255,255,0.55)', textShadow: '0 1px 3px #000', padding: 0 }}>{fav ? '★' : '☆'}</button>}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '5px 6px' }}>
@@ -10080,7 +10126,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                 ['S', 'Dividir o item selecionado'], ['Delete', 'Excluir (no vídeo, deixa o espaço vazio)'], ['Shift+Delete', 'Excluir e fechar o espaço'], ['Q / W', 'Cortar até o ponto anterior / próximo'],
                 ['I / O', 'Entrada / saída do trecho'], ['Ctrl+A', 'Selecionar tudo'], ['Espaço', 'Tocar / pausar'], ['J / K / L', 'Voltar 5 s / pausar / tocar'],
                 ['← →', '1 s (Shift: 5 s)'], ['Home / End', 'Começo / fim'], ['= / −', 'Zoom da timeline'], ['\\', 'Ver o vídeo inteiro'],
-                ['M', 'Marcador'], ['N', 'Ímã'], ['H', 'Ocultar legenda'], ['Ctrl+D', 'Duplicar'], ['Ctrl+C / V', 'Copiar / colar'], ['Ctrl+Z', 'Desfazer'], ['Ctrl+M', 'Exportar'], ['Botão direito', 'Menu da faixa / clipe (excluir, vincular)'],
+                ['M', 'Marcador'], ['N', 'Ímã'], ['H', 'Ocultar legenda'], ['Ctrl+D', 'Duplicar'], ['Ctrl+C / V', 'Copiar / colar'], ['Ctrl+Alt+C / V', 'Copiar / colar animação'], ['Ctrl+Z', 'Desfazer'], ['Ctrl+M', 'Exportar'], ['Botão direito', 'Menu da faixa / clipe (excluir, vincular)'],
               ].map(([k, d]) => (
                 <div key={k} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '2px 0' }}>
                   <kbd>{k}</kbd><span>{d}</span>
@@ -12459,6 +12505,69 @@ function MotionThumb({ motion }) {
     </div>
   );
 }
+/**
+ * Miniatura de uma animação salva: o caminho da posição desenhado e, ao passar o mouse, o
+ * "Aa" fazendo a animação (quadros-chave com as curvas + movimento contínuo), em volta do centro.
+ */
+function AnimThumb({ clip }) {
+  const box = useRef(null);
+  const ref = useRef(null);
+  const raf = useRef(0);
+  const [size, setSize] = useState({ w: 160, h: 90 });
+  useEffect(() => { const r = box.current?.getBoundingClientRect(); if (r?.width) setSize({ w: r.width, h: r.height }); }, []);
+  const kf = clip?.kf || {};
+  const base = clip?.base || { pos: [0.5, 0.5], scale: 1, rot: 0 };
+  const dur = Math.max(0.3, ...Object.values(kf).flat().map((k) => k.t), clip?.motion && clip.motion !== 'none' ? 2 : 0);
+  // escala do cartão: o quadro inteiro um pouco menor; movimentos curtos são ampliados (até 3×)
+  // para o caminho aparecer em volta do "Aa"
+  // e o caminho inteiro fica centralizado (não o ponto de partida)
+  const mp = kf.pos?.length > 1 ? motionPath({ kf }, 32) : null;
+  const xs = mp ? mp.pts.map((q) => q[0] - base.pos[0]) : [0];
+  const ys = mp ? mp.pts.map((q) => q[1] - base.pos[1]) : [0];
+  const ctr = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  const hx = (Math.max(...xs) - Math.min(...xs)) / 2;
+  const hy = (Math.max(...ys) - Math.min(...ys)) / 2;
+  const K = mp ? Math.max(0.8, Math.min(3, 0.3 / Math.max(hx, 0.01), 0.26 / Math.max(hy, 0.01))) : 0.8;
+  const poseAt = (t) => {
+    const p = kf.pos?.length ? kfValue(kf.pos, t) : base.pos;
+    const mo = clip?.motion && clip.motion !== 'none' ? textMotionPose({ motion: clip.motion, motionSpeed: clip.motionSpeed, motionAmp: clip.motionAmp, start: 0, end: 60, x: 0.5, y: 0.5 }, t) : { dx: 0, dy: 0, scale: 1, rot: 0, alpha: 1 };
+    return {
+      x: (p[0] - base.pos[0] - ctr[0] + mo.dx) * size.w * K,
+      y: (p[1] - base.pos[1] - ctr[1] + mo.dy) * size.h * K,
+      s: (kf.scale?.length ? kfValue(kf.scale, t) / (base.scale || 1) : 1) * mo.scale,
+      r: (kf.rot?.length ? kfValue(kf.rot, t) - base.rot : 0) + mo.rot,
+      a: Math.max(0, Math.min(1, (kf.opacity?.length ? kfValue(kf.opacity, t) : 1) * mo.alpha)),
+    };
+  };
+  const apply = (t) => {
+    const el = ref.current;
+    if (!el) return;
+    const q = poseAt(t);
+    el.style.transform = `translate(-50%, -50%) translate(${q.x.toFixed(1)}px, ${q.y.toFixed(1)}px) scale(${q.s.toFixed(3)}) rotate(${q.r.toFixed(1)}deg)`;
+    el.style.opacity = String(q.a);
+  };
+  const rest = Object.values(kf).flat().reduce((m, k) => Math.max(m, k.t), 0); // parado: como fica no fim
+  useEffect(() => { apply(rest); }, [size.w, clip]); // eslint-disable-line react-hooks/exhaustive-deps
+  const play = () => {
+    const t0 = performance.now();
+    const step = () => {
+      const t = ((performance.now() - t0) / 1000) % (dur + 0.6);
+      apply(Math.min(t, dur));
+      raf.current = requestAnimationFrame(step);
+    };
+    raf.current = requestAnimationFrame(step);
+  };
+  const stop = () => { cancelAnimationFrame(raf.current); apply(rest); };
+  useEffect(() => () => cancelAnimationFrame(raf.current), []);
+  const pts = mp ? mp.pts.map(([x, y]) => `${(size.w / 2 + (x - base.pos[0] - ctr[0]) * size.w * K).toFixed(1)},${(size.h / 2 + (y - base.pos[1] - ctr[1]) * size.h * K).toFixed(1)}`).join(' ') : '';
+  return (
+    <div ref={box} data-anim-thumb onMouseEnter={play} onMouseLeave={stop} style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: 'linear-gradient(135deg, #1f1630, #0f172a)' }}>
+      {mp && <svg width={size.w} height={size.h} style={{ position: 'absolute', inset: 0 }}><polyline points={pts} fill="none" stroke="#E8A020" strokeWidth="1.2" strokeDasharray="3 3" opacity="0.8" /></svg>}
+      <div ref={ref} style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', padding: '4px 10px', borderRadius: 7, background: '#7C3AED', color: '#fff', font: '800 15px/1 Poppins, sans-serif', boxShadow: '0 4px 14px rgba(0,0,0,0.4)' }}>Aa</div>
+      <span style={{ position: 'absolute', left: 4, bottom: 3, fontSize: 9.5, fontWeight: 800, color: '#E9D5FF', textShadow: '0 1px 3px #000' }}>{clip?.kind === 'media' ? 'de mídia' : 'de texto'} · {dur.toFixed(1).replace('.', ',')}s</span>
+    </div>
+  );
+}
 function PackThumb({ id }) {
   const layers = useMemo(() => buildPackLayers(id, { t: 0, ar: 16 / 9 }), [id]);
   // amplia o conteúdo para preencher o cartão (o quadro de verdade tem muito espaço vazio)
@@ -12523,7 +12632,7 @@ function PackThumb({ id }) {
  * Movimento do texto/forma (Propriedades): movimento contínuo (os mesmos das mídias) com
  * velocidade e intensidade, e a duração da entrada e da saída. Grupo: desagrupar.
  */
-function TextMotionSection({ l, up, onUngroup = null, onSave = null, onPulse = null, onCopy = null, onPaste = null, pasteLabel = '' }) {
+function TextMotionSection({ l, up, onUngroup = null, onSave = null, onPulse = null, onCopy = null, onPaste = null, pasteLabel = '', onSaveAnim = null }) {
   const on = l.motion && l.motion !== 'none';
   const { inS, outS } = textAnimDur(l);
   return (
@@ -12550,6 +12659,7 @@ function TextMotionSection({ l, up, onUngroup = null, onSave = null, onPulse = n
       {(onSave || onCopy) && (
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
           {onCopy && <button data-anim-copy onClick={onCopy} title="Copia os quadros-chave (com as curvas), o movimento e a entrada/saída para colar em outra camada" style={miniBtn(false, false)}>Copiar animação</button>}
+          {onSaveAnim && <button data-anim-save onClick={onSaveAnim} title="Guarda a animação inteira (quadros-chave, curvas, movimento, entrada/saída) em Efeitos › Minhas animações" style={miniBtn(false, false)}>◆ Salvar animação</button>}
           {onPaste && <button data-anim-paste onClick={onPaste} title={`Cola ${pasteLabel} nesta camada (ou em todas as selecionadas), em volta de onde ela está`} style={miniBtn(false, false)}>Colar animação</button>}
           {onSave && <button onClick={onSave} title="Guarda a entrada, o movimento e a saída deste texto para usar em outros (Efeitos › Movimentos)" style={miniBtn(false, false)}>★ Salvar como meu movimento</button>}
         </div>
