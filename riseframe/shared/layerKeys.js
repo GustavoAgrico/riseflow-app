@@ -36,7 +36,7 @@ const num = (v, [lo, hi]) => {
 };
 
 /** Limpa os quadros de uma camada: { pos:[{t,v:[cx,cy],ease?}], scale:[{t,v}], … }. Puro. */
-export function cleanLayerKf(raw) {
+export function cleanLayerKf(raw, maxKeys = MAX_KEYS) {
   if (!raw || typeof raw !== 'object') return null;
   const out = {};
   for (const p of LAYER_KF_PROPS) {
@@ -59,7 +59,7 @@ export function cleanLayerKf(raw) {
       list.push({ t: +t.toFixed(3), v, ...(k.ease ? { ease: true } : {}), ...(k.ei ? { ei: true } : {}), ...(k.eo ? { eo: true } : {}), ...(k.hold ? { hold: true } : {}) });
     }
     list.sort((a, b) => a.t - b.t);
-    const dedup = list.filter((k, i) => i === 0 || k.t - list[i - 1].t >= 0.02).slice(0, MAX_KEYS);
+    const dedup = list.filter((k, i) => i === 0 || k.t - list[i - 1].t >= 0.02).slice(0, maxKeys);
     // `ease` antigo (trecho suave até o próximo) = sai devagar deste e chega devagar no próximo
     dedup.forEach((k, i) => {
       if (!k.ease) return;

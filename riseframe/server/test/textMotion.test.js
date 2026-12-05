@@ -169,3 +169,62 @@ test('render: texto com letras animadas, palavras, máquina de escrever e formas
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('animações prontas: entrada + movimento + saída válidos; salvar e aplicar a de um texto', async () => {
+  const { ANIM_PRESETS, animOf, animPatch } = await import('../../shared/textMotion.js');
+  const { TEXT_ANIMS_IN, TEXT_ANIMS_OUT } = await import('../../shared/textLayers.js');
+  const { ELEMENT_MOTIONS } = await import('../../shared/elementMotion.js');
+  assert.ok(ANIM_PRESETS.length >= 8);
+  for (const p of ANIM_PRESETS) {
+    assert.ok(TEXT_ANIMS_IN[p.patch.animIn], `${p.id} entrada`);
+    assert.ok(TEXT_ANIMS_OUT[p.patch.animOut], `${p.id} saída`);
+    assert.ok(ELEMENT_MOTIONS[p.patch.motion], `${p.id} movimento`);
+    const [c] = cleanTextLayers([{ text: 'Oi', start: 0, end: 3, ...p.patch }]);
+    assert.equal(c.motion, p.patch.motion);
+  }
+  const mine = animOf({ text: 'x', animIn: 'pop', motion: 'pulse', motionSpeed: 2, color: '#fff' });
+  assert.deepEqual(mine, { animIn: 'pop', motion: 'pulse', motionSpeed: 2 });
+  const patch = animPatch(mine);
+  assert.equal(patch.animOut, 'none', 'aplicar limpa o que a animação não define');
+  assert.equal(patch.motionAmp, undefined);
+});
+
+test('ritmo: batidas do áudio pelos picos e pulsos de escala nos instantes', async () => {
+  const { beatTimes, pulseScaleKeys } = await import('../../shared/textMotion.js');
+  // 10 s, 1000 picos: silêncio com golpes a cada 0,5 s
+  const peaks = Array.from({ length: 1000 }, (_, i) => (i % 50 === 0 ? 1 : 0.05));
+  const beats = beatTimes(peaks, 10, { from: 1, to: 4 });
+  assert.deepEqual(beats, [1, 1.5, 2, 2.5, 3, 3.5, 4]);
+  assert.deepEqual(beatTimes([], 10), []);
+  const tr = pulseScaleKeys({ start: 1, end: 4, scale: 1 }, [1.5, 2.5, 3.5], { amount: 1.2, back: 0.2 });
+  const at = (t) => tr.find((k) => Math.abs(k.t - t) < 1e-6)?.v;
+  assert.equal(at(0), 1);
+  assert.equal(at(0.5), 1.2, 'pico no instante da batida');
+  assert.equal(at(0.7), 1, 'volta à base');
+  assert.ok(tr.length <= 160);
+  // passa pela limpeza com muitos quadros (texto aceita até 160)
+  const many = pulseScaleKeys({ start: 0, end: 60, scale: 1 }, Array.from({ length: 80 }, (_, i) => 0.5 + i * 0.7));
+  const [c] = cleanTextLayers([{ text: 'Oi', start: 0, end: 60, kf: { scale: many } }]);
+  assert.ok(c.kf.scale.length > 30, `mais que o limite das mídias: ${c.kf.scale.length}`);
+});
+
+test('alinhar e distribuir várias camadas pelos centros', async () => {
+  const { alignLayers } = await import('../../shared/textMotion.js');
+  const items = [{ key: 'a', x: 0.2, y: 0.3 }, { key: 'b', x: 0.6, y: 0.5 }, { key: 'c', x: 0.4, y: 0.9 }];
+  assert.deepEqual(alignLayers(items, 'h-center').a, { x: 0.4, y: 0.3 });
+  assert.equal(alignLayers(items, 'v-center').c.y, 0.5667);
+  const sc = alignLayers(items, 'screen');
+  assert.ok(near(sc.a.x, 0.3) && near(sc.b.x, 0.7) && near(sc.a.y, 0.2) && near(sc.c.y, 0.8));
+  const dh = alignLayers([{ key: 'a', x: 0.1, y: 0 }, { key: 'b', x: 0.15, y: 0 }, { key: 'c', x: 0.9, y: 0 }], 'dist-h');
+  assert.equal(dh.b.x, 0.5);
+  assert.deepEqual(alignLayers([{ key: 'a', x: 0.1, y: 0.1 }], 'h-center'), {});
+});
+
+test('caminho do movimento: amostras da trajetória e os quadros de posição', async () => {
+  const { motionPath } = await import('../../shared/textMotion.js');
+  assert.equal(motionPath({ kf: { pos: [{ t: 0, v: [0.1, 0.1] }] } }), null);
+  const p = motionPath({ kf: { pos: [{ t: 0, v: [0.1, 0.2] }, { t: 2, v: [0.9, 0.2] }] } }, 4);
+  assert.equal(p.pts.length, 5);
+  assert.deepEqual(p.pts[2], [0.5, 0.2]);
+  assert.deepEqual(p.keys.map((k) => k.i), [0, 1]);
+});

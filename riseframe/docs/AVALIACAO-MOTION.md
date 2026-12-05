@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113)
+# Avaliação de motion e interações do editor (v1.113 → v1.114)
 
 ## O que o editor já tinha
 
@@ -39,14 +39,22 @@
 - Timeline: blocos de texto mostram os quadros-chave (◆), o movimento (∿) e o grupo (⧉).
 - Prévia dos textos segue o relógio do vídeo a cada quadro.
 
-## Próximos passos sugeridos (por impacto)
+## Próximos passos — feitos na v1.114
 
-1. **Faixa de quadros-chave dos textos na timeline** (arrastar ◆ no tempo, como já existe para o
-   vídeo principal) e menu de interpolação por quadro.
-2. **Caminho de movimento na prévia**: desenhar a trajetória da posição animada e arrastar os pontos.
-3. **Predefinições de animação completas** ("entrar da esquerda + flutuar + sair para cima") num
-   clique, salvas pelo usuário como "Meus movimentos".
-4. **Seleção múltipla** de camadas na prévia (Shift+clique / laço) e alinhamento/distribuição.
-5. **Sincronizar com a batida/fala**: quadros-chave nos instantes das palavras ou da música.
-6. Aparar a ponta esquerda de um texto com quadros-chave mantendo-os no mesmo instante do vídeo
-   (hoje andam junto com o começo), como já é feito nas mídias (`shiftKf`).
+| # | Passo | Como ficou |
+|---|---|---|
+| 1 | Faixa de quadros-chave dos textos na timeline | Os ◆ do bloco de texto/forma podem ser **arrastados no tempo** (todos os quadros daquele instante andam juntos); clique vai até o quadro; **botão direito** escolhe a suavização (Linear, Bezier, Ease In/Out, Manter) ou apaga. |
+| 2 | Caminho de movimento na prévia | Texto/forma selecionado com 2+ quadros de posição mostra a **trajetória tracejada** (com as curvas de cada trecho) e os pontos dos quadros; arrastar um ponto muda aquele quadro. |
+| 3 | Animações completas + Meus movimentos | Biblioteca → Movimentos ganhou 10 **animações completas** (entrada + movimento + saída com durações) num clique; na seção Movimento, **★ Salvar como meu movimento** guarda a combinação do texto (fica no topo da categoria, com ✕ para apagar). |
+| 4 | Seleção múltipla e alinhamento | **Shift+clique** na prévia ou na timeline põe/tira camadas da seleção; arrastar uma move todas (na tela e no tempo). As Propriedades mostram a barra: mesma coluna, mesma linha, centralizar o conjunto e distribuir (3+). Com quadros-chave de posição, o alinhamento grava um quadro no playhead. |
+| 5 | Sincronizar com a fala/batida | Seção Movimento → **No ritmo**: *Pulsar nas palavras* (quadros de escala no começo de cada palavra falada dentro do texto) e *Pulsar na batida* (nos picos do áudio). Até 160 quadros por texto. |
+| 6 | Aparar a ponta esquerda | Os quadros-chave do texto ficam no mesmo instante do vídeo ao aparar o começo (`shiftKf`), como nas mídias. |
+
+Contas novas em `shared/textMotion.js` (`ANIM_PRESETS`, `animPatch`, `beatTimes`, `pulseScaleKeys`,
+`alignLayers`, `motionPath`), com testes em `server/test/textMotion.test.js`.
+
+## Ideias para depois
+
+- Laço (arrastar um retângulo na prévia) para selecionar várias camadas.
+- Alças de curva (Bezier) no caminho de movimento, além dos pontos.
+- Seleção múltipla editando propriedades em conjunto (cor, fonte, tamanho).
