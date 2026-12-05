@@ -3,13 +3,13 @@ import fs from 'node:fs/promises';
 import { runFfmpeg, x264Fast } from './ffmpeg.js';
 import { fontsDirArg, jobFontsDir } from './captions.js';
 import { fontById, fontStyles } from '../../../shared/captionStyle.js';
-import { SHAPE_REVEALS, TEXT_OUT_FADES, TEXT_OUT_MOVES, textBoxMetrics, textLook, textEm, textShown, lineAlign, revealPlan, letterPlan, letterTiming, letterSegments, LETTER_ANIMS, LETTER_SAMPLED, wordPlan, wordTiming, wordSegments, wordFrame, WORD_ANIMS, WORD_SAMPLED, expandCounterLayers } from '../../../shared/textLayers.js';
+import { hasTextMotion, textMotionPose, textAnimDur, motionSlices } from '../../../shared/textMotion.js';
+import { SHAPE_REVEALS, TEXT_OUT_FADES, TEXT_OUT_MOVES, textBoxMetrics, textLook, textEm, textShown, lineAlign, revealPlan, letterPlan, letterTiming, letterSegments, LETTER_ANIMS, LETTER_SAMPLED, wordPlan, wordTiming, wordSegments, wordFrame, WORD_ANIMS, WORD_SAMPLED, expandCounterLayers, textInFrame, textOutFrame, letterFrame, shapeFrame } from '../../../shared/textLayers.js';
 import { fontMetrics, fontMetricsFile } from './fontMetrics.js';
 import { makeLogger } from '../logger.js';
 
 const log = makeLogger('texts');
 
-const ANIM_MS = 350;
 
 function assTime(sec) {
   const s = Math.max(0, sec);
@@ -76,6 +76,33 @@ function letterTags(anim, px, py, dMs, off, col, outCol, bord = 0, sh = null) {
   return `${base}\\pos(${px},${py})\\blur${Math.max(8, b)}\\alpha&HFF&\\t(0,${Math.round(dMs)},\\blur${b}\\alpha${fin})`;
 }
 
+const SIMPLE_IN = ['fade', 'pop', 'zoom', 'slide-up', 'slide-left', 'blur-in', 'slide-down', 'grow', 'spin-in'];
+/**
+ * Pose de um texto com motion no instante t (tempo do vídeo): quadros-chave + movimento
+ * contínuo + entrada/saída (as mesmas contas da prévia). Contador: o tempo conta do começo
+ * da camada original (motionStart/motionEnd). → { dx, dy (fração), scale, rot, alpha, blur (px a 1080) }
+ */
+export function textPoseAt(l, t) {
+  const t0 = l.motionStart ?? l.start;
+  const t1 = l.motionEnd ?? l.end;
+  const base = { ...l, start: t0, end: t1 };
+  const mp = textMotionPose(base, t);
+  const { inS, outS } = textAnimDur(base);
+  let io = null;
+  if (l.animOut && l.animOut !== 'none' && outS > 0 && t > t1 - outS) io = textOutFrame(l.animOut, (t - (t1 - outS)) / outS);
+  else if (SIMPLE_IN.includes(l.animIn) && inS > 0 && t < t0 + inS) io = textInFrame(l.animIn, (t - t0) / inS);
+  return {
+    dx: mp.dx + (io?.dx || 0),
+    dy: mp.dy + (io?.dy || 0),
+    scale: mp.scale * (io ? io.scale : 1),
+    rot: mp.rot + (io?.rot || 0),
+    alpha: mp.alpha * (io ? io.alpha : 1),
+    blur: io?.blur || 0,
+  };
+}
+const rnd = (v) => Math.round(v);
+const alpha255 = (a) => Math.round((1 - Math.max(0, Math.min(1, a))) * 255);
+
 /**
  * Monta o .ass dos textos livres. Puro/exportado para teste. MESMO desenho da prévia
  * (StageLayers no editor): o tamanho é o "em" do CSS (no ASS vira em × célula da fonte),
@@ -96,7 +123,9 @@ export function buildTextAss(rawLayers, meta) {
     if (l.kind === 'shape') {
       // forma (retângulo/elipse): preenchimento, contorno por fora, sombra, giro e opacidade
       const durMs = Math.round((l.end - l.start) * 1000);
-      const a = Math.min(ANIM_MS, Math.floor(durMs / 3));
+      const { inS: sIn, outS: sOut } = textAnimDur(l);
+      const a = Math.round(sIn * 1000);
+      const aOut = Math.round(sOut * 1000);
       const bw = l.w * W;
       const bh = l.h * H;
       const cx = l.x * W;
@@ -109,7 +138,7 @@ export function buildTextAss(rawLayers, meta) {
       // estica a partir de um lado: o ponto de ancoragem (\an) fica no lado fixo e a escala vai de 0 a 100%
       const rv = !cam && Object.hasOwn(SHAPE_REVEALS, l.reveal) ? l.reveal : null;
       const fin = !rv && ['fade', 'slide-up', 'slide-left', 'zoom'].includes(l.animIn) ? a : 0;
-      const fout = TEXT_OUT_FADES.has(l.animOut) ? a : 0;
+      const fout = TEXT_OUT_FADES.has(l.animOut) ? aOut : 0;
       const rotT = L.rot ? `\\org(${Math.round(cx)},${Math.round(cy)})\\frz${(-L.rot).toFixed(2)}` : '';
       const camTags = (px, py) => {
         const x0 = Math.round(px - (bw * camF) / 2);
@@ -126,6 +155,35 @@ export function buildTextAss(rawLayers, meta) {
       };
       const base = (px, py) => `${cam ? `\\an7${camTags(px, py)}` : rv ? revealPos(px, py) : `\\an7\\pos(${Math.round(px - bw / 2)},${Math.round(py - bh / 2)})`}${rotT}${fin || fout ? `\\fad(${fin},${fout})` : ''}\\shad0`;
       const bord = L.stroke ? +(L.strokeW * H).toFixed(2) : 0;
+      if (hasTextMotion(l)) {
+        // forma com quadros-chave/movimento: fatias curtas com a pose interpolada (entrada,
+        // saída, revelação por um lado e câmera calculadas como na prévia — shapeFrame)
+        const camAt = (t) => camF + (camT - camF) * Math.max(0, Math.min(1, (t - l.start) / Math.max(0.01, l.end - l.start)));
+        const offOf = (f) => (f.origin === 'left center' ? [-(1 - f.sx) * bw / 2, 0] : f.origin === 'right center' ? [(1 - f.sx) * bw / 2, 0] : f.origin === 'center bottom' ? [0, (1 - f.sy) * bh / 2] : [0, 0]);
+        const sdx = L.shadow ? -Math.cos((L.shadowAngle * Math.PI) / 180) * L.shadowDist * H : 0;
+        const sdy = L.shadow ? Math.sin((L.shadowAngle * Math.PI) / 180) * L.shadowDist * H : 0;
+        for (const [s0, s1] of motionSlices(l)) {
+          const d = Math.max(1, Math.round((s1 - s0) * 1000));
+          const ends = [s0, s1].map((t) => ({ P: textMotionPose(l, t), f: shapeFrame(l, t - l.start), S: camAt(t) }));
+          const tags = (px, py, ox0, oy0) => {
+            const pt = ({ P, f, S }) => {
+              const o = offOf(f);
+              const k = P.scale * S;
+              const ox = ox0 + P.dx * W;
+              const oy = oy0 + P.dy * H;
+              return { x: ox + k * (px + o[0] - ox0), y: oy + k * (py + o[1] - oy0), ox, oy, sx: k * f.sx * 100, sy: k * f.sy * 100, rz: -(L.rot + P.rot), A: alpha255(P.alpha * f.alpha) };
+            };
+            const [a0, a1] = ends.map(pt);
+            return `\\an5\\move(${rnd(a0.x)},${rnd(a0.y)},${rnd(a1.x)},${rnd(a1.y)},0,${d})\\org(${rnd(a0.ox)},${rnd(a0.oy)})\\frz${a0.rz.toFixed(2)}\\fscx${a0.sx.toFixed(2)}\\fscy${a0.sy.toFixed(2)}\\t(0,${d},\\frz${a1.rz.toFixed(2)}\\fscx${a1.sx.toFixed(2)}\\fscy${a1.sy.toFixed(2)})${a0.A || a1.A ? `\\fade(${a0.A},${a1.A},${a1.A},0,${d},${d},${d})` : ''}\\shad0`;
+          };
+          if (L.shadow) {
+            const sa = alpha(L.shadowOpacity * L.opacity);
+            events.push(`Dialogue: ${i * 4},${assTime(s0)},${assTime(s1)},TBox,,0,0,0,,{${tags(cx + sdx, cy + sdy, cx + sdx, cy + sdy)}\\bord${bord}\\blur${(L.shadowBlur * H).toFixed(1)}\\1c${bgr(L.shadowColor)}&\\3c${bgr(L.shadowColor)}&\\1a${sa}\\3a${sa}\\p1}${shape}`);
+          }
+          events.push(`Dialogue: ${i * 4 + 3},${assTime(s0)},${assTime(s1)},TBox,,0,0,0,,{${tags(cx, cy, cx, cy)}\\bord${bord}\\1c${bgr(L.fillColor)}&\\3c${bgr(L.strokeColor)}&\\1a${L.fill ? alpha(L.opacity) : '&HFF&'}\\3a${alpha(L.opacity)}\\p1}${shape}`);
+        }
+        return;
+      }
       if (L.shadow) {
         const dx = -Math.cos((L.shadowAngle * Math.PI) / 180) * L.shadowDist * H;
         const dy = Math.sin((L.shadowAngle * Math.PI) / 180) * L.shadowDist * H;
@@ -153,10 +211,36 @@ export function buildTextAss(rawLayers, meta) {
     const x = l.x * W;
     const y = l.y * H;
     const durMs = Math.round((l.end - l.start) * 1000);
-    const a = Math.min(ANIM_MS, Math.floor(durMs / 3));
+    // duração da entrada e da saída (a escolhida ou 0,35 s), contadas na camada original
+    const { inS: tIn, outS: tOut } = textAnimDur({ ...l, start: l.motionStart ?? l.start, end: l.motionEnd ?? l.end });
+    const a = Math.min(Math.round(tIn * 1000), durMs);
+    const aOut = Math.min(Math.round(tOut * 1000), durMs);
     const rot = L.rot ? `\\frz${(-L.rot).toFixed(2)}` : '';
+    // texto com quadros-chave/movimento: o desenho é repetido em fatias curtas (1/15 s), cada
+    // uma com a pose do motion interpolada entre as suas pontas (\\move, \\t, \\fade) — a mesma
+    // conta da prévia. SEG = fatia atual (null = desenho normal, uma vez só).
+    const moving = hasTextMotion(l);
+    let SEG = null;
+    let SEGP = null;
+    const EV = () => `${assTime(SEG ? SEG[0] : l.start)},${assTime(SEG ? SEG[1] : l.end)}`;
+    /** Tags da fatia para um pedaço no ponto (px, py), girando/escalando em volta de `o`.
+     *  `ex` = [no início, no fim] da fatia: deslocamento/escala/alfa/desfoque da letra/palavra. */
+    const segTags = (px, py, o, ex = null) => {
+      const d = Math.max(1, Math.round((SEG[1] - SEG[0]) * 1000));
+      const pt = (P, e) => {
+        const ox = o[0] + P.dx * W;
+        const oy = o[1] + P.dy * H;
+        return { x: ox + P.scale * (px + (e?.dx || 0) - o[0]), y: oy + P.scale * (py + (e?.dy || 0) - o[1]), ox, oy, s: P.scale * (e?.scale ?? 1) * 100, rz: -((L.rot || 0) + P.rot), A: alpha255(P.alpha * (e?.alpha ?? 1)), b: Math.max((P.blur * H) / 1080, e?.blur || 0) };
+      };
+      const p0 = pt(SEGP[0], ex?.[0]);
+      const p1 = pt(SEGP[1], ex?.[1]);
+      const blur = p0.b > 0.05 || p1.b > 0.05;
+      return `\\an5\\move(${rnd(p0.x)},${rnd(p0.y)},${rnd(p1.x)},${rnd(p1.y)},0,${d})\\org(${rnd(p0.ox)},${rnd(p0.oy)})\\frz${p0.rz.toFixed(2)}\\fscx${p0.s.toFixed(2)}\\fscy${p0.s.toFixed(2)}${blur ? `\\blur${p0.b.toFixed(1)}` : ''}`
+        + `\\t(0,${d},\\frz${p1.rz.toFixed(2)}\\fscx${p1.s.toFixed(2)}\\fscy${p1.s.toFixed(2)}${blur ? `\\blur${p1.b.toFixed(1)}` : ''})${p0.A || p1.A ? `\\fade(${p0.A},${p1.A},${p1.A},0,${d},${d},${d})` : ''}`;
+    };
     // mesma animação em cada pedaço (sombra, caixa e texto de cada linha)
     const tagsAt = (px0, py0, org) => {
+      if (SEG) return segTags(px0, py0, org);
       const px = Math.round(px0);
       const py = Math.round(py0);
       const tags = [];
@@ -166,23 +250,23 @@ export function buildTextAss(rawLayers, meta) {
       if (l.animIn === 'slide-up') tags.push(`\\an5\\move(${px},${py + Math.round(H * 0.06)},${px},${py},0,${a})`);
       else if (l.animIn === 'slide-left') tags.push(`\\an5\\move(${px + Math.round(W * 0.2)},${py},${px},${py},0,${a})`);
       else if (l.animIn === 'slide-down') tags.push(`\\an5\\move(${px},${py - Math.round(H * 0.06)},${px},${py},0,${a})`);
-      else if (outMv) tags.push(`\\an5\\move(${px},${py},${px + Math.round(outMv[0] * W)},${py + Math.round(outMv[1] * H)},${durMs - a},${durMs})`);
+      else if (outMv) tags.push(`\\an5\\move(${px},${py},${px + Math.round(outMv[0] * W)},${py + Math.round(outMv[1] * H)},${durMs - aOut},${durMs})`);
       else tags.push(`\\an5\\pos(${px},${py})`);
       if (rot) tags.push(`\\org(${Math.round(org[0])},${Math.round(org[1])})${rot}`);
       const fin = ['fade', 'slide-up', 'slide-left', 'zoom', 'blur-in', 'slide-down', 'grow', 'spin-in'].includes(l.animIn) ? a : 0;
-      const fout = TEXT_OUT_FADES.has(l.animOut) ? a : 0;
+      const fout = TEXT_OUT_FADES.has(l.animOut) ? aOut : 0;
       if (fin || fout) tags.push(`\\fad(${fin},${fout})`);
       if (l.animIn === 'pop') tags.push(`\\fscx0\\fscy0\\t(0,${Math.round(a * 0.6)},\\fscx115\\fscy115)\\t(${Math.round(a * 0.6)},${a},\\fscx100\\fscy100)`);
       if (l.animIn === 'zoom') tags.push(`\\fscx60\\fscy60\\t(0,${a},\\fscx100\\fscy100)`);
       if (l.animIn === 'grow') tags.push(`\\fscx0\\fscy0\\t(0,${a},\\fscx100\\fscy100)`);
       if (l.animIn === 'blur-in') tags.push(`\\blur18\\t(0,${a},\\blur0)`);
       if (l.animIn === 'spin-in') tags.push(`${rot ? '' : `\\org(${Math.round(org[0])},${Math.round(org[1])})`}\\frz${(-(L.rot || 0) - 360).toFixed(2)}\\fscx0\\fscy0\\t(0,${a},\\frz${(-(L.rot || 0)).toFixed(2)}\\fscx100\\fscy100)`);
-      if (l.animOut === 'zoom') tags.push(`\\t(${durMs - a},${durMs},\\fscx0\\fscy0)`);
-      const o6 = durMs - Math.round(a * 0.4);
-      if (l.animOut === 'pop') tags.push(`\\t(${durMs - a},${o6},\\fscx115\\fscy115)\\t(${o6},${durMs},\\fscx0\\fscy0)`);
-      if (l.animOut === 'grow') tags.push(`\\t(${durMs - a},${durMs},\\fscx150\\fscy150)`);
-      if (l.animOut === 'blur') tags.push(`\\t(${durMs - a},${durMs},\\blur18)`);
-      if (l.animOut === 'spin') tags.push(`${rot ? '' : `\\org(${Math.round(org[0])},${Math.round(org[1])})`}\\t(${durMs - a},${durMs},\\frz${(-(L.rot || 0) + 360).toFixed(2)}\\fscx0\\fscy0)`);
+      if (l.animOut === 'zoom') tags.push(`\\t(${durMs - aOut},${durMs},\\fscx0\\fscy0)`);
+      const o6 = durMs - Math.round(aOut * 0.4);
+      if (l.animOut === 'pop') tags.push(`\\t(${durMs - aOut},${o6},\\fscx115\\fscy115)\\t(${o6},${durMs},\\fscx0\\fscy0)`);
+      if (l.animOut === 'grow') tags.push(`\\t(${durMs - aOut},${durMs},\\fscx150\\fscy150)`);
+      if (l.animOut === 'blur') tags.push(`\\t(${durMs - aOut},${durMs},\\blur18)`);
+      if (l.animOut === 'spin') tags.push(`${rot ? '' : `\\org(${Math.round(org[0])},${Math.round(org[1])})`}\\t(${durMs - aOut},${durMs},\\frz${(-(L.rot || 0) + 360).toFixed(2)}\\fscx0\\fscy0)`);
       return tags.join('');
     };
     const clean = (t) => String(t).replace(/[{}]/g, '').replace(/\\/g, '');
@@ -191,7 +275,10 @@ export function buildTextAss(rawLayers, meta) {
     const plan = L.smallCaps ? null : revealPlan(l, lines);
     const letters = L.smallCaps ? null : letterPlan(l, lines);
     const words = L.smallCaps ? null : wordPlan(l, lines);
-    const revealAss = (j, a1, a3) => plan[j].map(({ u, t }) => (t == null ? u : `{\\1a&HFF&\\3a&HFF&\\t(${Math.round(t * 1000)},${Math.round(t * 1000) + 1},\\1a${a1}\\3a${a3})}${u}`)).join('');
+    const revealAss = (j, a1, a3) => (SEG
+      // fatia: o que já apareceu até o começo dela fica visível; o resto, invisível
+      ? plan[j].map(({ u, t }) => (t == null || l.start + t <= SEG[0] + 1e-6 ? u : `{\\1a&HFF&\\3a&HFF&}${u}{\\1a${a1}\\3a${a3}}`)).join('')
+      : plan[j].map(({ u, t }) => (t == null ? u : `{\\1a&HFF&\\3a&HFF&\\t(${Math.round(t * 1000)},${Math.round(t * 1000) + 1},\\1a${a1}\\3a${a3})}${u}`)).join(''));
     // versalete: minúsculas viram maiúsculas menores (78%)
     const SC = 0.78;
     const runs = (line) => (L.smallCaps ? line.match(/[a-zà-ÿ]+|[^a-zà-ÿ]+/g) || [] : [line]);
@@ -208,6 +295,12 @@ export function buildTextAss(rawLayers, meta) {
     const org = [x, top + blockH / 2];
     const sh = L.shadow ? { dx: -Math.cos((L.shadowAngle * Math.PI) / 180) * L.shadowDist * H, dy: Math.sin((L.shadowAngle * Math.PI) / 180) * L.shadowDist * H } : null;
     const fillA = L.fill ? alpha(L.opacity) : '&HFF&';
+    // letra/palavra numa fatia: o quadro da animação dela no começo e no fim da fatia
+    const unitEnds = (frameFn, anim, t0u, d) => [SEG[0], SEG[1]].map((tt) => {
+      const f = frameFn(anim, Math.max(0, Math.min(1, (tt - t0u) / d)), l);
+      return { dx: (f.dx || 0) * W, dy: (f.dy || 0) * H, scale: f.scale, alpha: tt < t0u ? 0 : f.alpha, blur: (f.blur || 0) * H };
+    });
+    const emit = () => {
     if (L.bg && g.block && units.some((u) => u > 0)) {
       // fundo inteiro: uma forma do tamanho do bloco (+ a folga nos 4 lados), como o
       // "Background" do Premiere — a entrelinha não mexe nele além do próprio bloco
@@ -215,8 +308,8 @@ export function buildTextAss(rawLayers, meta) {
       const bh0 = blockH + 2 * g.padY * em;
       const shape = roundRect(bw0, bh0, g.r * Math.min(bw0, bh0) / 2);
       const cyB = top + blockH / 2;
-      if (sh) events.push(`Dialogue: ${i * 4},${assTime(l.start)},${assTime(l.end)},TBox,,0,0,0,,{${tagsAt(x + sh.dx, cyB + sh.dy, [org[0] + sh.dx, org[1] + sh.dy])}\\bord0\\shad0\\blur${(L.shadowBlur * H).toFixed(1)}\\1c${bgr(L.shadowColor)}&\\1a${alpha(L.shadowOpacity * L.opacity)}\\p1}${shape}`);
-      events.push(`Dialogue: ${i * 4 + 1},${assTime(l.start)},${assTime(l.end)},TBox,,0,0,0,,{${tagsAt(x, cyB, org)}\\bord0\\shad0\\1c${bgr(L.bgColor)}&\\1a${alpha(L.bgOpacity * L.opacity)}\\p1}${shape}`);
+      if (sh) events.push(`Dialogue: ${i * 4},${EV()},TBox,,0,0,0,,{${tagsAt(x + sh.dx, cyB + sh.dy, [org[0] + sh.dx, org[1] + sh.dy])}\\bord0\\shad0\\blur${(L.shadowBlur * H).toFixed(1)}\\1c${bgr(L.shadowColor)}&\\1a${alpha(L.shadowOpacity * L.opacity)}\\p1}${shape}`);
+      events.push(`Dialogue: ${i * 4 + 1},${EV()},TBox,,0,0,0,,{${tagsAt(x, cyB, org)}\\bord0\\shad0\\1c${bgr(L.bgColor)}&\\1a${alpha(L.bgOpacity * L.opacity)}\\p1}${shape}`);
     }
     lines.forEach((line, j) => {
       if (!line.trim()) return;
@@ -230,12 +323,12 @@ export function buildTextAss(rawLayers, meta) {
         // sombra: uma cópia por baixo, deslocada e desfocada (como a do Premiere)
         const blur = (L.shadowBlur * H).toFixed(1);
         const sa = alpha(L.shadowOpacity * L.opacity);
-        if (shape) events.push(`Dialogue: ${i * 4},${assTime(l.start)},${assTime(l.end)},TBox,,0,0,0,,{${tagsAt(cx + sh.dx, cy + sh.dy, [org[0] + sh.dx, org[1] + sh.dy])}\\bord0\\shad0\\blur${blur}\\1c${bgr(L.shadowColor)}&\\1a${sa}\\p1}${shape}`);
+        if (shape) events.push(`Dialogue: ${i * 4},${EV()},TBox,,0,0,0,,{${tagsAt(cx + sh.dx, cy + sh.dy, [org[0] + sh.dx, org[1] + sh.dy])}\\bord0\\shad0\\blur${blur}\\1c${bgr(L.shadowColor)}&\\1a${sa}\\p1}${shape}`);
         // (texto animado por letra/palavra: a sombra vai com cada letra/palavra, lá embaixo)
-        else if (!letters && !words) events.push(`Dialogue: ${i * 4},${assTime(l.start)},${assTime(l.end)},T${i},,0,0,0,,{${fsp}${tagsAt(cx + sh.dx, ty + sh.dy, [org[0] + sh.dx, org[1] + sh.dy])}\\blur${blur}\\1c${bgr(L.shadowColor)}&\\3c${bgr(L.shadowColor)}&\\1a${sa}\\3a${sa}}${plan ? revealAss(j, sa, sa) : lineAss(line)}`);
+        else if (!letters && !words) events.push(`Dialogue: ${i * 4},${EV()},T${i},,0,0,0,,{${fsp}${tagsAt(cx + sh.dx, ty + sh.dy, [org[0] + sh.dx, org[1] + sh.dy])}\\blur${blur}\\1c${bgr(L.shadowColor)}&\\3c${bgr(L.shadowColor)}&\\1a${sa}\\3a${sa}}${plan ? revealAss(j, sa, sa) : lineAss(line)}`);
       }
       if (shape) {
-        events.push(`Dialogue: ${i * 4 + 1},${assTime(l.start)},${assTime(l.end)},TBox,,0,0,0,,{${tagsAt(cx, cy, org)}\\bord0\\shad0\\1c${bgr(L.bgColor)}&\\1a${alpha(L.bgOpacity * L.opacity)}\\p1}${shape}`);
+        events.push(`Dialogue: ${i * 4 + 1},${EV()},TBox,,0,0,0,,{${tagsAt(cx, cy, org)}\\bord0\\shad0\\1c${bgr(L.bgColor)}&\\1a${alpha(L.bgOpacity * L.opacity)}\\p1}${shape}`);
       }
       // sombra de cada letra/palavra animada: a mesma pose, deslocada, na cor/opacidade da sombra
       const shU = sh ? { dx: sh.dx, dy: sh.dy, c: bgr(L.shadowColor), o: { op: L.shadowOpacity * L.opacity, blur: L.shadowBlur * H } } : null;
@@ -251,7 +344,13 @@ export function buildTextAss(rawLayers, meta) {
           if (!c || c.t == null || !ch.trim()) return;
           const fillC = bgr(L.fillColor);
           const outC = L.stroke ? bgr(L.strokeColor) : fillC;
-          if (LETTER_SAMPLED.includes(l.animIn)) {
+          if (SEG) {
+            // fatia do motion: a letra entra no tempo dela e anda junto com o texto
+            if (SEG[1] <= l.start + c.t) return;
+            const ex = unitEnds(letterFrame, l.animIn, l.start + c.t, c.d);
+            if (shU) events.push(`Dialogue: ${i * 4},${EV()},T${i},,0,0,0,,{${segTags(cxk + shU.dx, ty + shU.dy, [org[0] + shU.dx, org[1] + shU.dy], ex)}\\bord${bord}\\shad0\\blur${shU.o.blur.toFixed(1)}\\1c${shU.c}&\\3c${shU.c}&\\1a${alpha(shU.o.op)}\\3a${alpha(shU.o.op)}}${clean(ch)}`);
+            events.push(`Dialogue: ${i * 4 + 3},${EV()},T${i},,0,0,0,,{${segTags(cxk, ty, org, ex)}\\bord${bord}\\shad0\\1c${fillC}&\\3c${outC}&}${clean(ch)}`);
+          } else if (LETTER_SAMPLED.includes(l.animIn)) {
             // curva amostrada em passos (overshoot, desfoque): um evento por passo, com a pose do instante
             for (const st of letterSegments(l.animIn, c.d, 10, l)) {
               const t1 = st.t1 == null ? l.end : l.start + c.t + st.t1;
@@ -280,7 +379,12 @@ export function buildTextAss(rawLayers, meta) {
           if (w.t == null || !w.u.trim()) return;
           const fillC = bgr(L.fillColor);
           const outC = L.stroke ? bgr(L.strokeColor) : fillC;
-          if (WORD_SAMPLED.includes(l.animIn)) {
+          if (SEG) {
+            if (SEG[1] <= l.start + w.t) return;
+            const ex = unitEnds(wordFrame, l.animIn, l.start + w.t, w.d);
+            if (shU) events.push(`Dialogue: ${i * 4},${EV()},T${i},,0,0,0,,{${fsp}${segTags(cxw + shU.dx, ty + shU.dy, [org[0] + shU.dx, org[1] + shU.dy], ex)}\\bord${bord}\\shad0\\blur${shU.o.blur.toFixed(1)}\\1c${shU.c}&\\3c${shU.c}&\\1a${alpha(shU.o.op)}\\3a${alpha(shU.o.op)}}${wText}`);
+            events.push(`Dialogue: ${i * 4 + 3},${EV()},T${i},,0,0,0,,{${fsp}${segTags(cxw, ty, org, ex)}\\bord${bord}\\shad0\\1c${fillC}&\\3c${outC}&}${wText}`);
+          } else if (WORD_SAMPLED.includes(l.animIn)) {
             for (const st of wordSegments(l.animIn, w.d, 10, l)) {
               const t1 = st.t1 == null ? l.end : l.start + w.t + st.t1;
               if (shU) events.push(`Dialogue: ${i * 4},${assTime(l.start + w.t + st.t0)},${assTime(t1)},T${i},,0,0,0,,{${fsp}${letterPose(st.f, Math.round(cxw + shU.dx), Math.round(ty + shU.dy), H, W, shU.c, shU.c, bord, shU.o)}}${wText}`);
@@ -293,8 +397,18 @@ export function buildTextAss(rawLayers, meta) {
         });
         return;
       }
-      events.push(`Dialogue: ${i * 4 + 3},${assTime(l.start)},${assTime(l.end)},T${i},,0,0,0,,{${fsp}${tagsAt(cx, ty, org)}\\1a${fillA}\\3a${alpha(L.opacity)}}${plan ? revealAss(j, fillA, alpha(L.opacity)) : lineAss(line)}`);
+      events.push(`Dialogue: ${i * 4 + 3},${EV()},T${i},,0,0,0,,{${fsp}${tagsAt(cx, ty, org)}\\1a${fillA}\\3a${alpha(L.opacity)}}${plan ? revealAss(j, fillA, alpha(L.opacity)) : lineAss(line)}`);
     });
+    };
+    if (!moving) emit();
+    else {
+      for (const sl of motionSlices(l)) {
+        SEG = sl;
+        SEGP = [textPoseAt(l, sl[0]), textPoseAt(l, sl[1])];
+        emit();
+      }
+      SEG = null;
+    }
   });
   styles.push('Style: TBox,Arial,20,&H00000000,&H00000000,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1');
   return [

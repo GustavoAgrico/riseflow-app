@@ -43,6 +43,7 @@ import { layoutCaption } from '../../../shared/captionKeyword.js';
 import { captionCues, toSrt, toVtt, toTxt, skipMapper } from '../../../shared/captionExport.js';
 import { layerAt, upsertKey, shiftKf, KF_INTERPS, kfInterpOf, withInterp, cleanVolKeys, volDbAt, VOL_DB_MIN, VOL_DB_MAX } from '../../../shared/layerKeys.js';
 import { PACK_ITEMS, buildPackLayers, fontPackLook, textWidth } from '../../../shared/libraryPacks.js';
+import { textMotionPose, textLayerAt, textAnimDur, hasTextMotion, TEXT_MOTIONS, MOTION_PRESETS } from '../../../shared/textMotion.js';
 import { ELEMENT_ANIMS, ELEMENT_MOTIONS, elemAnimFrame, elemMotionAt, DECORATIVE_STICKERS, STICKER_CATEGORIES, ELEMENT_PRESETS } from '../../../shared/elementMotion.js';
 
 // Tempo no formato do player: 00:12
@@ -1543,6 +1544,22 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       const d = rangeDragRef.current;
       if (!d) return;
       const dt = (e.clientX - d.x0) / pps;
+      // grupo: o mesmo deslocamento nas outras camadas (sem passar do começo da sequência)
+      if (d.mode === 'move' && d.g0) {
+        const lo = d.lo ?? 0;
+        const len = d.end0 - d.start0;
+        const sn = snapSpan(snapRef.current, Math.max(lo, d.start0 + dt), len, d.key);
+        d.line = sn.line;
+        const minStart = Math.min(d.start0, ...Object.values(d.g0).map((v) => v[0]));
+        const delta = Math.max(lo - minStart, Math.max(lo, sn.start) - d.start0);
+        d.setList((list) => list.map((r) => {
+          if (r.key === d.key) return { ...r, start: +(d.start0 + delta).toFixed(2), end: +(d.end0 + delta).toFixed(2) };
+          const g = d.g0[r.key];
+          return g ? { ...r, start: +(g[0] + delta).toFixed(2), end: +(g[1] + delta).toFixed(2) } : r;
+        }));
+        setSnapLine(d.line ?? null);
+        return;
+      }
       d.setList((list) => list.map((r) => {
         if (r.key !== d.key) return r;
         const lo = d.lo ?? 0;
@@ -1616,7 +1633,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     e.preventDefault();
     // textos podem ir para o espaço antes do vídeo e passar do fim (a sequência cresce)
     const free = setList === setTextLayers;
-    rangeDragRef.current = { setList, key: r.key, mode, x0: e.clientX, start0: r.start, end0: r.end, lo: free ? -lead : 0, hi: free ? Infinity : null };
+    // camada de um grupo (modelo da biblioteca): mover no tempo leva o grupo inteiro junto
+    const g0 = free && mode === 'move' && r.group ? Object.fromEntries(textLayers.filter((x) => x.group === r.group && x.key !== r.key).map((x) => [x.key, [x.start, x.end]])) : null;
+    rangeDragRef.current = { setList, key: r.key, mode, x0: e.clientX, start0: r.start, end0: r.end, lo: free ? -lead : 0, hi: free ? Infinity : null, g0 };
     document.body.style.userSelect = 'none';
   }
 
@@ -3609,14 +3628,75 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   );
 
   // ── Textos livres (aba Texto) ──
-  const updateText = (key, patch) => setTextLayers((l) => l.map((x) => {
-    if (x.key !== key) return x;
-    const n = { ...x, ...patch };
-    // "Fundo" da aba Texto (contorno/caixa/sem fundo) manda de novo no contorno e na caixa
-    if ('box' in patch && !('stroke' in patch) && !('bg' in patch)) { delete n.stroke; delete n.bg; }
-    if ('boxColor' in patch && !('strokeColor' in patch) && !('bgColor' in patch)) { delete n.strokeColor; delete n.bgColor; }
-    return n;
-  }));
+  const updateText = (key, patch) => setTextLayers((list) => {
+    const me = list.find((x) => x.key === key);
+    if (!me) return list;
+    // grupo (modelo da biblioteca): mudar a posição de uma camada leva as outras junto
+    const moveGroup = me.group && !me.kf?.pos && ('x' in patch || 'y' in patch);
+    const gdx = moveGroup && 'x' in patch ? Number(patch.x) - Number(me.x ?? 0.5) : 0;
+    const gdy = moveGroup && 'y' in patch ? Number(patch.y) - Number(me.y ?? 0.5) : 0;
+    return list.map((x) => {
+      if (x.key !== key) {
+        if (moveGroup && x.group === me.group && !x.kf?.pos) return { ...x, x: +(Number(x.x ?? 0.5) + gdx).toFixed(4), y: +(Number(x.y ?? 0.5) + gdy).toFixed(4) };
+        return x;
+      }
+      const n = { ...x, ...patch };
+      // quadros-chave: com o cronômetro ligado, mexer na propriedade grava um quadro no playhead
+      if (x.kf) {
+        const rel = +Math.max(0, Math.min(x.end - x.start, curRef.current - x.start)).toFixed(3);
+        const now = textLayerAt(x, curRef.current);
+        const nk = { ...x.kf };
+        if (x.kf.pos?.length && ('x' in patch || 'y' in patch)) {
+          nk.pos = upsertKey(x.kf.pos, rel, [+Number(patch.x ?? now.x).toFixed(4), +Number(patch.y ?? now.y).toFixed(4)]);
+          n.x = x.x; n.y = x.y;
+        }
+        for (const p of ['scale', 'rot', 'opacity']) {
+          if (x.kf[p]?.length && p in patch) { nk[p] = upsertKey(x.kf[p], rel, +Number(patch[p]).toFixed(4)); n[p] = x[p]; }
+        }
+        n.kf = nk;
+      }
+      // "Fundo" da aba Texto (contorno/caixa/sem fundo) manda de novo no contorno e na caixa
+      if ('box' in patch && !('stroke' in patch) && !('bg' in patch)) { delete n.stroke; delete n.bg; }
+      if ('boxColor' in patch && !('strokeColor' in patch) && !('bgColor' in patch)) { delete n.strokeColor; delete n.bgColor; }
+      return n;
+    });
+  });
+  /**
+   * Cronômetro (quadros-chave) de uma propriedade do texto/forma — como o das mídias: liga com
+   * um quadro no playhead; ◆ põe/tira o quadro; ◀ ▶ vão ao anterior/próximo.
+   */
+  const textKfFor = (l) => (prop) => {
+    const tr = l.kf?.[prop] || [];
+    const rel = Math.max(0, Math.min(l.end - l.start, cur - l.start));
+    const now = textLayerAt(l, cur);
+    const N = textLook(now);
+    const valOf = { pos: [Number(now.x ?? 0.5), Number(now.y ?? 0.5)], scale: N.scale, rot: N.rot, opacity: N.opacity };
+    const on = tr.length > 0;
+    const here = tr.some((k) => Math.abs(k.t - rel) < 0.04);
+    const prev = [...tr].reverse().find((k) => k.t < rel - 0.04);
+    const next = tr.find((k) => k.t > rel + 0.04);
+    const setTrack = (list, extra = null) => setTextLayers((all) => all.map((x) => {
+      if (x.key !== l.key) return x;
+      const k = { ...(x.kf || {}) };
+      if (list?.length) k[prop] = list; else delete k[prop];
+      return { ...x, ...(extra || {}), kf: Object.keys(k).length ? k : undefined };
+    }));
+    return {
+      on,
+      here,
+      onToggle: () => {
+        if (!on) { setTrack([{ t: +rel.toFixed(3), v: valOf[prop] }]); return; }
+        if (tr.length > 1 && !window.confirm('Desligar a animação apaga os quadros-chave desta propriedade. Ela fica parada no valor de agora. Continuar?')) return;
+        const v = valOf[prop];
+        setTrack(null, prop === 'pos' ? { x: +v[0].toFixed(4), y: +v[1].toFixed(4) } : { [prop]: +Number(v).toFixed(4) });
+      },
+      onKey: () => setTrack(here ? tr.filter((k) => Math.abs(k.t - rel) >= 0.04) : upsertKey(tr, rel, valOf[prop])),
+      onPrev: prev ? () => seek(l.start + prev.t) : null,
+      onNext: next ? () => seek(l.start + next.t) : null,
+      // valor fixo animável (escala da forma): um quadro só no começo
+      setOne: (v) => setTrack(on ? upsertKey(tr, rel, v) : [{ t: 0, v }]),
+    };
+  };
   /** Ordem das camadas de texto/forma (como "Trazer para frente / Enviar para trás"). */
   function moveTextLayer(key, dir) {
     setTextLayers((l) => {
@@ -4231,8 +4311,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           ))}
         </div>
       );
-      if (l.kind === 'shape') return <ShapeProps l={l} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateText(l.key, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} />;
-      return <TextProps l={l} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateText(l.key, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} />;
+      const motionUi = <TextMotionSection l={l} up={(patch) => updateText(l.key, patch)} onUngroup={l.group ? () => setTextLayers((all) => all.map((x) => (x.group === l.group ? { ...x, group: undefined } : x))) : null} />;
+      if (l.kind === 'shape') return <ShapeProps l={l} now={textLayerAt(l, cur)} kf={textKfFor(l)} motionUi={motionUi} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateText(l.key, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} />;
+      return <TextProps l={l} now={textLayerAt(l, cur)} kf={textKfFor(l)} motionUi={motionUi} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateText(l.key, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} />;
     }
     // vídeo principal (V1). Como no Premiere, o Transformar é do CLIPE: com o vídeo dividido
     // (navalha ou montagem), vale só no pedaço selecionado (ou o do ponteiro). Por baixo são
@@ -4473,7 +4554,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           {/* o mesmo painel das Propriedades (como o Essential Graphics do Premiere): texto,
               transformar e Aparência (preenchimento, contorno, fundo com opacidade/tamanho/
               cantos e sombra) */}
-          <TextProps l={selTextItem} FW={FW} FH={FH} head={() => null} up={(patch) => updateText(selTextItem.key, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} />
+          <TextProps l={selTextItem} now={textLayerAt(selTextItem, cur)} kf={textKfFor(selTextItem)} FW={FW} FH={FH} head={() => null} up={(patch) => updateText(selTextItem.key, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')}
+            motionUi={<TextMotionSection l={selTextItem} up={(patch) => updateText(selTextItem.key, patch)} onUngroup={selTextItem.group ? () => setTextLayers((all) => all.map((x) => (x.group === selTextItem.group ? { ...x, group: undefined } : x))) : null} />} />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
             <CapRow label="Entrada"><Sel value={selTextItem.animIn} opts={Object.entries(TEXT_ANIMS_IN).map(([id, label]) => ({ id, label }))} onChange={(v) => updateText(selTextItem.key, { animIn: v })} /></CapRow>
             <CapRow label="Saída"><Sel value={selTextItem.animOut} opts={Object.entries(TEXT_ANIMS_OUT).map(([id, label]) => ({ id, label }))} onChange={(v) => updateText(selTextItem.key, { animOut: v })} /></CapRow>
@@ -5232,6 +5314,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     { id: 'trans', label: 'Transições', icon: '⧓' },
     { id: 'componentes', label: 'Componentes gráficos', icon: '▭' },
     { id: 'fontes', label: 'Fontes animadas', icon: 'Aa' },
+    { id: 'movimentos', label: 'Movimentos', icon: '∿' },
     { id: 'som', label: 'Sons', icon: '♪' },
     { id: 'camera', label: 'Câmera', icon: '⤢' },
     // efeitos de vídeo nas categorias do Premiere (como o painel do Film Impact)
@@ -5254,6 +5337,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   const fxLibrary = [
     // modelos prontos (títulos, componentes gráficos, fontes animadas): várias camadas de texto/forma
     ...PACK_ITEMS.map((p) => ({ cat: p.cat, kind: 'pack', id: p.id, label: p.label, anim: 'pack' })),
+    // movimento contínuo: vale no texto/forma/mídia selecionado (ou num texto novo)
+    ...MOTION_PRESETS.map((m) => ({ cat: 'movimentos', kind: 'motion', id: m.id, label: shortLabel(m.label), anim: 'motion' })),
     ...transOpts.map((o) => ({ cat: 'trans', kind: 'trans', id: o.id, label: shortLabel(o.label), anim: `tr-${o.id}` })),
     ...Object.entries(MOMENT_EFFECTS).map(([id, label]) => ({ cat: 'camera', kind: 'zoom', id, label: shortLabel(label), anim: `cam-${id}` })),
     ...Object.entries(VIDEO_FX).map(([id, label]) => ({ cat: VFX_GROUP[id] || 'luz', kind: 'vfx', id, label: shortLabel(label), anim: `fx-${id}` })),
@@ -5752,6 +5837,18 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         setSelText(nt.key);
         setSelKind('text');
       }
+    } else if (item.kind === 'motion') {
+      if (selKind === 'text' && selTextItem) {
+        updateText(selTextItem.key, { motion: item.id });
+      } else if (selKind === 'media' && selMediaItem && selMediaItem.kind !== 'audio') {
+        patchLayer(selMediaItem.key, { motion: item.id });
+      } else {
+        const { label: _l, ...tpl } = TEXT_TEMPLATES.simples;
+        const nt = { key: `t${Date.now()}`, ...tpl, text: 'Seu texto aqui', motion: item.id, start: +t.toFixed(2), end: +Math.min(dur, t + 3).toFixed(2) };
+        setTextLayers((l) => [...l, nt].sort((a, b) => a.start - b.start));
+        setSelText(nt.key);
+        setSelKind('text');
+      }
     } else if (item.kind === 'pack') {
       const look = item.cat === 'fontes' ? fontPackLook(item.id) : null;
       if (look && selTextItem && selTextItem.kind !== 'shape') {
@@ -5759,7 +5856,10 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         updateText(selTextItem.key, look);
       } else {
         const now = Date.now();
-        const add = buildPackLayers(item.id, { t, ar: FW / FH, maxEnd: dur }).map((l, i) => ({ key: `t${now}_${i}`, ...l }));
+        const built = buildPackLayers(item.id, { t, ar: FW / FH, maxEnd: dur });
+        // modelo com várias camadas: um grupo (move junto na prévia e na timeline)
+        const group = built.length > 1 ? `g${now}` : undefined;
+        const add = built.map((l, i) => ({ key: `t${now}_${i}`, ...l, ...(group ? { group } : {}) }));
         if (!add.length) return;
         // ordem estável: a forma de fundo fica atrás do texto que entra junto
         setTextLayers((l) => [...l, ...add].sort((a, b) => a.start - b.start));
@@ -6839,6 +6939,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                       </div>
                     ) : x.kind === 'pack' ? (
                       <PackThumb id={x.id} />
+                    ) : x.kind === 'motion' ? (
+                      <MotionThumb motion={x.id} />
                     ) : (
                       <>
                         <div className={`rf-fxi a-${x.anim}`} style={{ position: 'absolute', inset: 0, ...thumbFrame, filter: x.kind === 'vfx' ? VIDEO_FX_CSS[x.id] || undefined : undefined, transform: FX_THUMB_TF[x.id] }} />
@@ -9881,6 +9983,12 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                       {l.kind === 'shape'
                         ? <><span style={{ display: 'inline-block', width: 10, height: 8, border: '1.5px solid currentColor', borderRadius: l.shape === 'ellipse' ? '50%' : 2, background: l.color, flex: 'none' }} /> <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{SHAPES[l.shape]}</span></>
                         : <><Icon name="type" size={10} strokeWidth={2.4} /> <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{l.text.split('\n')[0]}</span></>}
+                      {l.motion && l.motion !== 'none' && <span title={`Movimento: ${TEXT_MOTIONS[l.motion] || l.motion}`} style={{ flex: 'none', color: '#22D3EE' }}>∿</span>}
+                      {l.group && <span title="Faz parte de um modelo (move junto)" style={{ flex: 'none', opacity: 0.7 }}>⧉</span>}
+                      {/* quadros-chave do texto/forma (◆) no tempo deles */}
+                      {[...new Set(Object.values(l.kf || {}).flat().map((k) => +k.t.toFixed(2)))].map((t) => (
+                        <span key={t} aria-hidden="true" style={{ position: 'absolute', left: W(l.start, l.start + t) - 4, bottom: 0, fontSize: 8, lineHeight: 1, color: '#FACC15', pointerEvents: 'none' }}>◆</span>
+                      ))}
                       <div onMouseDown={(e) => startRangeDrag(setTextLayers, l, 'left', e)} style={handleStyle('left')} />
                       <div onMouseDown={(e) => startRangeDrag(setTextLayers, l, 'right', e)} style={handleStyle('right')} />
                     </div>
@@ -10697,8 +10805,6 @@ function ChromaKeyDefs() {
     </svg>
   );
 }
-/** Duração da entrada/saída dos textos (a mesma ANIM_MS do render, em segundos). */
-const TEXT_ANIM_S = 0.35;
 /** Ajustes da camada na prévia (a mesma ideia do eq/hflip do render). */
 function layerCss(m) {
   const b = Number(m.bright || 0);
@@ -10764,7 +10870,9 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
   // editor só muda umas 4 vezes por segundo — a animação ia aos pulos na prévia).
   // na parte dos textos só entram as camadas "por cima" (objetos/rabiscos das cenas)
   const ofPart = (m) => (part === 'texts' ? m.above === true : part === 'media' ? !m.above : true);
-  const animated = (media || []).some((m) => ofPart(m) && (m.kf || m.motionScene || (m.motion && m.motion !== 'none') || (m.animIn && m.animIn !== 'none')));
+  // textos (entrada/saída, letras, quadros-chave, movimento) também seguem o relógio do vídeo
+  const animated = (media || []).some((m) => ofPart(m) && (m.kf || m.motionScene || (m.motion && m.motion !== 'none') || (m.animIn && m.animIn !== 'none')))
+    || (part !== 'media' && (texts || []).length > 0);
   const [liveT, setLiveT] = useState(null);
   useEffect(() => {
     if (!animated) { setLiveT(null); return undefined; }
@@ -10787,7 +10895,7 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
     .filter((m) => ofPart(m) && m.kind !== 'audio' && (m.previewUrl || m.motionScene) && T >= m.start && T < m.start + m.duration)
     .map((m) => layerAt(m, T)) // quadros-chave: posição/escala/giro/opacidade deste instante
     .sort((a, b) => (a.layer || 0) - (b.layer || 0));
-  const liveTexts = (part === 'media' ? [] : texts || []).filter((l) => cur >= l.start && cur < l.end);
+  const liveTexts = (part === 'media' ? [] : texts || []).filter((l) => T >= l.start && T < l.end);
   if (!visible.length && !liveTexts.length) return null;
   const start = (e, d) => { if (!editable) return; e.preventDefault(); e.stopPropagation(); dragRef.current = { ...d, x0: e.clientX, y0: e.clientY }; document.body.style.userSelect = 'none'; };
   const drawMedia = (m) => {
@@ -10858,6 +10966,12 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
       {visible.filter((m) => !m.above).map(drawMedia)}
       {liveTexts.map((l) => {
         const L = textLook(l);
+        // motion (quadros-chave + movimento contínuo): a mesma pose do render, aplicada como
+        // transformação do bloco em volta do centro dele
+        const PO = textMotionPose(l, T);
+        const moving = Math.abs(PO.dx) > 1e-4 || Math.abs(PO.dy) > 1e-4 || Math.abs(PO.scale - 1) > 1e-4 || Math.abs(PO.rot) > 0.01;
+        const moTf = moving ? ` translate(${(PO.dx * box.w).toFixed(1)}px, ${(PO.dy * box.h).toFixed(1)}px) scale(${PO.scale.toFixed(4)}) rotate(${PO.rot.toFixed(2)}deg)` : '';
+        const dragAt = textLayerAt(l, T); // arrastar parte de onde o quadro-chave deixou o texto agora
         if (l.kind === 'shape') {
           // forma (retângulo/elipse): as mesmas contas do render (texts.js)
           const on = editable && selText === l.key;
@@ -10868,17 +10982,17 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
           // câmera (camFrom → camTo, linear na duração da forma): mesma conta do render
           const camF = Number(l.camFrom) || 1;
           const camT = Number(l.camTo) || 1;
-          const camP = Math.max(0, Math.min(1, (cur - l.start) / Math.max(0.01, l.end - l.start)));
+          const camP = Math.max(0, Math.min(1, (T - l.start) / Math.max(0.01, l.end - l.start)));
           const camS = camF + (camT - camF) * camP;
           // entrada/saída da forma (esmaecer, esticar por um lado): as mesmas contas do render
-          const sf = shapeFrame(l, cur - l.start);
+          const sf = shapeFrame(l, T - l.start);
           const rv = sf.sx < 1 || sf.sy < 1;
           const shadows = [];
           if (sw) shadows.push(`0 0 0 ${sw}px ${L.strokeColor}`); // contorno por fora
           if (L.shadow) shadows.push(`${-Math.cos((L.shadowAngle * Math.PI) / 180) * L.shadowDist * box.h}px ${Math.sin((L.shadowAngle * Math.PI) / 180) * L.shadowDist * box.h}px ${L.shadowBlur * box.h * 2}px ${rgba(L.shadowColor, L.shadowOpacity)}`);
           return (
-            <div key={l.key} onPointerDown={(e) => start(e, { kind: 'text', key: l.key, ox: l.x, oy: l.y })}
-              style={{ position: 'absolute', left: `${l.x * 100}%`, top: `${l.y * 100}%`, width: bw, height: bh, transform: `translate(-50%, -50%)${camS !== 1 ? ` scale(${camS})` : ''}${L.rot ? ` rotate(${L.rot}deg)` : ''}${rv ? ` scale(${sf.sx}, ${sf.sy})` : ''}`, transformOrigin: rv ? sf.origin : undefined, opacity: L.opacity * sf.alpha,
+            <div key={l.key} onPointerDown={(e) => start(e, { kind: 'text', key: l.key, ox: dragAt.x, oy: dragAt.y })}
+              style={{ position: 'absolute', left: `${l.x * 100}%`, top: `${l.y * 100}%`, width: bw, height: bh, transform: `translate(-50%, -50%)${moTf}${camS !== 1 ? ` scale(${camS})` : ''}${L.rot ? ` rotate(${L.rot}deg)` : ''}${rv ? ` scale(${sf.sx}, ${sf.sy})` : ''}`, transformOrigin: rv ? sf.origin : undefined, opacity: L.opacity * sf.alpha * PO.alpha,
                 background: L.fill ? L.fillColor : 'transparent', borderRadius: l.shape === 'ellipse' ? '50%' : (Number(l.radius) || 0) * Math.min(bw, bh) / 2, boxShadow: shadows.join(', ') || undefined,
                 pointerEvents: editable ? 'auto' : 'none', cursor: editable ? 'move' : 'default', outline: on ? '2px dashed #E8A020' : 'none', outlineOffset: 4 + sw }}>
               {on && (
@@ -10895,7 +11009,7 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
         // uma caixa por linha (do tamanho do texto), com a folga e os cantos escolhidos — a
         // mesma conta do render (textBoxMetrics/textLook)
         const g = textBoxMetrics(l);
-        const lines = textShown(l.count ? { ...l, text: countText(l, cur - l.start) } : l).split('\n');
+        const lines = textShown(l.count ? { ...l, text: countText(l, T - l.start) } : l).split('\n');
         const plan = L.smallCaps ? null : revealPlan(l, lines);
         // animações por letra: cada letra recebe o seu progresso no tempo atual (igual ao render)
         const letters = L.smallCaps ? null : letterPlan(l, lines);
@@ -10907,14 +11021,14 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
         const ty = L.valign === 'top' ? '0%' : L.valign === 'bottom' ? '-100%' : '-50%';
         const shift = L.baseline * box.h + (L.script === 'super' ? -0.33 * emBase : L.script === 'sub' ? 0.12 * emBase : 0);
         // saída do texto (descer, estourar, desfocar, girar…): as mesmas contas do render
-        const outA = Math.min(TEXT_ANIM_S, (l.end - l.start) / 3);
+        const { inS, outS } = textAnimDur(l); // duração da entrada/saída (a escolhida ou 0,35 s)
         const SIMPLE_IN = ['fade', 'pop', 'zoom', 'slide-up', 'slide-left', 'blur-in', 'slide-down', 'grow', 'spin-in'];
-        const of = l.animOut && l.animOut !== 'none' && cur > l.end - outA ? textOutFrame(l.animOut, (cur - (l.end - outA)) / outA)
-          : SIMPLE_IN.includes(l.animIn) && cur < l.start + outA ? textInFrame(l.animIn, (cur - l.start) / outA) : null;
+        const of = l.animOut && l.animOut !== 'none' && outS > 0 && T > l.end - outS ? textOutFrame(l.animOut, (T - (l.end - outS)) / outS)
+          : SIMPLE_IN.includes(l.animIn) && inS > 0 && T < l.start + inS ? textInFrame(l.animIn, (T - l.start) / inS) : null;
         const outTf = of ? ` translate(${(of.dx * box.w).toFixed(1)}px, ${(of.dy * box.h).toFixed(1)}px)${of.scale !== 1 ? ` scale(${of.scale.toFixed(3)})` : ''}${of.rot ? ` rotate(${of.rot.toFixed(1)}deg)` : ''}` : '';
         return (
-          <div key={l.key} onPointerDown={(e) => start(e, { kind: 'text', key: l.key, ox: l.x, oy: l.y })}
-            style={{ position: 'absolute', left: `${l.x * 100}%`, top: `${l.y * 100}%`, transform: `translate(-50%, ${ty}) translateY(${shift}px)${L.rot ? ` rotate(${L.rot}deg)` : ''}${outTf}`, opacity: L.opacity * (of ? of.alpha : 1), ...(of?.blur ? { filter: `blur(${(of.blur * box.h / 1080).toFixed(1)}px)` } : {}),
+          <div key={l.key} onPointerDown={(e) => start(e, { kind: 'text', key: l.key, ox: dragAt.x, oy: dragAt.y })}
+            style={{ position: 'absolute', left: `${l.x * 100}%`, top: `${l.y * 100}%`, transform: `translate(-50%, ${ty}) translateY(${shift}px)${moTf}${L.rot ? ` rotate(${L.rot}deg)` : ''}${outTf}`, opacity: L.opacity * (of ? of.alpha : 1) * PO.alpha, ...(of?.blur ? { filter: `blur(${(of.blur * box.h / 1080).toFixed(1)}px)` } : {}),
               ...(L.bg && g.block ? { background: rgba(L.bgColor, L.bgOpacity), padding: `${g.padY * px}px ${g.padX * px}px`, borderRadius: g.r * (lines.length * TEXT_LINE_H * px + (lines.length - 1) * L.leading * box.h + 2 * g.padY * px) / 2, ...(sh ? { boxShadow: `${sh.dx}px ${sh.dy}px ${sh.b}px ${sh.c}` } : null) } : null),
               display: 'flex', flexDirection: 'column', alignItems: L.align === 'right' ? 'flex-end' : L.align === 'center' || L.align === 'justify-center' ? 'center' : 'flex-start', lineHeight: TEXT_LINE_H,
               fontFamily: `'${f.family}'`, fontWeight: f.bold === false && !L.bold ? 400 : 700, fontStyle: L.italic ? 'italic' : 'normal', fontSize: px,
@@ -10931,20 +11045,20 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
                   WebkitTextStroke: sw ? `${Math.max(0.5, sw)}px ${L.strokeColor}` : undefined, paintOrder: 'stroke fill' }}>{letters
                     ? letters[j].map((p, k) => {
                       if (p.t == null) return <span key={k}>{p.u}</span>;
-                      const f = letterFrame(l.animIn, Math.max(0, Math.min(1, (cur - l.start - p.t) / p.d)), l);
+                      const f = letterFrame(l.animIn, Math.max(0, Math.min(1, (T - l.start - p.t) / p.d)), l);
                       const tr = [f.dx ? `translateX(${f.dx * box.w}px)` : '', f.dy ? `translateY(${f.dy * box.h}px)` : '', f.scale !== 1 ? `scale(${f.scale})` : ''].filter(Boolean).join(' ');
-                      return <span key={k} style={{ display: 'inline-block', opacity: cur - l.start < p.t ? 0 : f.alpha, transform: tr || undefined, filter: f.blur ? `blur(${f.blur * box.h}px)` : undefined }}>{p.u}</span>;
+                      return <span key={k} style={{ display: 'inline-block', opacity: T - l.start < p.t ? 0 : f.alpha, transform: tr || undefined, filter: f.blur ? `blur(${f.blur * box.h}px)` : undefined }}>{p.u}</span>;
                     })
                     : wordsP
                     ? wordsP[j].map((p, k) => {
                       if (p.t == null) return <span key={k}>{p.u}</span>;
-                      const f = wordFrame(l.animIn, Math.max(0, Math.min(1, (cur - l.start - p.t) / p.d)), l);
+                      const f = wordFrame(l.animIn, Math.max(0, Math.min(1, (T - l.start - p.t) / p.d)), l);
                       const tr = [f.dx ? `translateX(${f.dx * box.w}px)` : '', f.dy ? `translateY(${f.dy * box.h}px)` : '', f.scale !== 1 ? `scale(${f.scale})` : ''].filter(Boolean).join(' ');
-                      return <span key={k} style={{ display: 'inline-block', opacity: cur - l.start < p.t ? 0 : f.alpha, transform: tr || undefined, filter: f.blur ? `blur(${f.blur * box.h}px)` : undefined }}>{p.u}</span>;
+                      return <span key={k} style={{ display: 'inline-block', opacity: T - l.start < p.t ? 0 : f.alpha, transform: tr || undefined, filter: f.blur ? `blur(${f.blur * box.h}px)` : undefined }}>{p.u}</span>;
                     })
                     : plan
                     // máquina de escrever / palavra por palavra: o que ainda não chegou fica invisível (mesmo lugar)
-                    ? plan[j].map((p, k) => <span key={k} style={p.t != null && cur - l.start < p.t ? { opacity: 0 } : undefined}>{p.u}</span>)
+                    ? plan[j].map((p, k) => <span key={k} style={p.t != null && T - l.start < p.t ? { opacity: 0 } : undefined}>{p.u}</span>)
                     : ln || ' '}</div>
               );
             })}
@@ -11665,8 +11779,11 @@ function AlignIcon({ kind }) {
  * Texto (fonte, estilo, tamanho, alinhamento, espaçamentos) e Aparência (preenchimento,
  * contorno, fundo e sombra). Tudo igual no vídeo exportado (textLook no render).
  */
-function TextProps({ l, FW, FH, head, up, hidden, onEye, order = null }) {
+function TextProps({ l, FW, FH, head, up, hidden, onEye, order = null, now = null, kf = null, motionUi = null }) {
   const L = textLook(l);
+  const N = textLook(now || l); // valores no playhead (com os quadros-chave)
+  const nx = (now || l).x ?? 0.5;
+  const ny = (now || l).y ?? 0.5;
   const custom = useCustomFonts();
   const tb = (on) => ({ minWidth: 28, height: 26, padding: '0 6px', borderRadius: 5, border: `1px solid ${on ? '#2D8CFF' : C.border}`, background: on ? 'rgba(45,140,255,0.22)' : 'rgba(255,255,255,0.03)', color: on ? '#fff' : C.muted, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 });
   const check = (on, onChange, label) => (
@@ -11707,17 +11824,18 @@ function TextProps({ l, FW, FH, head, up, hidden, onEye, order = null }) {
           style={{ flex: 1, resize: 'vertical', background: 'transparent', border: 'none', color: C.text, fontSize: 12.5, fontFamily: 'inherit', lineHeight: 1.45, outline: 'none' }} />
       </div>
       {order}
-      <PropSection title="Transformar" onReset={() => up({ x: 0.5, y: 0.5, scale: 1, rot: 0, opacity: 1 })}>
-        <PropRow label="Posição">
+      <PropSection title="Transformar" onReset={() => up({ x: 0.5, y: 0.5, scale: 1, rot: 0, opacity: 1, kf: undefined })}>
+        <PropRow label="Posição" kf={kf?.('pos')}>
           <span style={{ display: 'inline-flex', gap: 10 }}>
-            <ScrubNum value={(l.x ?? 0.5) * FW} step={2} suffix=" X" onChange={(v) => up({ x: +Math.max(0, Math.min(1, v / FW)).toFixed(4) })} />
-            <ScrubNum value={(l.y ?? 0.5) * FH} step={2} suffix=" Y" onChange={(v) => up({ y: +Math.max(0, Math.min(1, v / FH)).toFixed(4) })} />
+            <ScrubNum value={nx * FW} step={2} suffix=" X" onChange={(v) => up({ x: +Math.max(0, Math.min(1, v / FW)).toFixed(4), y: +ny.toFixed(4) })} />
+            <ScrubNum value={ny * FH} step={2} suffix=" Y" onChange={(v) => up({ x: +nx.toFixed(4), y: +Math.max(0, Math.min(1, v / FH)).toFixed(4) })} />
           </span>
         </PropRow>
-        <PropRow label="Escala"><ScrubNum value={L.scale * 100} step={0.5} min={10} max={500} decimals={1} suffix=" %" onChange={(v) => up({ scale: +(v / 100).toFixed(4) })} /></PropRow>
-        <PropRow label="Rotação"><ScrubNum value={L.rot} step={0.5} min={-3600} max={3600} decimals={1} suffix=" °" onChange={(v) => up({ rot: +v.toFixed(2) })} /></PropRow>
-        <PropRow label="Opacidade"><ScrubNum value={L.opacity * 100} step={0.5} min={0} max={100} decimals={1} suffix=" %" onChange={(v) => up({ opacity: +(v / 100).toFixed(4) })} /></PropRow>
+        <PropRow label="Escala" kf={kf?.('scale')}><ScrubNum value={N.scale * 100} step={0.5} min={10} max={300} decimals={1} suffix=" %" onChange={(v) => up({ scale: +(v / 100).toFixed(4) })} /></PropRow>
+        <PropRow label="Rotação" kf={kf?.('rot')}><ScrubNum value={N.rot} step={0.5} min={-720} max={720} decimals={1} suffix=" °" onChange={(v) => up({ rot: +v.toFixed(2) })} /></PropRow>
+        <PropRow label="Opacidade" kf={kf?.('opacity')}><ScrubNum value={N.opacity * 100} step={0.5} min={0} max={100} decimals={1} suffix=" %" onChange={(v) => up({ opacity: +(v / 100).toFixed(4) })} /></PropRow>
       </PropSection>
+      {motionUi}
       <PropSection title="Texto" onReset={() => up({ bold: false, italic: false, caps: false, smallCaps: false, underline: false, script: null, align: 'center', valign: 'center', tracking: 0, leading: 0, baseline: 0 })}>
         <select value={curF.fam} onChange={(e) => { const f = all.find((x) => x.fam === e.target.value); if (f) up({ font: f.id, fontStyle: null }); }} style={sel} aria-label="Fonte">
           {families.map((f) => <option key={f.fam} value={f.fam}>{f.fam}</option>)}
@@ -11848,6 +11966,32 @@ const packKf = (anim) => {
   if (/subir|slide-up|slide-down|words/.test(a)) return 'rfPkU';
   return 'rfPkF';
 };
+/** Miniatura de um movimento contínuo: um selo "Aa" que, com o mouse em cima, faz o movimento
+ *  (as mesmas contas do texto/forma na prévia e no render). */
+function MotionThumb({ motion }) {
+  const ref = useRef(null);
+  const raf = useRef(0);
+  const stop = () => { cancelAnimationFrame(raf.current); if (ref.current) ref.current.style.transform = 'translate(-50%, -50%)'; if (ref.current) ref.current.style.opacity = '1'; };
+  const play = () => {
+    const t0 = performance.now();
+    const step = () => {
+      const p = textMotionPose({ motion, start: 0, end: 60, x: 0.5, y: 0.5 }, (performance.now() - t0) / 1000);
+      const el = ref.current;
+      if (el) {
+        el.style.transform = `translate(-50%, -50%) translate(${(p.dx * 160 * 2).toFixed(1)}px, ${(p.dy * 90 * 2).toFixed(1)}px) scale(${p.scale.toFixed(3)}) rotate(${p.rot.toFixed(1)}deg)`;
+        el.style.opacity = String(p.alpha);
+      }
+      raf.current = requestAnimationFrame(step);
+    };
+    raf.current = requestAnimationFrame(step);
+  };
+  useEffect(() => () => cancelAnimationFrame(raf.current), []);
+  return (
+    <div onMouseEnter={play} onMouseLeave={stop} style={{ position: 'absolute', inset: 0, background: 'linear-gradient(135deg, #1e293b, #0f172a)' }}>
+      <div ref={ref} style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', padding: '4px 10px', borderRadius: 7, background: '#FF6B35', color: '#fff', font: '800 15px/1 Poppins, sans-serif', boxShadow: '0 4px 14px rgba(0,0,0,0.4)' }}>Aa</div>
+    </div>
+  );
+}
 function PackThumb({ id }) {
   const layers = useMemo(() => buildPackLayers(id, { t: 0, ar: 16 / 9 }), [id]);
   // amplia o conteúdo para preencher o cartão (o quadro de verdade tem muito espaço vazio)
@@ -11908,8 +12052,41 @@ function PackThumb({ id }) {
     </div>
   );
 }
-function ShapeProps({ l, FW, FH, head, up, hidden, onEye, order = null }) {
+/**
+ * Movimento do texto/forma (Propriedades): movimento contínuo (os mesmos das mídias) com
+ * velocidade e intensidade, e a duração da entrada e da saída. Grupo: desagrupar.
+ */
+function TextMotionSection({ l, up, onUngroup = null }) {
+  const on = l.motion && l.motion !== 'none';
+  const { inS, outS } = textAnimDur(l);
+  return (
+    <PropSection title="Movimento" onReset={() => up({ motion: undefined, motionSpeed: undefined, motionAmp: undefined, animInDur: undefined, animOutDur: undefined })}>
+      <PropRow label="Contínuo">
+        <Sel value={on ? l.motion : 'none'} opts={Object.entries(TEXT_MOTIONS).map(([id, label]) => ({ id, label }))} onChange={(v) => up({ motion: v === 'none' ? undefined : v })} />
+      </PropRow>
+      {on && (
+        <>
+          <PropRow label="Velocidade"><ScrubNum value={(Number(l.motionSpeed) || 1) * 100} step={1} min={25} max={300} suffix=" %" onChange={(v) => up({ motionSpeed: +(v / 100).toFixed(2) })} /></PropRow>
+          <PropRow label="Intensidade"><ScrubNum value={(Number(l.motionAmp) || 1) * 100} step={1} min={20} max={200} suffix=" %" onChange={(v) => up({ motionAmp: +(v / 100).toFixed(2) })} /></PropRow>
+        </>
+      )}
+      <PropRow label="Entrada (s)"><ScrubNum value={inS} step={0.05} min={0.1} max={3} decimals={2} suffix=" s" onChange={(v) => up({ animInDur: +v.toFixed(2) })} /></PropRow>
+      <PropRow label="Saída (s)"><ScrubNum value={outS} step={0.05} min={0.1} max={3} decimals={2} suffix=" s" onChange={(v) => up({ animOutDur: +v.toFixed(2) })} /></PropRow>
+      {onUngroup && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: C.faint }}>
+          <span style={{ flex: 1 }}>Faz parte de um modelo: arrastar move as camadas juntas.</span>
+          <button onClick={onUngroup} style={{ ...miniBtn(false, false) }}>Desagrupar</button>
+        </div>
+      )}
+    </PropSection>
+  );
+}
+function ShapeProps({ l, FW, FH, head, up, hidden, onEye, order = null, now = null, kf = null, motionUi = null }) {
   const L = textLook(l);
+  const N = textLook(now || l); // valores no playhead (com os quadros-chave)
+  const nx = (now || l).x;
+  const ny = (now || l).y;
+  const kScale = kf?.('scale');
   const px = (frac) => frac * FH;
   const check = (on, onChange) => <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />;
   const slider = (label, value, min, max, step, onChange, shown) => (
@@ -11931,25 +12108,27 @@ function ShapeProps({ l, FW, FH, head, up, hidden, onEye, order = null }) {
         </span>
       </div>
       {order}
-      <PropSection title="Transformar" onReset={() => up({ x: 0.5, y: 0.5, rot: 0, opacity: 1 })}>
-        <PropRow label="Posição">
+      <PropSection title="Transformar" onReset={() => up({ x: 0.5, y: 0.5, rot: 0, opacity: 1, kf: undefined })}>
+        <PropRow label="Posição" kf={kf?.('pos')}>
           <span style={{ display: 'inline-flex', gap: 10 }}>
-            <ScrubNum value={l.x * FW} step={2} suffix=" X" onChange={(v) => up({ x: +Math.max(-0.5, Math.min(1.5, v / FW)).toFixed(4) })} />
-            <ScrubNum value={l.y * FH} step={2} suffix=" Y" onChange={(v) => up({ y: +Math.max(-0.5, Math.min(1.5, v / FH)).toFixed(4) })} />
+            <ScrubNum value={nx * FW} step={2} suffix=" X" onChange={(v) => up({ x: +Math.max(-0.5, Math.min(1.5, v / FW)).toFixed(4), y: +ny.toFixed(4) })} />
+            <ScrubNum value={ny * FH} step={2} suffix=" Y" onChange={(v) => up({ x: +nx.toFixed(4), y: +Math.max(-0.5, Math.min(1.5, v / FH)).toFixed(4) })} />
           </span>
         </PropRow>
+        <PropRow label="Escala" kf={kScale}><ScrubNum value={N.scale * 100} step={0.5} min={10} max={300} decimals={1} suffix=" %" onChange={(v) => (kScale?.on ? up({ scale: +(v / 100).toFixed(4) }) : kScale?.setOne(+(v / 100).toFixed(4)))} /></PropRow>
         <PropRow label="Tamanho">
           <span style={{ display: 'inline-flex', gap: 10 }}>
             <ScrubNum value={l.w * FW} step={2} min={2} suffix=" L" onChange={(v) => up({ w: +Math.max(0.005, v / FW).toFixed(4) })} />
             <ScrubNum value={l.h * FH} step={2} min={2} suffix=" A" onChange={(v) => up({ h: +Math.max(0.005, v / FH).toFixed(4) })} />
           </span>
         </PropRow>
-        <PropRow label="Rotação"><ScrubNum value={L.rot} step={0.5} min={-3600} max={3600} decimals={1} suffix=" °" onChange={(v) => up({ rot: +v.toFixed(2) })} /></PropRow>
-        <PropRow label="Opacidade"><ScrubNum value={L.opacity * 100} step={0.5} min={0} max={100} decimals={1} suffix=" %" onChange={(v) => up({ opacity: +(v / 100).toFixed(4) })} /></PropRow>
+        <PropRow label="Rotação" kf={kf?.('rot')}><ScrubNum value={N.rot} step={0.5} min={-720} max={720} decimals={1} suffix=" °" onChange={(v) => up({ rot: +v.toFixed(2) })} /></PropRow>
+        <PropRow label="Opacidade" kf={kf?.('opacity')}><ScrubNum value={N.opacity * 100} step={0.5} min={0} max={100} decimals={1} suffix=" %" onChange={(v) => up({ opacity: +(v / 100).toFixed(4) })} /></PropRow>
         <PropRow label="Entrada">
           <Sel value={l.reveal || ''} opts={[{ id: '', label: 'Esmaecer (fade)' }, ...Object.entries(SHAPE_REVEALS).map(([id, label]) => ({ id, label }))]} onChange={(v) => up({ reveal: v || undefined })} />
         </PropRow>
       </PropSection>
+      {motionUi}
       <PropSection title="Aparência" onReset={() => up({ fill: true, stroke: false, shadow: false, radius: 0 })}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><b style={{ fontSize: 12, width: 92 }}>Preenchimento</b>{check(L.fill, (v) => up({ fill: v }))}<ColorField value={L.fillColor} title="Cor da forma" size={20} onChange={(h) => up({ color: h })} /></div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>

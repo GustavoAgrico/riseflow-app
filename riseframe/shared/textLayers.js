@@ -3,6 +3,7 @@ const hasNum = (v) => v != null && Number.isFinite(Number(v));
 // Texto livre na timeline (como o "Texto" do CapCut) e efeitos de vídeo por momento.
 // Compartilhado pelo site (editor + prévia) e pelo servidor (render).
 import { isFontStyle } from './captionStyle.js';
+import { textAnimDur, cleanTextMotionFields, hasTextMotion } from './textMotion.js';
 
 /** Animações de entrada e saída de um texto. */
 export const TEXT_ANIMS_IN = {
@@ -466,7 +467,9 @@ export function expandCounterLayers(layers, steps = 12) {
       // entraria de novo com a animação e o contador piscaria no vídeo final)
       const first = !out.some((x) => x.countOf === l);
       const last = t1 >= dur - 1e-6;
-      out.push({ ...l, count: false, countOf: l, text: countText(l, t0), start: +(l.start + t0).toFixed(3), end: +(l.start + t1).toFixed(3), ...(first ? {} : { animIn: 'none' }), ...(last ? {} : { animOut: 'none' }) });
+      out.push({ ...l, count: false, countOf: l, text: countText(l, t0), start: +(l.start + t0).toFixed(3), end: +(l.start + t1).toFixed(3), ...(first ? {} : { animIn: 'none' }), ...(last ? {} : { animOut: 'none' }),
+        // com motion, a pose e a entrada/saída contam do começo/fim da camada original
+        ...(hasTextMotion(l) ? { motionStart: l.start, motionEnd: l.end } : {}) });
     }
   }
   for (const x of out) delete x.countOf;
@@ -493,11 +496,11 @@ export const SHAPE_ANIM_MS = 350;
  */
 export function shapeFrame(l, t) {
   const len = Math.max(0, (Number(l.end) || 0) - (Number(l.start) || 0));
-  const a = Math.min(SHAPE_ANIM_MS, Math.floor((len * 1000) / 3)) / 1000;
+  // duração da entrada/saída: a escolhida na forma (animInDur/animOutDur) ou 0,35 s
+  const { inS, outS } = textAnimDur(l);
   const f = { alpha: 1, sx: 1, sy: 1, origin: 'center' };
-  if (!(a > 0)) return f;
-  const pin = Math.max(0, Math.min(1, t / a));
-  const pout = Math.max(0, Math.min(1, (len - t) / a));
+  const pin = inS > 0 ? Math.max(0, Math.min(1, t / inS)) : 1;
+  const pout = outS > 0 ? Math.max(0, Math.min(1, (len - t) / outS)) : 1;
   const cam = (Number(l.camFrom) || 1) !== 1 || (Number(l.camTo) || 1) !== 1;
   const rv = !cam && Object.hasOwn(SHAPE_REVEALS, l.reveal) ? l.reveal : null;
   if (!rv && ['fade', 'slide-up', 'slide-left', 'zoom'].includes(l.animIn)) f.alpha *= pin;
@@ -532,6 +535,8 @@ function cleanShape(l) {
     // câmera da forma: escala de camFrom a camTo na duração (1 = parada)
     ...(l.camFrom != null || l.camTo != null ? { camFrom: num(l.camFrom, 0.5, 2, 1), camTo: num(l.camTo, 0.5, 2, 1) } : {}),
     ...pickLook({ ...l, bg: undefined }),
+    // quadros-chave, movimento contínuo, duração da entrada/saída e grupo (shared/textMotion.js)
+    ...cleanTextMotionFields(l),
   };
 }
 
@@ -578,6 +583,8 @@ export function cleanTextLayers(raw, fonts = null, max = 30) {
       // animação por palavra: duração e atraso (distância e overshoot são os mesmos das letras)
       ...(hasNum(l.wordDur) ? { wordDur: num(l.wordDur, 0.15, 2, 0.5) } : {}),
       ...(hasNum(l.wordGap) ? { wordGap: num(l.wordGap, 0, 0.5, 0.1) } : {}),
+      // quadros-chave, movimento contínuo, duração da entrada/saída e grupo (shared/textMotion.js)
+      ...cleanTextMotionFields(l),
     });
     if (out.length >= max) break;
   }
