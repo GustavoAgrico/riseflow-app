@@ -43,7 +43,7 @@ import { layoutCaption } from '../../../shared/captionKeyword.js';
 import { captionCues, toSrt, toVtt, toTxt, skipMapper } from '../../../shared/captionExport.js';
 import { layerAt, upsertKey, shiftKf, KF_INTERPS, kfInterpOf, withInterp, cleanVolKeys, volDbAt, VOL_DB_MIN, VOL_DB_MAX } from '../../../shared/layerKeys.js';
 import { PACK_ITEMS, buildPackLayers, fontPackLook, textWidth } from '../../../shared/libraryPacks.js';
-import { textMotionPose, textLayerAt, textAnimDur, hasTextMotion, TEXT_MOTIONS, MOTION_PRESETS, ANIM_PRESETS, animOf, animPatch, beatTimes, pulseScaleKeys, alignLayers, ALIGN_MODES, motionPath } from '../../../shared/textMotion.js';
+import { textMotionPose, textLayerAt, textAnimDur, hasTextMotion, TEXT_MOTIONS, MOTION_PRESETS, ANIM_PRESETS, animOf, animPatch, beatTimes, pulseScaleKeys, alignLayers, ALIGN_MODES, motionPath, toggleCurveKey, setCurveHandle, sharedPatch } from '../../../shared/textMotion.js';
 import { ELEMENT_ANIMS, ELEMENT_MOTIONS, elemAnimFrame, elemMotionAt, DECORATIVE_STICKERS, STICKER_CATEGORIES, ELEMENT_PRESETS } from '../../../shared/elementMotion.js';
 
 // Tempo no formato do player: 00:12
@@ -3707,6 +3707,40 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       return { ...l, kf: { ...l.kf, pos } };
     }));
   }
+  /** Alças de curva do caminho: duplo clique liga/desliga; arrastar muda (espelhada, ou livre com Alt). */
+  function editTextPath(key, fn) {
+    setTextLayers((all) => all.map((l) => (l.key === key && l.kf?.pos ? { ...l, kf: { ...l.kf, pos: fn(l.kf.pos) } } : l)));
+  }
+  const pathOps = {
+    pos: setTextKfPos,
+    curve: (key, i) => editTextPath(key, (tr) => toggleCurveKey(tr, i)),
+    handle: (key, i, side, d, free) => editTextPath(key, (tr) => setCurveHandle(tr, i, side, d, free)),
+  };
+  /** Clique numa camada da prévia: seleciona (dentro da seleção múltipla, mantém o grupo). */
+  function pickText(k) {
+    if (!selTexts.includes(k)) setSelText(k);
+    setSelKind('text');
+  }
+  /** Laço na prévia (Shift+arrastar no vazio): junta as camadas tocadas à seleção. */
+  function marqueeTexts(keys) {
+    if (!keys.length) return;
+    const base = selTexts.length ? selTexts : selKind === 'text' && selText ? [selText] : [];
+    const next = [...new Set([...base, ...keys])];
+    setSelTexts(next);
+    setSelText(next[next.length - 1]);
+    setSelKind('text');
+    setTab('propriedades');
+  }
+  /** Propriedades com várias selecionadas: o estilo vale para todas do mesmo tipo (texto ou forma). */
+  function updateTextAll(l, patch) {
+    updateText(l.key, patch);
+    const sp = sharedPatch(patch);
+    if (selTexts.length < 2 || !selTexts.includes(l.key) || !Object.keys(sp).length) return;
+    for (const k of selTexts) {
+      const o = k !== l.key && textLayers.find((x) => x.key === k);
+      if (o && (o.kind === 'shape') === (l.kind === 'shape')) updateText(k, sp);
+    }
+  }
   /** Muda (fn → quadro novo) ou apaga (fn → null) os quadros do texto no tempo t, em todas as propriedades. */
   function setTextKfAt(key, t, fn) {
     setTextLayers((all) => all.map((x) => {
@@ -4422,12 +4456,12 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               <button key={id} data-align={id} onClick={() => alignSelected(id)} title={label} style={miniBtn(false, false)}>{label}</button>
             ))}
           </div>
-          <div style={{ fontSize: 10, color: C.muted, marginTop: 6 }}>Arraste uma delas na prévia ou na timeline para mover todas. Shift+clique tira ou põe camadas.</div>
+          <div style={{ fontSize: 10, color: C.muted, marginTop: 6 }}>Arraste uma delas na prévia ou na timeline para mover todas. Cor, fonte, tamanho e movimento mudados abaixo valem para todas do mesmo tipo (texto ou forma). Shift+clique tira ou põe camadas; Shift+arrastar no vazio da prévia faz um laço.</div>
         </div>
       ) : null;
-      const motionUi = <TextMotionSection l={l} up={(patch) => updateText(l.key, patch)} onSave={() => saveAsMyMotion(l)} onPulse={(src) => pulseTextOn(l, src)} onUngroup={l.group ? () => setTextLayers((all) => all.map((x) => (x.group === l.group ? { ...x, group: undefined } : x))) : null} />;
-      if (l.kind === 'shape') return <>{multiBar}<ShapeProps l={l} now={textLayerAt(l, cur)} kf={textKfFor(l)} motionUi={motionUi} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateText(l.key, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} /></>;
-      return <>{multiBar}<TextProps l={l} now={textLayerAt(l, cur)} kf={textKfFor(l)} motionUi={motionUi} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateText(l.key, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} /></>;
+      const motionUi = <TextMotionSection l={l} up={(patch) => updateTextAll(l, patch)} onSave={() => saveAsMyMotion(l)} onPulse={(src) => pulseTextOn(l, src)} onUngroup={l.group ? () => setTextLayers((all) => all.map((x) => (x.group === l.group ? { ...x, group: undefined } : x))) : null} />;
+      if (l.kind === 'shape') return <>{multiBar}<ShapeProps l={l} now={textLayerAt(l, cur)} kf={textKfFor(l)} motionUi={motionUi} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateTextAll(l, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} /></>;
+      return <>{multiBar}<TextProps l={l} now={textLayerAt(l, cur)} kf={textKfFor(l)} motionUi={motionUi} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateTextAll(l, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} /></>;
     }
     // vídeo principal (V1). Como no Premiere, o Transformar é do CLIPE: com o vídeo dividido
     // (navalha ou montagem), vale só no pedaço selecionado (ou o do ponteiro). Por baixo são
@@ -5172,11 +5206,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       {cbox && !isMobile && <MonitorGuides box={cbox} frameW={FW} frameH={FH} cfg={guidesCfg} onLines={(lines) => patchGuides({ lines })} />}
       {cbox && <StageLayers part="media" z={2} videoRef={clockRef} box={cbox} cur={cur} media={visTop} texts={visTexts} editable={tab === 'midias' || tab === 'texto' || tab === 'graficos' || tab === 'propriedades'} selMedia={selMedia} selText={selText}
         onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }}
-        selTexts={selTexts} onTextShift={toggleMultiText} onKfPos={setTextKfPos} />}
+        selTexts={selTexts} onTextShift={toggleMultiText} onPickText={pickText} pathOps={pathOps} onMarquee={marqueeTexts} />}
       {cap.captions && !outVideo && cbox && <CaptionOverlay videoRef={videoRef} segments={overlaySegs} options={cap} box={cbox} sample={tab === 'legenda'} editable={tab === 'legenda'} onDragPos={onCapDrag} centerWindows={capCenterWins} />}
       {cbox && <StageLayers part="texts" z={3} videoRef={clockRef} box={cbox} cur={cur} media={visMedia} texts={visTexts} editable={tab === 'midias' || tab === 'texto' || tab === 'graficos' || tab === 'propriedades'} selMedia={selMedia} selText={selText}
         onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }}
-        selTexts={selTexts} onTextShift={toggleMultiText} onKfPos={setTextKfPos} />}
+        selTexts={selTexts} onTextShift={toggleMultiText} onPickText={pickText} pathOps={pathOps} onMarquee={marqueeTexts} />}
     </div>
   );
 
@@ -8535,11 +8569,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                 {vbox && !isMobile && <MonitorGuides box={vbox} frameW={vdim?.w || vbox.vw || 1080} frameH={vdim?.h || vbox.vh || 1920} cfg={guidesCfg} onLines={(lines) => patchGuides({ lines })} />}
                 {vbox && <StageLayers part="media" z={2} videoRef={clockRef} box={vbox} cur={cur} media={visTop} texts={visTexts} editable={tab === 'midias' || tab === 'texto' || tab === 'graficos' || tab === 'propriedades'} selMedia={selMedia} selText={selText}
                   onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }}
-        selTexts={selTexts} onTextShift={toggleMultiText} onKfPos={setTextKfPos} />}
+        selTexts={selTexts} onTextShift={toggleMultiText} onPickText={pickText} pathOps={pathOps} onMarquee={marqueeTexts} />}
                 {cap.captions && !outVideo && <CaptionOverlay videoRef={videoRef} segments={overlaySegs} options={cap} box={vbox} sample={tab === 'legenda'} editable={tab === 'legenda' && !showFormatPreview} onDragPos={onCapDrag} />}
                 {vbox && <StageLayers part="texts" z={3} videoRef={clockRef} box={vbox} cur={cur} media={visMedia} texts={visTexts} editable={tab === 'midias' || tab === 'texto' || tab === 'graficos' || tab === 'propriedades'} selMedia={selMedia} selText={selText}
                   onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }}
-        selTexts={selTexts} onTextShift={toggleMultiText} onKfPos={setTextKfPos} />}
+        selTexts={selTexts} onTextShift={toggleMultiText} onPickText={pickText} pathOps={pathOps} onMarquee={marqueeTexts} />}
                 {framingMode === 'manual' && (
                   <div
                     ref={framingBoxRef}
@@ -10991,12 +11025,27 @@ const layerRot = (m) => (Math.abs(Number(m.rot) || 0) > 0.05 ? { transform: `rot
 
 // Ordem igual à do vídeo final: mídias (camadas) → legenda → textos. Por isso a prévia usa
 // duas StageLayers: part="media" (zIndex 2, embaixo da legenda) e part="texts" (por cima).
-function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, selText, selTexts, onTextShift, onKfPos, onMedia, onText, part = 'all', z = 3 }) {
+function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, selText, selTexts, onTextShift, onPickText, pathOps, onMarquee, onMedia, onText, part = 'all', z = 3 }) {
   const [aspect, setAspect] = useState({}); // altura/largura de cada mídia (da prévia)
   const [guides, setGuides] = useState(null); // linhas de centralização enquanto arrasta
   const dragRef = useRef(null);
-  const cb = useRef({ onMedia, onText, onKfPos, box });
-  cb.current = { onMedia, onText, onKfPos, box };
+  const cb = useRef({ onMedia, onText, pathOps, box });
+  cb.current = { onMedia, onText, pathOps, box };
+  // laço (Shift+arrastar no vazio da prévia): com Shift apertado, uma camada por baixo dos
+  // textos pega o arrasto e desenha o retângulo
+  const rootRef = useRef(null);
+  const [shiftOn, setShiftOn] = useState(false);
+  const [lasso, setLasso] = useState(null);
+  useEffect(() => {
+    if (!editable || !onMarquee || part === 'media') return undefined;
+    const kd = (e) => { if (e.key === 'Shift') setShiftOn(true); };
+    const ku = (e) => { if (e.key === 'Shift') setShiftOn(false); };
+    const bl = () => setShiftOn(false);
+    window.addEventListener('keydown', kd);
+    window.addEventListener('keyup', ku);
+    window.addEventListener('blur', bl);
+    return () => { window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); window.removeEventListener('blur', bl); };
+  }, [editable, !!onMarquee, part]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const clampC = (v) => +Math.max(-0.5, Math.min(1.5, v)).toFixed(3);
     function move(e) {
@@ -11007,7 +11056,10 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
       const dy = e.clientY - d.y0;
       if (d.kind === 'kfpos') {
         // ponto do caminho do movimento: muda o valor daquele quadro de posição
-        cb.current.onKfPos?.(d.key, d.i, Math.max(-0.5, Math.min(1.5, d.ox + dx / bx.w)), Math.max(-0.5, Math.min(1.5, d.oy + dy / bx.h)));
+        cb.current.pathOps?.pos(d.key, d.i, Math.max(-0.5, Math.min(1.5, d.ox + dx / bx.w)), Math.max(-0.5, Math.min(1.5, d.oy + dy / bx.h)));
+      } else if (d.kind === 'kfhandle') {
+        // alça da curva: a do outro lado espelha (Alt = livre, faz quina)
+        cb.current.pathOps?.handle(d.key, d.i, d.side, [Math.max(-2, Math.min(2, d.hx + dx / bx.w)), Math.max(-2, Math.min(2, d.hy + dy / bx.h))], e.altKey);
       } else if (d.kind === 'shapeSize') {
         // canto da forma: o centro fica e o tamanho segue o mouse (dos dois lados)
         ot(d.key, { w: +Math.max(0.01, d.w0 + (2 * dx) / bx.w).toFixed(4), h: +Math.max(0.01, d.h0 + (2 * dy) / bx.h).toFixed(4) });
@@ -11069,6 +11121,7 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
   const pathOf = pathMp ? { ...pathMp, l: pathSel } : null;
   const start = (e, d) => { if (!editable) return;
     if (d.kind === 'text' && e.shiftKey && onTextShift) { e.preventDefault(); e.stopPropagation(); onTextShift(d.key); return; }
+    if (d.kind === 'text' && onPickText) onPickText(d.key); // um clique já seleciona (antes só ao arrastar)
     e.preventDefault(); e.stopPropagation(); dragRef.current = { ...d, x0: e.clientX, y0: e.clientY }; document.body.style.userSelect = 'none'; };
   const drawMedia = (m) => {
     if (m.motionScene) return <MotionCanvas key={m.key} m={m} box={box} T={T} />;
@@ -11132,8 +11185,30 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
     );
   };
   return (
-    <div style={{ position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h, overflow: 'hidden', pointerEvents: 'none', zIndex: z }}>
+    <div ref={rootRef} style={{ position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h, overflow: 'hidden', pointerEvents: 'none', zIndex: z }}>
       {visible.some((m) => m.chroma) && <ChromaKeyDefs />}
+      {editable && onMarquee && part !== 'media' && (shiftOn || lasso) && (
+        // laço: só com Shift apertado (sem Shift a prévia continua igual)
+        <div data-lasso-catch style={{ position: 'absolute', inset: 0, pointerEvents: 'auto', cursor: 'crosshair' }}
+          onPointerDown={(e) => {
+            e.preventDefault(); e.stopPropagation();
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            const r = rootRef.current.getBoundingClientRect();
+            setLasso({ x0: e.clientX - r.left, y0: e.clientY - r.top, x1: e.clientX - r.left, y1: e.clientY - r.top });
+          }}
+          onPointerMove={(e) => { if (!lasso) return; const r = rootRef.current.getBoundingClientRect(); setLasso((q) => q && { ...q, x1: e.clientX - r.left, y1: e.clientY - r.top }); }}
+          onPointerUp={() => {
+            if (!lasso) return;
+            const r = rootRef.current.getBoundingClientRect();
+            const L0 = r.left + Math.min(lasso.x0, lasso.x1); const R0 = r.left + Math.max(lasso.x0, lasso.x1);
+            const T0 = r.top + Math.min(lasso.y0, lasso.y1); const B0 = r.top + Math.max(lasso.y0, lasso.y1);
+            const keys = R0 - L0 < 4 && B0 - T0 < 4 ? [] : [...rootRef.current.querySelectorAll('[data-tkey]')]
+              .filter((el) => { const b = el.getBoundingClientRect(); return b.right > L0 && b.left < R0 && b.bottom > T0 && b.top < B0; })
+              .map((el) => el.getAttribute('data-tkey'));
+            setLasso(null);
+            onMarquee(keys);
+          }} />
+      )}
       {guides && <SnapGuides x={guides.x} y={guides.y} />}
       {visible.filter((m) => !m.above).map(drawMedia)}
       {liveTexts.map((l) => {
@@ -11163,7 +11238,7 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
           if (sw) shadows.push(`0 0 0 ${sw}px ${L.strokeColor}`); // contorno por fora
           if (L.shadow) shadows.push(`${-Math.cos((L.shadowAngle * Math.PI) / 180) * L.shadowDist * box.h}px ${Math.sin((L.shadowAngle * Math.PI) / 180) * L.shadowDist * box.h}px ${L.shadowBlur * box.h * 2}px ${rgba(L.shadowColor, L.shadowOpacity)}`);
           return (
-            <div key={l.key} onPointerDown={(e) => start(e, { kind: 'text', key: l.key, ox: dragAt.x, oy: dragAt.y })}
+            <div key={l.key} data-tkey={l.key} onPointerDown={(e) => start(e, { kind: 'text', key: l.key, ox: dragAt.x, oy: dragAt.y })}
               style={{ position: 'absolute', left: `${l.x * 100}%`, top: `${l.y * 100}%`, width: bw, height: bh, transform: `translate(-50%, -50%)${moTf}${camS !== 1 ? ` scale(${camS})` : ''}${L.rot ? ` rotate(${L.rot}deg)` : ''}${rv ? ` scale(${sf.sx}, ${sf.sy})` : ''}`, transformOrigin: rv ? sf.origin : undefined, opacity: L.opacity * sf.alpha * PO.alpha,
                 background: L.fill ? L.fillColor : 'transparent', borderRadius: l.shape === 'ellipse' ? '50%' : (Number(l.radius) || 0) * Math.min(bw, bh) / 2, boxShadow: shadows.join(', ') || undefined,
                 pointerEvents: editable ? 'auto' : 'none', cursor: editable ? 'move' : 'default', outline: on ? '2px dashed #E8A020' : 'none', outlineOffset: 4 + sw }}>
@@ -11199,7 +11274,7 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
           : SIMPLE_IN.includes(l.animIn) && inS > 0 && T < l.start + inS ? textInFrame(l.animIn, (T - l.start) / inS) : null;
         const outTf = of ? ` translate(${(of.dx * box.w).toFixed(1)}px, ${(of.dy * box.h).toFixed(1)}px)${of.scale !== 1 ? ` scale(${of.scale.toFixed(3)})` : ''}${of.rot ? ` rotate(${of.rot.toFixed(1)}deg)` : ''}` : '';
         return (
-          <div key={l.key} onPointerDown={(e) => start(e, { kind: 'text', key: l.key, ox: dragAt.x, oy: dragAt.y })}
+          <div key={l.key} data-tkey={l.key} onPointerDown={(e) => start(e, { kind: 'text', key: l.key, ox: dragAt.x, oy: dragAt.y })}
             style={{ position: 'absolute', left: `${l.x * 100}%`, top: `${l.y * 100}%`, transform: `translate(-50%, ${ty}) translateY(${shift}px)${moTf}${L.rot ? ` rotate(${L.rot}deg)` : ''}${outTf}`, opacity: L.opacity * (of ? of.alpha : 1) * PO.alpha, ...(of?.blur ? { filter: `blur(${(of.blur * box.h / 1080).toFixed(1)}px)` } : {}),
               ...(L.bg && g.block ? { background: rgba(L.bgColor, L.bgOpacity), padding: `${g.padY * px}px ${g.padX * px}px`, borderRadius: g.r * (lines.length * TEXT_LINE_H * px + (lines.length - 1) * L.leading * box.h + 2 * g.padY * px) / 2, ...(sh ? { boxShadow: `${sh.dx}px ${sh.dy}px ${sh.b}px ${sh.c}` } : null) } : null),
               display: 'flex', flexDirection: 'column', alignItems: L.align === 'right' ? 'flex-end' : L.align === 'center' || L.align === 'justify-center' ? 'center' : 'flex-start', lineHeight: TEXT_LINE_H,
@@ -11239,17 +11314,34 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
       })}
       {/* objetos e rabiscos das cenas de motion: por cima dos textos (como no render) */}
       {visible.filter((m) => m.above).map(drawMedia)}
+      {lasso && (
+        <div style={{ position: 'absolute', left: Math.min(lasso.x0, lasso.x1), top: Math.min(lasso.y0, lasso.y1), width: Math.abs(lasso.x1 - lasso.x0), height: Math.abs(lasso.y1 - lasso.y0), border: '1px dashed #E8A020', background: 'rgba(232,160,32,0.12)', pointerEvents: 'none' }} />
+      )}
       {pathOf && (
         // caminho do movimento do texto selecionado: a trajetória da posição animada; os pontos
         // (quadros de posição) podem ser arrastados
         <svg width={box.w} height={box.h} style={{ position: 'absolute', inset: 0, overflow: 'visible', pointerEvents: 'none' }}>
           <polyline points={pathOf.pts.map(([x, y]) => `${(x * box.w).toFixed(1)},${(y * box.h).toFixed(1)}`).join(' ')} fill="none" stroke="#E8A020" strokeWidth={1.5} strokeDasharray="5 4" opacity={0.9} />
+          {/* alças da curva: linha do quadro até a ponta (arrastar a ponta muda a curva) */}
+          {pathOf.keys.flatMap((k) => ['si', 'so'].filter((sd) => k[sd]).map((sd) => {
+            const hx = (k.x + k[sd][0]) * box.w;
+            const hy = (k.y + k[sd][1]) * box.h;
+            return (
+              <g key={`${k.i}${sd}`}>
+                <line x1={k.x * box.w} y1={k.y * box.h} x2={hx} y2={hy} stroke="#22D3EE" strokeWidth={1} />
+                <circle cx={hx} cy={hy} r={5} fill="#22D3EE" stroke="#fff" strokeWidth={1.5} data-kfhandle={`${k.i}-${sd}`} style={{ pointerEvents: 'auto', cursor: 'grab' }}
+                  onPointerDown={(e) => start(e, { kind: 'kfhandle', key: pathOf.l.key, i: k.i, side: sd, hx: k[sd][0], hy: k[sd][1] })}>
+                  <title>Alça da curva — arraste para curvar (Alt: só este lado)</title>
+                </circle>
+              </g>
+            );
+          }))}
           {pathOf.keys.map((k) => (
-            <rect key={k.i} x={k.x * box.w - 6} y={k.y * box.h - 6} width={12} height={12} transform={`rotate(45 ${k.x * box.w} ${k.y * box.h})`}
+            <rect key={k.i} onDoubleClick={(e) => { e.stopPropagation(); pathOps?.curve(pathOf.l.key, k.i); }} x={k.x * box.w - 6} y={k.y * box.h - 6} width={12} height={12} transform={`rotate(45 ${k.x * box.w} ${k.y * box.h})`}
               fill={Math.abs(T - pathOf.l.start - k.t) < 0.02 ? '#E8A020' : '#1a1a1a'} stroke="#E8A020" strokeWidth={2}
               style={{ pointerEvents: 'auto', cursor: 'grab' }} data-kfpos={k.i}
               onPointerDown={(e) => start(e, { kind: 'kfpos', key: pathOf.l.key, i: k.i, ox: k.x, oy: k.y })}>
-              <title>{`Quadro de posição em ${k.t.toFixed(2)} s — arraste para mudar o caminho`}</title>
+              <title>{`Quadro de posição em ${k.t.toFixed(2)} s — arraste para mudar o caminho · duplo clique: curva/reta`}</title>
             </rect>
           ))}
         </svg>

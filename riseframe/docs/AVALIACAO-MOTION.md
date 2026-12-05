@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.114)
+# Avaliação de motion e interações do editor (v1.113 → v1.115)
 
 ## O que o editor já tinha
 
@@ -53,8 +53,17 @@
 Contas novas em `shared/textMotion.js` (`ANIM_PRESETS`, `animPatch`, `beatTimes`, `pulseScaleKeys`,
 `alignLayers`, `motionPath`), com testes em `server/test/textMotion.test.js`.
 
+## Ideias para depois — feitas na v1.115
+
+| Ideia | Como ficou |
+|---|---|
+| Laço na prévia | Com **Shift apertado, arrastar no vazio da prévia** desenha um retângulo; as camadas tocadas entram na seleção (somam às que já estavam). Sem Shift a prévia continua igual. |
+| Alças de curva no caminho | **Duplo clique** num ponto do caminho liga/desliga a curva (no meio, alças suaves na direção anterior → próximo; na ponta, uma alça inclinada). Arrastar a alça curva o caminho; a do outro lado espelha (com **Alt**, só aquele lado, fazendo quina). O render segue a mesma Bezier (`kfValue`) — conferido pelos pixels. Só textos e formas guardam alças (o render das mídias é a expressão linear do FFmpeg). |
+| Editar várias juntas | Com várias selecionadas, mudar cor, fonte, tamanho, estilo ou movimento nas Propriedades vale para todas **do mesmo tipo** (texto ou forma). Posição, texto, tempo e quadros-chave continuam de cada uma (`sharedPatch`). |
+
+Também: um clique numa camada da prévia já a seleciona (antes só arrastando).
+
 ## Ideias para depois
 
-- Laço (arrastar um retângulo na prévia) para selecionar várias camadas.
-- Alças de curva (Bezier) no caminho de movimento, além dos pontos.
-- Seleção múltipla editando propriedades em conjunto (cor, fonte, tamanho).
+- Converter o caminho curvo em quadros para as mídias (o render delas é linear hoje).
+- Laço também na timeline (arrastar no vazio da faixa de textos).

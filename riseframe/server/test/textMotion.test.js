@@ -228,3 +228,57 @@ test('caminho do movimento: amostras da trajetória e os quadros de posição', 
   assert.deepEqual(p.pts[2], [0.5, 0.2]);
   assert.deepEqual(p.keys.map((k) => k.i), [0, 1]);
 });
+
+test('caminho curvo: alças Bezier no quadro de posição (texto guarda, mídia não)', async () => {
+  const { toggleCurveKey, setCurveHandle, motionPath } = await import('../../shared/textMotion.js');
+  const { cleanLayerKf, kfValue, upsertKey } = await import('../../shared/layerKeys.js');
+  const tr = [{ t: 0, v: [0.2, 0.5] }, { t: 2, v: [0.8, 0.5] }];
+  // ligar a curva na ponta: alça inclinada, o meio do caminho sai da reta
+  const c = toggleCurveKey(tr, 0);
+  assert.ok(c[0].so && !c[0].si);
+  assert.ok(Math.abs(kfValue(c, 1)[1] - 0.5) > 0.02, `saiu da reta: ${kfValue(c, 1)}`);
+  assert.deepEqual(kfValue(c, 0), [0.2, 0.5], 'as pontas continuam nos quadros');
+  assert.deepEqual(kfValue(c, 2), [0.8, 0.5]);
+  // alça manual: sobe 0,3 e chega descendo 0,3 → curva em arco com pico em y≈0,275 no meio
+  const arc = setCurveHandle(setCurveHandle(tr, 0, 'so', [0, -0.3]), 1, 'si', [0, -0.3]);
+  assert.ok(near(kfValue(arc, 1)[1], 0.275) && near(kfValue(arc, 1)[0], 0.5));
+  // espelhar: com as duas alças, mexer numa ajusta a outra
+  const mid = toggleCurveKey([...tr.slice(0, 1), { t: 1, v: [0.5, 0.2] }, tr[1]], 1);
+  assert.deepEqual(mid[1].si, [-0.1, 0]);
+  assert.deepEqual(mid[1].so, [0.1, 0]);
+  const moved = setCurveHandle(mid, 1, 'so', [0.1, 0.05]);
+  assert.deepEqual(moved[1].si, [-0.1, -0.05]);
+  assert.deepEqual(setCurveHandle(mid, 1, 'so', [0.1, 0.05], true)[1].si, mid[1].si, 'livre: o outro lado fica');
+  // desligar tira as alças
+  assert.ok(!toggleCurveKey(c, 0)[0].so);
+  // limpeza: texto guarda as alças; mídia (render linear do FFmpeg) não
+  assert.deepEqual(cleanLayerKf({ pos: arc }, 160, { curves: true }).pos[0].so, [0, -0.3]);
+  assert.equal(cleanLayerKf({ pos: arc }).pos[0].so, undefined);
+  const [txt] = cleanTextLayers([{ text: 'Oi', start: 0, end: 3, kf: { pos: arc } }]);
+  assert.deepEqual(txt.kf.pos[1].si, [0, -0.3]);
+  // trocar o valor do quadro (arrastar na prévia) mantém as alças
+  assert.deepEqual(upsertKey(arc, 0, [0.3, 0.5])[0].so, [0, -0.3]);
+  // o caminho desenhado segue a curva e traz as alças
+  const mp = motionPath({ kf: { pos: arc } }, 4);
+  assert.ok(near(mp.pts[2][1], 0.275));
+  assert.deepEqual(mp.keys[0].so, [0, -0.3]);
+});
+
+test('render: o texto faz a curva do caminho (sobe no meio)', () => {
+  const W = 320;
+  const H = 240;
+  const ls = cleanTextLayers([{ text: 'OI', start: 0, end: 3, x: 0.25, y: 0.7, size: 0.2, color: '#FFFFFF', stroke: false, animIn: 'none', animOut: 'none',
+    kf: { pos: [{ t: 0, v: [0.25, 0.7], so: [0, -0.5] }, { t: 2, v: [0.75, 0.7], si: [0, -0.5] }] } }]);
+  const ass = buildTextAss(ls, { width: W, height: H });
+  const a = blob(frameAt(ass, W, H, 0.04), W, H);
+  const b = blob(frameAt(ass, W, H, 1.0), W, H);
+  assert.ok(Math.abs(a.y - 168) < 14, `começo em y≈168: ${a.y}`);
+  // meio da Bezier: y = 0,7 − 0,75×0,5 = 0,325 → 78 px
+  assert.ok(Math.abs(b.x - 160) < 12 && Math.abs(b.y - 78) < 14, `meio no alto da curva (160, 78): ${b.x}, ${b.y}`);
+});
+
+test('editar várias camadas juntas: só o estilo passa para as outras', async () => {
+  const { sharedPatch } = await import('../../shared/textMotion.js');
+  assert.deepEqual(sharedPatch({ color: '#FF0000', font: 'Inter', x: 0.2, y: 0.3, text: 'novo', kf: {}, start: 1, end: 2 }), { color: '#FF0000', font: 'Inter' });
+  assert.deepEqual(sharedPatch({ motion: 'float', animIn: 'fade' }), { motion: 'float', animIn: 'fade' });
+});

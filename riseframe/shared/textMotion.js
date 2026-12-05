@@ -38,7 +38,7 @@ export function cleanTextMotionFields(l) {
   const out = {};
   // textos: até 160 quadros por propriedade (o render é em fatias, sem expressão do FFmpeg;
   // pulsar nas palavras/na batida gera muitos quadros)
-  const kf = cleanLayerKf(l?.kf, TEXT_MAX_KEYS);
+  const kf = cleanLayerKf(l?.kf, TEXT_MAX_KEYS, { curves: true });
   if (kf) out.kf = kf;
   if (l?.motion && l.motion !== 'none' && Object.hasOwn(ELEMENT_MOTIONS, l.motion)) {
     out.motion = l.motion;
@@ -236,5 +236,58 @@ export function motionPath(l, n = 48) {
   const b = tr[tr.length - 1].t;
   const pts = [];
   for (let k = 0; k <= n; k++) pts.push(kfValue(tr, a + ((b - a) * k) / n));
-  return { pts, keys: tr.map((k, i) => ({ i, t: k.t, x: k.v[0], y: k.v[1] })) };
+  return { pts, keys: tr.map((k, i) => ({ i, t: k.t, x: k.v[0], y: k.v[1], so: k.so || null, si: k.si || null })) };
+}
+
+/**
+ * Liga/desliga a curva no quadro i do caminho (duplo clique no ponto). Com vizinhos dos dois
+ * lados, alças suaves na direção anterior → próximo (Catmull-Rom); na ponta, uma alça
+ * inclinada 35° para o caminho sair do reto. Puro.
+ */
+export function toggleCurveKey(track, i) {
+  const k = track?.[i];
+  if (!k || !Array.isArray(k.v)) return track;
+  if (k.so || k.si) { const { so, si, ...rest } = k; return track.map((x, j) => (j === i ? rest : x)); }
+  const r4 = (v) => +v.toFixed(4);
+  const prev = track[i - 1]?.v;
+  const next = track[i + 1]?.v;
+  let so = null;
+  let si = null;
+  if (prev && next) {
+    const d = [(next[0] - prev[0]) / 6, (next[1] - prev[1]) / 6];
+    so = d; si = [-d[0], -d[1]];
+  } else if (prev || next) {
+    const o = prev || next;
+    const c = Math.cos((35 * Math.PI) / 180);
+    const sn = Math.sin((35 * Math.PI) / 180);
+    const d = [(o[0] - k.v[0]) / 3, (o[1] - k.v[1]) / 3];
+    const rotd = [d[0] * c - d[1] * sn, d[0] * sn + d[1] * c];
+    if (next) so = rotd; else si = rotd;
+  }
+  const h = (v) => (v && (Math.abs(v[0]) > 1e-4 || Math.abs(v[1]) > 1e-4) ? [r4(v[0]), r4(v[1])] : null);
+  so = h(so); si = h(si);
+  if (!so && !si) return track;
+  return track.map((x, j) => (j === i ? { ...x, ...(so ? { so } : {}), ...(si ? { si } : {}) } : x));
+}
+
+/**
+ * Arrastar a alça `side` ('so' | 'si') do quadro i para o deslocamento [dx, dy]. Sem `free`,
+ * a alça do outro lado espelha (curva suave, sem quina). Puro.
+ */
+export function setCurveHandle(track, i, side, d, free = false) {
+  const k = track?.[i];
+  if (!k) return track;
+  const other = side === 'so' ? 'si' : 'so';
+  const v = [+d[0].toFixed(4), +d[1].toFixed(4)];
+  const n = { ...k, [side]: v };
+  if (!free && k[other]) n[other] = [+(-d[0]).toFixed(4), +(-d[1]).toFixed(4)];
+  return track.map((x, j) => (j === i ? n : x));
+}
+
+/** Patch de estilo que vale para várias camadas (sem posição, texto, tempo e quadros). Puro. */
+export const MULTI_SKIP = ['x', 'y', 'text', 'kf', 'group', 'start', 'end', 'key', 'kind', 'count'];
+export function sharedPatch(patch) {
+  const out = {};
+  for (const [k, v] of Object.entries(patch || {})) if (!MULTI_SKIP.includes(k)) out[k] = v;
+  return out;
 }

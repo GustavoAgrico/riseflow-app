@@ -35,8 +35,21 @@ const num = (v, [lo, hi]) => {
   return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : null;
 };
 
-/** Limpa os quadros de uma camada: { pos:[{t,v:[cx,cy],ease?}], scale:[{t,v}], … }. Puro. */
-export function cleanLayerKf(raw, maxKeys = MAX_KEYS) {
+/** Alça de curva válida ([dx, dy], na unidade da tela) ou null. Puro. */
+function cleanHandle(h) {
+  if (!Array.isArray(h)) return null;
+  const a = num(h[0], [-2, 2]);
+  const b = num(h[1], [-2, 2]);
+  if (a == null || b == null || (Math.abs(a) < 1e-4 && Math.abs(b) < 1e-4)) return null;
+  return [+a.toFixed(4), +b.toFixed(4)];
+}
+
+/**
+ * Limpa os quadros de uma camada: { pos:[{t,v:[cx,cy],ease?}], scale:[{t,v}], … }.
+ * `curves`: mantém as alças do caminho da posição (`so` = saída, `si` = chegada) — só textos e
+ * formas (o render delas é em fatias; o das mídias é expressão linear do FFmpeg). Puro.
+ */
+export function cleanLayerKf(raw, maxKeys = MAX_KEYS, { curves = false } = {}) {
   if (!raw || typeof raw !== 'object') return null;
   const out = {};
   for (const p of LAYER_KF_PROPS) {
@@ -56,7 +69,9 @@ export function cleanLayerKf(raw, maxKeys = MAX_KEYS) {
         if (n == null) continue;
         v = +n.toFixed(4);
       }
-      list.push({ t: +t.toFixed(3), v, ...(k.ease ? { ease: true } : {}), ...(k.ei ? { ei: true } : {}), ...(k.eo ? { eo: true } : {}), ...(k.hold ? { hold: true } : {}) });
+      const so = curves && p === 'pos' ? cleanHandle(k.so) : null;
+      const si = curves && p === 'pos' ? cleanHandle(k.si) : null;
+      list.push({ t: +t.toFixed(3), v, ...(k.ease ? { ease: true } : {}), ...(k.ei ? { ei: true } : {}), ...(k.eo ? { eo: true } : {}), ...(k.hold ? { hold: true } : {}), ...(so ? { so } : {}), ...(si ? { si } : {}) });
     }
     list.sort((a, b) => a.t - b.t);
     const dedup = list.filter((k, i) => i === 0 || k.t - list[i - 1].t >= 0.02).slice(0, maxKeys);
@@ -94,6 +109,14 @@ export function kfValue(track, t) {
     if (t >= a.t && t <= b.t) {
       if (a.hold) return a.v;
       const q = kfCurve(a, b, (t - a.t) / Math.max(1e-6, b.t - a.t));
+      // caminho curvo (alças do quadro de posição): Bezier cúbica a.v → a.v+so → b.v+si → b.v
+      if (Array.isArray(a.v) && (a.so || b.si)) {
+        const p1 = [a.v[0] + (a.so?.[0] || 0), a.v[1] + (a.so?.[1] || 0)];
+        const p2 = [b.v[0] + (b.si?.[0] || 0), b.v[1] + (b.si?.[1] || 0)];
+        const u = 1 - q;
+        const bz = (i) => u * u * u * a.v[i] + 3 * u * u * q * p1[i] + 3 * u * q * q * p2[i] + q * q * q * b.v[i];
+        return [bz(0), bz(1)];
+      }
       return Array.isArray(a.v) ? [a.v[0] + (b.v[0] - a.v[0]) * q, a.v[1] + (b.v[1] - a.v[1]) * q] : a.v + (b.v - a.v) * q;
     }
   }
@@ -151,8 +174,8 @@ export function kfMax(track) {
 export function upsertKey(track, t, v) {
   const old = (track || []).find((k) => Math.abs(k.t - t) < 0.04);
   const list = (track || []).filter((k) => Math.abs(k.t - t) >= 0.04);
-  // trocar o valor mantém a interpolação escolhida para o quadro
-  list.push({ ...(old ? withInterp({}, kfInterpOf(old)) : {}), t: +Math.max(0, t).toFixed(3), v });
+  // trocar o valor mantém a interpolação escolhida para o quadro (e as alças do caminho)
+  list.push({ ...(old ? withInterp({}, kfInterpOf(old)) : {}), ...(old?.so ? { so: old.so } : {}), ...(old?.si ? { si: old.si } : {}), t: +Math.max(0, t).toFixed(3), v });
   return list.sort((a, b) => a.t - b.t);
 }
 
