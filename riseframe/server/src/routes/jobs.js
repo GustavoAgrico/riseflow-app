@@ -527,7 +527,7 @@ function sanitizeUserMedia(raw) {
       ...(Math.abs(Number(m.rot) || 0) > 0.05 ? { rot: clampNum(m.rot, -180, 180, 0) } : {}),
       ...(cleanCrop(m.crop) ? { crop: cleanCrop(m.crop) } : {}),
       // Quadros-chave (Propriedades): posição, escala, giro e opacidade ao longo do tempo.
-      ...(cleanLayerKf(m.kf) ? { kf: cleanLayerKf(m.kf) } : {}),
+      ...(cleanLayerKf(m.kf, undefined, { curves: true }) ? { kf: cleanLayerKf(m.kf, undefined, { curves: true }) } : {}),
       // V0: por baixo do vídeo principal (aparece onde ele não cobre: diminuído, recortado, vazio)
       ...(m.under === true && kind !== 'audio' ? { under: true } : {}),
       // por cima das legendas e textos (objetos e rabiscos das cenas de motion)

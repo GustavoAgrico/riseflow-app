@@ -46,8 +46,8 @@ function cleanHandle(h) {
 
 /**
  * Limpa os quadros de uma camada: { pos:[{t,v:[cx,cy],ease?}], scale:[{t,v}], … }.
- * `curves`: mantém as alças do caminho da posição (`so` = saída, `si` = chegada) — só textos e
- * formas (o render delas é em fatias; o das mídias é expressão linear do FFmpeg). Puro.
+ * `curves`: mantém as alças do caminho da posição (`so` = saída, `si` = chegada). Textos e
+ * formas (render em fatias) e mídias (a expressão do FFmpeg faz a mesma Bezier). Puro.
  */
 export function cleanLayerKf(raw, maxKeys = MAX_KEYS, { curves = false } = {}) {
   if (!raw || typeof raw !== 'object') return null;
@@ -159,7 +159,19 @@ export function kfExpr(track, { tv = 't', start = 0, idx = null } = {}) {
     const slowStart = !!(a.eo || a.ease);
     const slowEnd = !!(b.ei || a.ease);
     const qq = slowStart && slowEnd ? `(${q}*${q}*(3-2*${q}))` : slowStart ? `(${q}*${q})` : slowEnd ? `(${q}*(2-${q}))` : q;
-    const seg = a.hold ? f4(val(a)) : `${f4(val(a))}+(${f4(val(b) - val(a))})*${qq}`;
+    let seg = a.hold ? f4(val(a)) : `${f4(val(a))}+(${f4(val(b) - val(a))})*${qq}`;
+    // caminho curvo (alças do quadro de posição): a mesma Bezier cúbica do kfValue, como
+    // polinômio em q (Horner) — p0 + q·(c1 + q·(c2 + q·c3))
+    if (!a.hold && idx != null && (a.so || b.si)) {
+      const p0 = val(a);
+      const p3 = val(b);
+      const p1 = p0 + (a.so?.[idx] || 0);
+      const p2 = p3 + (b.si?.[idx] || 0);
+      const c1 = 3 * (p1 - p0);
+      const c2 = 3 * (p0 - 2 * p1 + p2);
+      const c3 = p3 - p0 + 3 * (p1 - p2);
+      seg = `${f4(p0)}+${qq}*((${f4(c1)})+${qq}*((${f4(c2)})+${qq}*(${f4(c3)})))`;
+    }
     expr = `if(lt(${R},${f4(b.t)}),${seg},${expr})`;
   }
   return `if(lt(${R},${f4(track[0].t)}),${f4(val(track[0]))},${expr})`;

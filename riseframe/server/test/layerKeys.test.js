@@ -64,3 +64,38 @@ test('interpolação por quadro (Premiere): linear, Bezier, Ease In/Out e Manter
   const r = remapKf({ pos: [{ t: 0, v: [0, 0] }, { t: 2.5, v: [1, 1] }] }, 10, 10, keep);
   assert.deepEqual(r.pos.map((k) => k.t), [0, 1.5]);
 });
+
+test('caminho curvo nas mídias: a expressão do FFmpeg faz a mesma Bezier da prévia', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { ffmpegPath } = await import('../src/pipeline/ffmpeg.js');
+  const tr = cleanLayerKf({ pos: [
+    { t: 0, v: [0.2, 0.7], so: [0, -0.5], eo: true },
+    { t: 1, v: [0.5, 0.4], si: [-0.1, 0], so: [0.1, 0] },
+    { t: 2, v: [0.8, 0.7], si: [0, -0.5] },
+  ] }, undefined, { curves: true }).pos;
+  assert.deepEqual(tr[1].so, [0.1, 0], 'mídia guarda as alças');
+  // avalia a expressão como JS (if/lt/gte do FFmpeg) e compara com o kfValue (a prévia)
+  const js = (e) => new Function('t', 'T', `const IF=(c,a,b)=>(c?a:b), LT=(a,b)=>(a<b?1:0); return ${e.replace(/\bif\(/g, 'IF(').replace(/\blt\(/g, 'LT(')};`);
+  for (const idx of [0, 1]) {
+    const f = js(kfExpr(tr, { start: 3, idx }));
+    for (const t of [0, 0.3, 0.5, 0.9, 1.2, 1.7, 2, 2.5]) assert.ok(Math.abs(f(3 + t) - kfValue(tr, t)[idx]) < 2e-4, `idx ${idx} t ${t}: ${f(3 + t)} × ${kfValue(tr, t)[idx]}`);
+  }
+  // o FFmpeg aceita e põe o quadrado no alto da curva
+  const W = 320;
+  const H = 240;
+  const x = `(${kfExpr(tr, { start: 0, idx: 0 })})*${W}-w/2`;
+  const y = `(${kfExpr(tr, { start: 0, idx: 1 })})*${H}-h/2`;
+  const at = (t) => {
+    const r = spawnSync(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:d=3:r=25`, '-f', 'lavfi', '-i', 'color=c=white:s=16x16:d=3:r=25',
+      '-filter_complex', `[0:v][1:v]overlay=x='${x}':y='${y}':eval=frame,format=gray`, '-ss', String(t), '-frames:v', '1', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 26 });
+    assert.equal(r.status, 0, r.stderr.toString());
+    let n = 0; let sx = 0; let sy = 0;
+    for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) if (r.stdout[yy * W + xx] > 128) { n++; sx += xx; sy += yy; }
+    return [sx / n, sy / n];
+  };
+  for (const t of [0.48, 1.52]) {
+    const [ex, ey] = kfValue(tr, t);
+    const [gx, gy] = at(t);
+    assert.ok(Math.abs(gx - ex * W) < 4 && Math.abs(gy - ey * H) < 4, `t ${t}: render (${gx}, ${gy}) × prévia (${ex * W}, ${ey * H})`);
+  }
+});
