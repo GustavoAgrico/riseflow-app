@@ -5094,7 +5094,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     const all = selCaptions.every((i) => segments[i] && segHidden(segments[i]));
     setCaptionsHidden(!all);
   }
-  keysRef.current = { animKey: (what) => {
+  keysRef.current = { quickAnim: (n) => applyQuickAnim(n), animKey: (what) => {
     const tgt = selKind === 'text' && selText ? ['text', selText] : selKind === 'media' && selMedia && media.find((m) => m.key === selMedia)?.kind !== 'audio' ? ['media', selMedia] : null;
     if (!tgt) return false;
     if (what === 'copy') copyAnimOf(...tgt); else if (animClip) pasteAnimTo(...tgt); else flashNote('Copie a animação de uma camada antes (Ctrl+Alt+C).');
@@ -5147,6 +5147,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       else if (e.key === '-' || e.key === '_') { k.zoomTl(-1); }
       else if (e.key === '\\') { k.fitAll(); }
       else if (e.key === '?') { k.toggleKeys(); }
+      else if (/^[1-9]$/.test(e.key)) { if (k.quickAnim(Number(e.key))) e.preventDefault(); } // aplica a N-ésima animação mais usada
       else if (e.key === 'Home') { e.preventDefault(); k.seek(-1e9); } // começo da sequência
       else if (e.key === 'End') { e.preventDefault(); k.seek(1e9); }
     }
@@ -5850,12 +5851,39 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   }
   /** Menu do cartão das minhas animações/movimentos (botão ⋯ ou botão direito). */
   const libItemMenu = (e, x) => openCtx(e, x.name || x.label, [
+    { label: 'Ver maior…', act: () => setBigPv(x) },
     { label: 'Renomear…', act: () => renameItem(x) },
     { label: 'Duplicar', act: () => duplicateItem(x) },
     { label: x.tags?.length ? `Etiquetas (${x.tags.join(', ')})…` : 'Etiquetas (pastas)…', act: () => editTags(x) },
     { sep: true },
     { label: 'Apagar', danger: true, act: () => deleteLibItem(x) },
   ]);
+  // prévia ampliada de um cartão (botão ⤢ ou menu ⋯)
+  const [bigPv, setBigPv] = useState(null); // o item da biblioteca
+  const ANIM_KINDS = ['myanim', 'mymotion', 'animpreset', 'motion'];
+  function bigPreviewLayer(x) {
+    const { label: _l, ...tpl } = TEXT_TEMPLATES.simples;
+    const len = x.clip ? Math.max(2, Math.min(12, (x.clip.dur || 2) + 0.8)) : 3;
+    const base = { key: 'pv-big', ...tpl, text: 'Seu texto aqui', x: 0.5, y: 0.5, start: 0, end: len };
+    const patch = x.clip ? pasteAnim(x.clip, base, 'text') : x.kind === 'motion' ? { motion: x.id } : animPatch(x.preset);
+    return { ...base, ...patch };
+  }
+  /** Atalhos 1–9: as animações/movimentos mais usados (dos que já foram usados). */
+  function quickAnimsOf(lib) {
+    return lib.filter((x) => ANIM_KINDS.includes(x.kind) && useStat(x).n > 0)
+      .sort((a, b) => useStat(b).n - useStat(a).n || useStat(b).last - useStat(a).last).slice(0, 9);
+  }
+  function applyQuickAnim(n) {
+    const tgtText = selKind === 'text' && selTextItem;
+    const tgtMedia = selKind === 'media' && selMediaItem && selMediaItem.kind !== 'audio';
+    if (!tgtText && !tgtMedia) return false; // sem camada selecionada, a tecla não faz nada
+    const item = quickAnimsOf(fxLibrary)[n - 1];
+    if (!item) { flashNote(`Atalho ${n} livre: as animações mais usadas da biblioteca ganham as teclas 1–9.`); return true; }
+    if (tgtMedia && (item.kind === 'mymotion' || item.kind === 'animpreset')) { flashNote(`"${item.name || item.label}" é de texto (entrada/saída) — selecione um texto.`); return true; }
+    addEffectAt(item, cur);
+    flashNote(`Tecla ${n}: "${item.name || item.label}" aplicada.`);
+    return true;
+  }
   function renameItem(x) {
     const typed = window.prompt('Novo nome:', x.name || x.label);
     if (typed == null) return;
@@ -6299,6 +6327,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     </div>
   );
   const fxShown = sfxOnline ? sfxOnItems : sfxMine ? mySoundItems : fxLibrary.filter((x) => (fxQ ? norm(x.label).includes(fxQ) || (x.tags || []).some((t) => norm(t).includes(fxQ)) : fxCat === 'fav' ? fxFavs.includes(x.uid) : x.cat === fxCat && (fxCat !== 'som' || !sfxCat || x.scat === sfxCat) && (fxCat !== 'trans' || !transCat || TRANS_GROUP_OF[x.id] === transCat) && (!fxTag || hasTag(x, fxTag))));
+  const quickIdx = new Map(quickAnimsOf(fxLibrary).map((x, i) => [x.uid, i + 1]));
   const fxShownSorted = ['animacoes', 'movimentos'].includes(fxCat) && !fxQ && fxSort !== 'padrao' ? sortLibrary(fxShown, fxSort, useStat) : fxShown;
   // etiquetas da categoria aberta (para o filtro)
   const catTags = ['animacoes', 'movimentos'].includes(fxCat) && !fxQ ? libTags(fxLibrary.filter((x) => x.cat === fxCat)) : [];
@@ -7463,6 +7492,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               <span data-lib-cloud={libCloud} style={{ fontSize: 10.5, color: libCloud === 'ok' ? C.green || '#4ADE80' : C.faint, flex: 1, minWidth: 140 }}>
                 {libCloud === 'ok' ? '☁ Suas animações e movimentos ficam na sua conta (qualquer computador).' : libCloud === 'loading' ? 'Carregando a biblioteca da sua conta…' : libCloud === 'error' ? 'Não deu para gravar na conta agora — ficou neste navegador; tento de novo na próxima mudança.' : 'Sem conexão com a conta: a biblioteca fica só neste navegador.'}
               </span>
+              {quickIdx.size > 0 && <span style={{ fontSize: 10.5, color: C.faint }} title="Com uma camada selecionada, as teclas 1–9 aplicam as animações mais usadas (número no cartão)">Teclas 1–{quickIdx.size}: mais usadas</span>}
               <select data-lib-sort value={fxSort} onChange={(e) => setFxSort(e.target.value)} title="Ordem dos cartões"
                 style={{ height: 26, borderRadius: 6, border: `1px solid ${C.border}`, background: '#101016', color: C.text, fontSize: 11.5, fontFamily: 'inherit' }}>
                 {Object.entries(LIB_SORTS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
@@ -7509,6 +7539,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                   title={`${x.label} — arraste para a timeline ou para o vídeo · clique duplo coloca no playhead (${fmtDuration(cur)})`}
                   style={{ borderRadius: 9, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.03)', cursor: isMobile ? 'pointer' : 'grab', overflow: 'hidden', userSelect: 'none' }}>
                   <div style={{ position: 'relative', aspectRatio: '16 / 9', overflow: 'hidden', background: '#111' }}>
+                    {quickIdx.has(x.uid) && <span data-quick-key title={`Atalho: tecla ${quickIdx.get(x.uid)} aplica na camada selecionada`} style={{ position: 'absolute', top: 3, left: 4, zIndex: 2, minWidth: 15, height: 15, borderRadius: 4, background: '#E8A020', color: '#111', fontSize: 10, fontWeight: 900, display: 'grid', placeItems: 'center', padding: '0 3px' }}>{quickIdx.get(x.uid)}</span>}
+                    {ANIM_KINDS.includes(x.kind) && <button data-big-open onClick={(e) => { e.stopPropagation(); setBigPv(x); }} title="Ver maior" aria-label="Ver maior"
+                      style={{ position: 'absolute', right: 4, bottom: 3, zIndex: 2, width: 20, height: 18, borderRadius: 4, border: 'none', background: 'rgba(0,0,0,0.55)', color: '#fff', cursor: 'pointer', fontSize: 11, lineHeight: 1, padding: 0 }}>⤢</button>}
                     {x.kind === 'sfx' || x.kind === 'mysound' ? (
                       <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', background: `linear-gradient(135deg, ${(SFX_COLORS[x.scat] || SFX_COLORS.clima)[0]}, ${(SFX_COLORS[x.scat] || SFX_COLORS.clima)[1]})` }}>
                         <button onClick={(e) => { e.stopPropagation(); if (x.online) playSfx(null, 1, x.online.url); else if (x.kind === 'mysound') playSfx(null, 1, '', mediaFileUrl(x.id)); else playSfx(x.id); }} aria-label={`Ouvir ${x.label}`}
@@ -8769,6 +8802,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       {capDialog}
       {tabsMenuEl}
       {ctxMenuEl}
+      {bigPv && (
+        <AnimPreviewModal key={bigPv.uid} layer={bigPreviewLayer(bigPv)} label={`${bigPv.name || bigPv.label}`} aspect={FW / FH}
+          canApply={(selKind === 'text' && !!selTextItem) || (selKind === 'media' && !!selMediaItem && selMediaItem.kind !== 'audio' && bigPv.kind !== 'mymotion' && bigPv.kind !== 'animpreset')}
+          onApply={() => { addEffectAt(bigPv, cur); setBigPv(null); }} onClose={() => setBigPv(null)} />
+      )}
       {speedEdit && (() => {
         const info = speedEditInfo(speedEdit);
         return (
@@ -10324,7 +10362,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                 ['S', 'Dividir o item selecionado'], ['Delete', 'Excluir (no vídeo, deixa o espaço vazio)'], ['Shift+Delete', 'Excluir e fechar o espaço'], ['Q / W', 'Cortar até o ponto anterior / próximo'],
                 ['I / O', 'Entrada / saída do trecho'], ['Ctrl+A', 'Selecionar tudo'], ['Espaço', 'Tocar / pausar'], ['J / K / L', 'Voltar 5 s / pausar / tocar'],
                 ['← →', '1 s (Shift: 5 s)'], ['Home / End', 'Começo / fim'], ['= / −', 'Zoom da timeline'], ['\\', 'Ver o vídeo inteiro'],
-                ['M', 'Marcador'], ['N', 'Ímã'], ['H', 'Ocultar legenda'], ['Ctrl+D', 'Duplicar'], ['Ctrl+C / V', 'Copiar / colar'], ['Ctrl+Alt+C / V', 'Copiar / colar animação'], ['Ctrl+Z', 'Desfazer'], ['Ctrl+M', 'Exportar'], ['Botão direito', 'Menu da faixa / clipe (excluir, vincular)'],
+                ['M', 'Marcador'], ['N', 'Ímã'], ['H', 'Ocultar legenda'], ['Ctrl+D', 'Duplicar'], ['Ctrl+C / V', 'Copiar / colar'], ['Ctrl+Alt+C / V', 'Copiar / colar animação'], ['1–9', 'Aplicar as animações mais usadas'], ['Ctrl+Z', 'Desfazer'], ['Ctrl+M', 'Exportar'], ['Botão direito', 'Menu da faixa / clipe (excluir, vincular)'],
               ].map(([k, d]) => (
                 <div key={k} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '2px 0' }}>
                   <kbd>{k}</kbd><span>{d}</span>
@@ -12729,6 +12767,61 @@ function MotionThumb({ motion }) {
     </div>
   );
 }
+/**
+ * Prévia ampliada de uma animação da biblioteca: um "Seu texto aqui" fazendo a animação num
+ * palco do formato do projeto, desenhado pelo MESMO StageLayers da prévia do editor (entrada,
+ * letras, quadros-chave, curvas e movimento iguais ao vídeo). Repete sozinho; dá para pausar e
+ * arrastar o tempo.
+ */
+function AnimPreviewModal({ layer, label, aspect, canApply, onApply, onClose }) {
+  const dur = Math.max(0.5, layer.end - layer.start);
+  const W = aspect >= 1 ? 640 : Math.round(420 * aspect);
+  const H = aspect >= 1 ? Math.round(640 / aspect) : 420;
+  const [t, setT] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  const fake = useRef(null);
+  useEffect(() => {
+    if (!playing) return undefined;
+    let id;
+    let last = performance.now();
+    const loop = (now) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      setT((v) => { const n = v + dt; return n > dur + 0.6 ? 0 : n; }); // repete (com uma pausa no fim)
+      id = requestAnimationFrame(loop);
+    };
+    id = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(id);
+  }, [playing, dur]);
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+    window.addEventListener('keydown', k, true);
+    return () => window.removeEventListener('keydown', k, true);
+  }, [onClose]);
+  return createPortal(
+    <>
+      <div onMouseDown={onClose} style={{ position: 'fixed', inset: 0, zIndex: 980, background: 'rgba(0,0,0,0.6)' }} />
+      <div role="dialog" aria-label="Prévia ampliada" data-big-preview
+        style={{ position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', zIndex: 981, width: Math.max(W, 520) + 28, maxWidth: 'calc(100vw - 24px)', boxSizing: 'border-box', padding: 14, borderRadius: 12, background: '#1A1A22', border: `1px solid ${C.border}`, boxShadow: '0 24px 60px -12px rgba(0,0,0,0.9)', color: C.text }}>
+        <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8, gap: 8 }}>
+          <b style={{ fontSize: 14, flex: 1 }}>{label}</b>
+          <button onClick={onClose} aria-label="Fechar" style={{ background: 'none', border: 'none', color: C.muted, fontSize: 18, cursor: 'pointer' }}>×</button>
+        </div>
+        <div style={{ position: 'relative', width: W, height: H, margin: '0 auto', borderRadius: 8, overflow: 'hidden', background: 'radial-gradient(circle at 50% 40%, #2a2a38, #0d0d12)' }}>
+          <StageLayers videoRef={fake} box={{ x: 0, y: 0, w: W, h: H }} cur={Math.min(t, dur - 0.001)} media={[]} texts={[layer]} editable={false} part="texts" />
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
+          <button data-big-play onClick={() => setPlaying((v) => !v)} style={miniBtn(false, false)}>{playing ? '❚❚ Pausar' : '▶ Tocar'}</button>
+          <input type="range" min={0} max={dur} step={0.01} value={Math.min(t, dur)} onChange={(e) => { setPlaying(false); setT(Number(e.target.value)); }} style={{ flex: 1, accentColor: '#E8A020' }} aria-label="Tempo da prévia" />
+          <span style={{ fontSize: 11, color: C.faint, width: 64, textAlign: 'right' }}>{Math.min(t, dur).toFixed(1).replace('.', ',')} / {dur.toFixed(1).replace('.', ',')} s</span>
+          <button data-big-apply onClick={onApply} style={miniBtn(true, false)}>{canApply ? 'Aplicar na camada selecionada' : 'Colocar no playhead'}</button>
+        </div>
+      </div>
+    </>,
+    document.body,
+  );
+}
+
 /**
  * Miniatura de uma animação salva: o caminho da posição desenhado e, ao passar o mouse, o
  * "Aa" fazendo a animação (quadros-chave com as curvas + movimento contínuo), em volta do centro.

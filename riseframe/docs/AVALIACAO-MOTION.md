@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.124)
+# Avaliação de motion e interações do editor (v1.113 → v1.125)
 
 ## O que o editor já tinha
 
@@ -134,7 +134,14 @@ Também: a biblioteca da equipe saiu do editor (ver acima).
 
 O menu **⋯** reúne Renomear, Duplicar, Etiquetas e Apagar (no lugar dos botões ✎ e 🏷); 🏷 aparece no cartão quando ele tem etiquetas.
 
+## Ideias para depois — feitas na v1.125
+
+| Ideia | Como ficou |
+|---|---|
+| Prévia ampliada | Botão **⤢** nos cartões de Movimentos e Minhas animações (ou menu ⋯ → **Ver maior…**): abre um palco no formato do projeto com "Seu texto aqui" fazendo a animação, desenhado pelo mesmo `StageLayers` da prévia do editor (entrada, letras, quadros-chave, curvas e movimento iguais ao vídeo). Repete sozinho, dá para pausar e arrastar o tempo; **Aplicar na camada selecionada** (ou Colocar no playhead). Esc fecha. |
+| Atalhos 1–9 | Com um texto/forma ou mídia selecionado, as teclas **1–9** aplicam as animações/movimentos mais usados (contagem de uso). O número aparece no canto do cartão; entradas/saídas de texto avisam se a camada for mídia. Também na lista de atalhos. |
+
 ## Ideias para depois
 
-- Pré-visualizar a animação maior (abrir o cartão em tela cheia) antes de aplicar.
-- Atalhos para aplicar as animações mais usadas (1–9) na camada selecionada.
+- Prévia ampliada também no vídeo de verdade (sobre o quadro atual), além do palco vazio.
+- Escolher manualmente qual animação fica em cada tecla 1–9 (fixar).
