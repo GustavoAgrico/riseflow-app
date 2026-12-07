@@ -240,7 +240,7 @@ describe('provedores gratuitos', () => {
   })
 
   it('ordem sem custo: grátis primeiro, pagos no fim, só com chave', () => {
-    expect(DEFAULT_CHAIN).toEqual(['gemini', 'groq', 'groq_qwen', 'groq_fast', 'claude', 'openai'])
+    expect(DEFAULT_CHAIN).toEqual(['groq', 'groq_qwen', 'groq_fast', 'gemini', 'claude', 'openai'])
     const all = { gemini: 1, groq: 1, groq_qwen: 1, groq_fast: 1, claude: 1, openai: 1 }
     expect(orderFor(null, { groq_key: 'g', anthropic_key: 'a' }, all)).toEqual(['groq', 'groq_qwen', 'groq_fast', 'claude'])
     expect(orderFor(['claude'], { groq_key: 'g', anthropic_key: 'a' }, all)).toEqual(['claude', 'groq', 'groq_qwen', 'groq_fast'])

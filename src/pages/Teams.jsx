@@ -7,6 +7,7 @@ import { useIsMobile } from '@hooks/useIsMobile'
 import { useAuth } from '@context/AuthContext'
 import { logger } from '@services/activityLogger'
 import { CountUp } from '@components/motion'
+import { SkillRouting } from '@components/Team/SkillRouting'
 
 const EMAIL_RE = /^\S+@\S+\.\S+$/
 
@@ -432,6 +433,9 @@ export const Teams = () => {
           ))}
         </div>
       )}
+
+      {/* 3.6 — habilidades, regras das filas, teste e fila de espera (recarrega quando filas/pessoas mudam) */}
+      <SkillRouting demo={isDemoMode} readOnly={readOnly} refreshKey={JSON.stringify([members.map(m => [m.id, m.name, m.status, m.conv_limit]), queues.map(q => [q.id, q.name, q.mode, q.member_ids])])} />
 
       {open && (
         <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 999, padding: 20 }}>

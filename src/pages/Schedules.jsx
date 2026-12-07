@@ -163,7 +163,7 @@ export const Schedules = () => {
       )}
 
       {view==='cal' && (
-        <div style={{ display:'grid', gridTemplateColumns:'repeat(7,1fr)', gap:6, padding:24 }}>
+        <div style={{ display:'grid', gridTemplateColumns:'repeat(7,minmax(0,1fr))', gap:6, padding:24 }}>
           {['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map(d => <div key={d} style={{ textAlign:'center', fontSize:11, color:C.mut, fontWeight:600 }}>{d}</div>)}
           {cells.map((d,i) => {
             const ds = dstr(d), cnt = items.filter(s => s.date===ds && s.status!=='cancelado').length

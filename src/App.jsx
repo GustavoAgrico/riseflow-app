@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { native } from './services/nativeService'
 import { AppProvider, useApp } from '@context/AppContext'
 import { AuthProvider, useAuth } from '@context/AuthContext'
+import { ProfileProvider, useProfile } from '@context/ProfileContext'
 import { MfaGate } from '@components/Auth/MfaGate'
 import { NotificationToast } from '@components/NotificationToast'
 import { InstallPrompt } from '@components/InstallPrompt'
@@ -18,6 +19,9 @@ import { PipelineBoard } from '@pages/PipelineBoard'
 import { Billing } from '@pages/Billing'
 import { Projects } from '@pages/Projects'
 import { SalesPilot } from '@pages/SalesPilot'
+import { LeadAgent } from '@pages/LeadAgent'
+import { CommentDm } from '@pages/CommentDm'
+import { Lgpd } from '@pages/Lgpd'
 import { Calls } from '@pages/Calls'
 import { Integrations } from '@pages/Integrations'
 import { Analytics } from '@pages/Analytics'
@@ -28,6 +32,7 @@ import { Schedules } from '@pages/Schedules'
 import { Teams } from '@pages/Teams'
 import { TeamMonitor } from '@pages/TeamMonitor'
 import { Settings } from '@pages/Settings'
+import { Profile } from '@pages/Profile'
 import { Login } from '@pages/Login'
 import { Register } from '@pages/Register'
 import { ForgotPassword } from '@pages/ForgotPassword'
@@ -44,6 +49,8 @@ import NovoAgente from '@pages/Agentes/NovoAgente'
 import { GoalCelebration } from '@components/Goals/GoalCelebration'
 import { Product } from '@pages/Product'
 import { PlanDetails } from '@pages/PlanDetails'
+import { Organization } from '@pages/Organization'
+import { Companies } from '@pages/Companies'
 import { ActivityLogs } from '@pages/ActivityLogs'
 import { Today } from '@pages/Today'
 import { Reports } from '@pages/Reports'
@@ -140,12 +147,15 @@ function GlobalCommands() {
   return <><CommandCenter /><TeamNudgeListener /><FloatingAgents /></>
 }
 
-// Raiz: todos (dono, membro de equipe e demo) caem no mesmo Dashboard, ou /login.
+// Raiz: vai para a página inicial escolhida no perfil (se o cargo abre), senão o Dashboard; ou /login.
 function RootRedirect() {
-  const { user, loading, isDemoMode } = useAuth()
+  const { user, loading, isDemoMode, canAccess } = useAuth()
+  const { profile, ready } = useProfile()
   if (loading) return null
   if (!user && !isDemoMode) return <Navigate to="/login" replace />
-  return <Navigate to="/dashboard" replace />
+  if (!ready) return null
+  const start = profile?.start_page
+  return <Navigate to={start && canAccess(start.split('?')[0]) ? start : '/dashboard'} replace />
 }
 
 function App() {
@@ -155,6 +165,7 @@ function App() {
     <ErrorBoundary>
       <AuthProvider>
         <AppProvider>
+        <ProfileProvider>
           <GlobalToasts />
           <GoalCelebration />
           <InstallPrompt />
@@ -190,11 +201,16 @@ function App() {
               <Route path="/billing" element={<PrivateRoute><Billing /></PrivateRoute>} />
               <Route path="/projetos" element={<PrivateRoute><Projects /></PrivateRoute>} />
               <Route path="/vendas-ia" element={<PrivateRoute><SalesPilot /></PrivateRoute>} />
+              <Route path="/agente-leads" element={<PrivateRoute><LeadAgent /></PrivateRoute>} />
+              <Route path="/comente-receba" element={<PrivateRoute><CommentDm /></PrivateRoute>} />
+              <Route path="/lgpd" element={<PrivateRoute><Lgpd /></PrivateRoute>} />
               <Route path="/calls" element={<PrivateRoute><Calls /></PrivateRoute>} />
               <Route path="/clients" element={<PrivateRoute><Clients /></PrivateRoute>} />
               <Route path="/campaigns" element={<PrivateRoute><Campaigns /></PrivateRoute>} />
               <Route path="/schedules" element={<PrivateRoute><Schedules /></PrivateRoute>} />
               <Route path="/teams" element={<PrivateRoute><Teams /></PrivateRoute>} />
+              <Route path="/org" element={<PrivateRoute><Organization /></PrivateRoute>} />
+              <Route path="/empresas" element={<PrivateRoute><Companies /></PrivateRoute>} />
               <Route path="/monitor" element={<PrivateRoute><TeamMonitor /></PrivateRoute>} />
               <Route path="/integrations" element={<PrivateRoute><Integrations /></PrivateRoute>} />
               <Route path="/automation" element={<PrivateRoute><Automation /></PrivateRoute>} />
@@ -206,6 +222,7 @@ function App() {
               <Route path="/notifications" element={<PrivateRoute><Notifications /></PrivateRoute>} />
               <Route path="/funnel" element={<PrivateRoute><Funnel /></PrivateRoute>} />
               <Route path="/settings" element={<PrivateRoute><Settings /></PrivateRoute>} />
+              <Route path="/perfil" element={<PrivateRoute><Profile /></PrivateRoute>} />
               <Route path="/activity-logs" element={<PrivateRoute><ActivityLogs /></PrivateRoute>} />
               <Route path="/templates" element={<PrivateRoute><Templates /></PrivateRoute>} />
               <Route path="/produto" element={<PrivateRoute><Product /></PrivateRoute>} />
@@ -220,6 +237,7 @@ function App() {
             </div>
           </MfaGate>
           </BrowserRouter>
+        </ProfileProvider>
         </AppProvider>
       </AuthProvider>
     </ErrorBoundary>

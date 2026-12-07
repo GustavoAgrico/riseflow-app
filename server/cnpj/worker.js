@@ -21,13 +21,20 @@ function open() {
   return db
 }
 
-parentPort.on('message', ({ id, op, params }) => {
+let icp = null
+async function scorerFor(profile) {
+  if (!icp) icp = await import('../../src/lib/icp.js') // mesma regra da tela
+  const p = { ...icp.DEFAULT_PROFILE, ...(profile || {}) }
+  return (lead) => icp.scoreLead(lead, p)
+}
+
+parentPort.on('message', async ({ id, op, params }) => {
   try {
     const d = open()
     if (!d) return parentPort.postMessage({ id, result: op === 'status' ? { ready: false } : { error: 'Base de CNPJ ainda não importada.', notReady: true } })
     let result
     if (op === 'status') result = S.status(d)
-    else if (op === 'search') result = S.search(d, params)
+    else if (op === 'search') result = S.search(d, params, params?.order === 'qualidade' ? await scorerFor(params.profile) : null)
     else if (op === 'cnaes') result = S.findCnaes(d, params.q)
     else if (op === 'cidades') result = S.findCidades(d, params.q, params.uf)
     else throw new Error(`operação desconhecida: ${op}`)

@@ -9,7 +9,8 @@
 // transparente: mesmo MODEL_MAP, mesma ordem de fallback, mesmo retorno
 // { success, response } | { success:false, error }. Nunca lança.
 const axios = require('axios')
-const { supabase, isConfigured } = require('./supabaseClient')
+const keyHealth = require('./keyHealth')
+const KEY_FIELD = { openai: 'openai_key', claude: 'anthropic_key', groq: 'groq_key', gemini: 'gemini_key' }
 
 const MODEL_MAP = {
   'OpenAI GPT-4o-mini': 'gpt-4o-mini',
@@ -18,14 +19,9 @@ const MODEL_MAP = {
   'Claude Haiku':       'claude-haiku-4-5-20251001',
 }
 
+// Chaves decifradas da conta (aiKeys.js).
 async function getApiKeys(userId) {
-  if (!isConfigured || !userId) return {}
-  const { data } = await supabase
-    .from('settings')
-    .select('openai_key, anthropic_key')
-    .eq('user_id', userId)
-    .maybeSingle()
-  return data ?? {}
+  return require('./aiKeys').getKeys(userId) // já confere Supabase/usuário
 }
 
 const clampTemp = (t) => Math.min(Math.max(Number(t) || 0.7, 0), 1)
@@ -72,6 +68,17 @@ async function callClaude({ provider, systemPrompt, userMessage, temperature, ma
   return data?.content?.[0]?.text?.trim() ?? ''
 }
 
+// Gemini/Groq (tier gratuito): o histórico recente vai junto no texto do usuário.
+async function callFree(kind, { systemPrompt, userMessage, maxTokens, apiKey, conversationHistory }) {
+  const { askGemini, askGroq } = require('./aiFree')
+  const hist = toChatHistory(conversationHistory).map(m => `${m.role === 'assistant' ? 'Atendente' : 'Cliente'}: ${m.content}`).join('\n')
+  const text = hist ? `Conversa até agora:\n${hist}\n\nMensagem atual: ${userMessage}` : userMessage
+  const ask = kind === 'gemini' ? askGemini : askGroq
+  const out = await ask(apiKey, systemPrompt || 'Você é um assistente prestativo.', text, clampTok(maxTokens))
+  if (!out) throw new Error(`${kind} sem resposta`)
+  return out
+}
+
 /* Chama a IA com fallback automático: tenta o provedor pedido e, se falhar
    (quota/erro/timeout), cai no outro provedor configurado. Nunca lança —
    devolve { success, response } ou { success:false, error }. */
@@ -83,22 +90,37 @@ async function chatComplete({ userId, provider, systemPrompt, userMessage, tempe
   const attempts = []
   const addOpenAI = (p) => { if (keys.openai_key)    attempts.push({ kind: 'openai', provider: p, apiKey: keys.openai_key }) }
   const addClaude = (p) => { if (keys.anthropic_key) attempts.push({ kind: 'claude', provider: p, apiKey: keys.anthropic_key }) }
+  const addFree = () => {
+    // Groq primeiro (~1 s); Gemini (plano grátis: 5 chamadas/min, 10–17 s) de reserva.
+    if (keys.groq_key) attempts.push({ kind: 'groq', provider: 'Groq', apiKey: keys.groq_key })
+    if (keys.gemini_key) attempts.push({ kind: 'gemini', provider: 'Gemini', apiKey: keys.gemini_key })
+  }
 
-  if (reqIsClaude) { addClaude(requested); addOpenAI('OpenAI GPT-4o-mini') }
-  else { addOpenAI(requested.startsWith('OpenAI') ? requested : 'OpenAI GPT-4o-mini'); addClaude('Claude Sonnet') }
+  // O provedor pedido primeiro; depois os gratuitos (Groq/Gemini) e o outro pago como reserva.
+  if (reqIsClaude) { addClaude(requested); addFree(); addOpenAI('OpenAI GPT-4o-mini') }
+  else if (requested.startsWith('OpenAI')) { addOpenAI(requested); addFree(); addClaude('Claude Sonnet') }
+  else { addFree(); addOpenAI('OpenAI GPT-4o-mini'); addClaude('Claude Sonnet') }
 
   if (attempts.length === 0) {
-    return { success: false, error: 'Configure uma chave de IA (OpenAI ou Anthropic) em Configurações → API & Webhooks' }
+    return { success: false, error: 'Configure uma chave de IA (Gemini, Groq, OpenAI ou Claude) em Configurações → API & Webhooks' }
+  }
+
+  // Chave recusada há pouco (401/403) fica de fora em vez de falhar de novo a cada chamada.
+  const usable = attempts.filter(a => !keyHealth.isRejected(KEY_FIELD[a.kind], a.apiKey))
+  if (!usable.length) {
+    return { success: false, error: 'Chave de IA recusada. Confira em Configurações → Chaves de IA.' }
   }
 
   let lastError = 'IA indisponível'
-  for (let i = 0; i < attempts.length; i++) {
-    const a = attempts[i]
-    const isLast = i === attempts.length - 1
+  for (let i = 0; i < usable.length; i++) {
+    const a = usable[i]
+    const isLast = i === usable.length - 1
     const t0 = Date.now()
     try {
       const args = { provider: a.provider, systemPrompt, userMessage, temperature, maxTokens, apiKey: a.apiKey, conversationHistory }
-      const response = a.kind === 'openai' ? await callOpenAI(args) : await callClaude(args)
+      const response = a.kind === 'openai' ? await callOpenAI(args)
+        : a.kind === 'claude' ? await callClaude(args)
+        : await callFree(a.kind, args)
       if (response) {
         console.log(`[ai] ${a.kind}/${a.provider} ok | ${Date.now() - t0}ms`)
         return { success: true, response }
@@ -106,6 +128,10 @@ async function chatComplete({ userId, provider, systemPrompt, userMessage, tempe
       lastError = 'Resposta vazia da IA'
     } catch (e) {
       lastError = e.response?.data?.error?.message ?? e.message
+      if (keyHealth.isAuthError(e.response?.status)) {
+        if (keyHealth.noteRejected(KEY_FIELD[a.kind], a.apiKey)) console.warn(`[ai] ${a.kind}: chave recusada (${e.response.status}) — fica de fora por 6 h ou até salvar uma chave nova`)
+        continue
+      }
       console.warn(`[ai] ${a.kind} falhou: ${lastError}${isLast ? '' : ' — tentando fallback...'}`)
     }
   }

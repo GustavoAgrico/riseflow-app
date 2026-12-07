@@ -131,9 +131,9 @@ export const Calls = () => {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: 4, background: C.card, border: `1px solid ${C.bd}`, borderRadius: 10, padding: 3 }}>
+        <div style={{ display: 'flex', gap: 4, background: C.card, border: `1px solid ${C.bd}`, borderRadius: 10, padding: 3, maxWidth: '100%', overflowX: 'auto', scrollbarWidth: 'none' }}>
           {FILTERS.map(([id, label]) => (
-            <button key={id} onClick={() => setFilter(id)} style={{ border: 'none', cursor: 'pointer', borderRadius: 7, padding: '6px 12px', fontSize: 12.5, fontWeight: 600, fontFamily: F, background: filter === id ? C.pur : 'transparent', color: filter === id ? '#fff' : C.mut }}>{label}</button>
+            <button key={id} onClick={() => setFilter(id)} style={{ border: 'none', cursor: 'pointer', borderRadius: 7, padding: '6px 12px', fontSize: 12.5, fontWeight: 600, fontFamily: F, background: filter === id ? C.pur : 'transparent', color: filter === id ? '#fff' : C.mut, whiteSpace: 'nowrap', flexShrink: 0 }}>{label}</button>
           ))}
         </div>
         <button onClick={() => { if (!guardDemo()) { setForm(EMPTY); setModal(true) } }} style={{ marginLeft: 'auto', background: C.pur, border: 'none', borderRadius: 9, color: '#fff', fontSize: 14, fontWeight: 600, fontFamily: F, padding: '9px 16px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Plus size={16} /> Registrar ligação</button>

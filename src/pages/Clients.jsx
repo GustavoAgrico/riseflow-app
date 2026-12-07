@@ -4,8 +4,9 @@ import { Layout } from '@components/Layout/Layout'
 import {
   Search, Plus, MessageCircle, Phone, Mail, Tag,
   Trash2, Users, Loader2, X, ChevronRight, Pencil, Download,
-  CheckSquare, Square, FileDown, AlertTriangle, UserX, Upload
+  CheckSquare, Square, FileDown, AlertTriangle, UserX, Upload, Combine
 } from 'lucide-react'
+import { MergeModal } from '@components/CRM/CrmCore'
 import { api } from '@services/api'
 import { socket } from '@services/socket'
 import { useIsMobile } from '@hooks/useIsMobile'
@@ -118,6 +119,7 @@ const ClientFormModal = ({ userId, initial, onClose, onSaved }) => {
   const set = (k, v) => setForm(p => ({ ...p, [k]: v }))
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [dupOk, setDupOk] = useState(false) // já avisou que existe: o próximo envio cria mesmo assim
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -136,10 +138,11 @@ const ClientFormModal = ({ userId, initial, onClose, onSaved }) => {
       if (isEdit) {
         await api.patch(`/clients/${initial.id}`, { owner: userId, ...row })
       } else {
-        await api.post('/clients', { owner: userId, ...row })
+        await api.post('/clients', { owner: userId, ...row, ...(dupOk ? { allowDuplicate: true } : {}) })
       }
       onSaved()
     } catch (err) {
+      if (err?.response?.status === 409) { setDupOk(true); setError(`${err.response.data?.error || 'Já existe.'} Clique de novo para criar mesmo assim.`); return }
       const msg = err?.response?.data?.error || err.message || 'Erro ao salvar cliente'
       setError(msg)
     } finally {
@@ -267,7 +270,7 @@ const ClientFormModal = ({ userId, initial, onClose, onSaved }) => {
             </button>
             <button type="submit" disabled={loading || !form.name.trim()} className="btn-primary flex-1 justify-center disabled:opacity-50">
               {loading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
-              {loading ? 'Salvando...' : isEdit ? 'Salvar alterações' : 'Adicionar cliente'}
+              {loading ? 'Salvando...' : isEdit ? 'Salvar alterações' : dupOk ? 'Criar mesmo assim' : 'Adicionar cliente'}
             </button>
           </div>
         </form>
@@ -290,6 +293,7 @@ export const Clients = () => {
   const [editTarget, setEditTarget] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [importing, setImporting] = useState(false)
+  const [mergeOpen, setMergeOpen] = useState(false)
   const [importResult, setImportResult] = useState(null)
   const [selectedIds, setSelectedIds] = useState(() => new Set())
   const [bulkDeleting, setBulkDeleting] = useState(false)
@@ -418,6 +422,7 @@ export const Clients = () => {
         toInsert.push({
           name: c.name, phone: c.phone, email: c.email, channel: 'whatsapp',
           tag: c.tag || 'Prospect', status: 'active',
+          source: `planilha ${String(file.name || '').replace(/\.[^.]+$/, '').slice(0, 60)}`.trim(),
         })
       }
       const dupes = parsed.length - toInsert.length
@@ -425,13 +430,14 @@ export const Clients = () => {
         setImportResult({ ok: true, msg: `Todos os ${parsed.length} contatos do CSV já existem.` })
         return
       }
-      let inserted = 0
+      let inserted = 0, existed = dupes
       for (const row of toInsert) {
-        await api.post('/clients', { owner: ownerUserId, ...row })
-        inserted++
+        // O servidor reconhece o mesmo telefone em outro formato (com/sem 55, com/sem 9), e-mail ou CNPJ.
+        try { await api.post('/clients', { owner: ownerUserId, ...row }); inserted++ }
+        catch (e) { if (e?.response?.status === 409) existed++; else throw e }
       }
       logger.log(user?.id, 'contacts_csv_imported', { category: 'contacts', description: `${inserted} contato(s) importado(s) via CSV` })
-      setImportResult({ ok: true, msg: `${inserted} importado${inserted !== 1 ? 's' : ''}${dupes ? ` · ${dupes} já existia${dupes !== 1 ? 'm' : ''}` : ''}.` })
+      setImportResult({ ok: true, msg: `${inserted} importado${inserted !== 1 ? 's' : ''}${existed ? ` · ${existed} já existia${existed !== 1 ? 'm' : ''}` : ''}.` })
       fetchClients()
     } catch (err) {
       setImportResult({ ok: false, msg: err.message })
@@ -456,14 +462,16 @@ export const Clients = () => {
       const existingPhones = new Set((existing || []).map(c => c.phone).filter(Boolean))
       const toInsert = waContacts
         .filter(c => c.name && c.phone && !existingPhones.has(c.phone))
-        .map(c => ({ name: c.name, phone: c.phone, channel: 'whatsapp', tag: 'Prospect', status: 'active' }))
+        .map(c => ({ name: c.name, phone: c.phone, channel: 'whatsapp', tag: 'Prospect', status: 'active', source: 'contatos do whatsapp' }))
       if (!toInsert.length) {
         setImportResult({ ok: true, msg: `${waContacts.length} contatos já estão importados.` })
       } else {
+        let inserted = 0, existed = 0
         for (const row of toInsert) {
-          await api.post('/clients', { owner: ownerUserId, ...row })
+          try { await api.post('/clients', { owner: ownerUserId, ...row }); inserted++ }
+          catch (e) { if (e?.response?.status === 409) existed++; else throw e }
         }
-        setImportResult({ ok: true, msg: `${toInsert.length} contato${toInsert.length !== 1 ? 's' : ''} importado${toInsert.length !== 1 ? 's' : ''} do WhatsApp!` })
+        setImportResult({ ok: true, msg: `${inserted} contato${inserted !== 1 ? 's' : ''} importado${inserted !== 1 ? 's' : ''} do WhatsApp${existed ? ` · ${existed} já existia${existed !== 1 ? 'm' : ''}` : ''}!` })
         fetchClients()
       }
     } catch (e) {
@@ -517,6 +525,7 @@ export const Clients = () => {
       title="Clientes CRM"
       subtitle={`${clients.length} cliente${clients.length !== 1 ? 's' : ''} cadastrado${clients.length !== 1 ? 's' : ''}`}
     >
+      {mergeOpen && !isDemoMode && <MergeModal onClose={() => setMergeOpen(false)} onMerged={fetchClients} />}
       {formOpen && !isDemoMode && (
         <ClientFormModal
           userId={ownerUserId}
@@ -623,6 +632,15 @@ export const Clients = () => {
             >
               <Upload size={14} />
               CSV
+            </button>
+            <button
+              onClick={() => { if (!isDemoMode) setMergeOpen(true) }}
+              disabled={isDemoMode}
+              className={clsx('btn-secondary flex items-center gap-1.5', isDemoMode && 'opacity-50 cursor-not-allowed')}
+              title="Achar e juntar cadastros repetidos (mesmo telefone, e-mail ou CNPJ)"
+            >
+              <Combine size={14} />
+              Duplicados
             </button>
             <button
               onClick={() => { if (!isDemoMode) { setEditTarget(null); setFormOpen(true) } }}

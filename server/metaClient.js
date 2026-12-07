@@ -14,12 +14,15 @@ const axios = require('axios')
 const { supabase, isConfigured } = require('./supabaseClient')
 const { saveIncomingMessage } = require('./inbox')
 const metaLeads = require('./metaLeads')
+const commentDm = require('./commentDm')
 const { decryptSecret } = require('./secretCrypto')
+const { emitToUser } = require('./realtime')
 
 const GRAPH = 'https://graph.facebook.com/v21.0'
 const WINDOW_24H_MS = 24 * 60 * 60 * 1000
 
-// pageId -> { userId, channel: 'facebook'|'instagram', token, pageName }
+// pageId (e, no Instagram, também o id da conta IG) -> { userId, channel, token, pageName, pageId, igId }
+// Os webhooks do Instagram chegam com o id da CONTA IG em entry.id, não o da Página.
 const pages = new Map()
 // "fb<id>"/"ig<id>" -> { pageId, lastIncomingAt } (dono do chat + janela de 24h)
 const chats = new Map()
@@ -36,13 +39,37 @@ function init({ socketIo, incomingHandler }) {
   onIncoming = incomingHandler
 }
 
-function emitIntegrationConnected(channel) {
-  io?.emit('integration_connected', { channel })
+// Só a conta dona recebe (o socket global vazaria o evento para todas as contas).
+function emitIntegrationConnected(channel, userId) {
+  emitToUser(userId, 'integration_connected', { channel })
 }
 
-/* Registra uma página conectada (boot ou connect). */
-function registerPage({ pageId, userId, channel, token, pageName }) {
-  pages.set(String(pageId), { userId, channel, token, pageName })
+/* Registra uma página conectada (boot ou connect). No Instagram, registra
+   também pelo id da conta IG — é ele que vem nos webhooks. */
+function registerPage({ pageId, userId, channel, token, pageName, igId = null }) {
+  const p = { userId, channel, token, pageName, pageId: String(pageId), igId: igId ? String(igId) : null }
+  pages.set(String(pageId), p)
+  if (p.igId) pages.set(p.igId, p)
+}
+
+/* Conta do Instagram profissional vinculada à Página ({ id, username } ou null). */
+async function fetchInstagramAccount(pageId, token) {
+  const { data } = await axios.get(`${GRAPH}/${pageId}`, {
+    params: { fields: 'instagram_business_account{id,username}', access_token: token }, timeout: 12_000,
+  })
+  const ig = data?.instagram_business_account
+  return ig?.id ? { id: String(ig.id), username: ig.username || null } : null
+}
+
+/* Dono de um evento do webhook. Sem registro exato, o Instagram só cai na
+   única conta IG conectada — com duas ou mais, descarta (antes ia para a
+   primeira que aparecesse, que podia ser de outra conta). */
+function resolveEntry(entryId, channel) {
+  const exact = pages.get(String(entryId))
+  if (exact) return exact
+  if (channel !== 'instagram') return null
+  const igPages = [...new Set([...pages.values()].filter((p) => p.channel === 'instagram'))]
+  return igPages.length === 1 ? igPages[0] : null
 }
 
 function unregisterPagesOf(userId, channel) {
@@ -131,19 +158,31 @@ async function verifyPageToken(token) {
    Tenta incluir `leadgen` (Lead Ads do tráfego pago); se a permissão
    leads_retrieval não estiver liberada, cai p/ só mensagens — o canal de
    conversa continua funcionando mesmo sem a captação de leads. */
-async function subscribePage(pageId, token) {
-  const sub = (fields) =>
-    axios.post(`${GRAPH}/${pageId}/subscribed_apps`, null, {
-      params: { subscribed_fields: fields, access_token: token },
-      timeout: 15_000,
-    })
-  try {
-    await sub('messages,messaging_postbacks,leadgen')
-  } catch (e) {
-    console.warn('[meta] assinatura com leadgen falhou; assinando só mensagens:',
-      e.response?.data?.error?.message ?? e.message)
-    await sub('messages,messaging_postbacks')
+// Devolve os campos que ficaram assinados. Exige pages_manage_metadata; leadgen
+// exige também leads_retrieval + pages_manage_ads; feed (comentários da Página, usado pelo
+// "Comente e receba") exige pages_read_engagement.
+const PAGE_FIELDS = [
+  'messages,messaging_postbacks,messaging_referrals,leadgen,feed',
+  'messages,messaging_postbacks,messaging_referrals,feed',
+  'messages,messaging_postbacks,messaging_referrals,leadgen',
+  'messages,messaging_postbacks,messaging_referrals',
+  'messages,messaging_postbacks',
+]
+async function subscribePage(pageId, token, post = axios.post) {
+  let lastErr = null
+  for (const fields of PAGE_FIELDS) {
+    try {
+      await post(`${GRAPH}/${pageId}/subscribed_apps`, null, {
+        params: { subscribed_fields: fields, access_token: token },
+        timeout: 15_000,
+      })
+      return fields
+    } catch (e) {
+      lastErr = e
+      console.warn(`[meta] assinatura da página (${fields}) falhou:`, e.response?.data?.error?.message ?? e.message)
+    }
   }
+  throw lastErr
 }
 
 /* ─── Recebimento (chamado pelo webhook após validar a assinatura) ─────── */
@@ -155,20 +194,24 @@ async function handleWebhookEvent(body) {
   const domain = channel === 'instagram' ? 'instagram' : 'messenger'
 
   for (const entry of body.entry || []) {
-    let page = pages.get(String(entry.id))
-    // Instagram webhooks arrive with the IG Account ID in entry.id, but we may
-    // have registered the page under the Facebook Page ID — fall back to the
-    // first connected Instagram page so messages are not silently dropped.
-    if (!page && channel === 'instagram') {
-      page = [...pages.values()].find((p) => p.channel === 'instagram') ?? null
+    const page = resolveEntry(entry.id, channel)
+    if (!page?.userId) {
+      console.warn(`[meta] evento de ${channel} ${entry.id} sem conta conectada correspondente — descartado`)
+      continue
     }
 
     // Lead Ads (formulário do tráfego pago) chegam em entry.changes[] com
     // field='leadgen'. Busca os dados e salva no CRM (fire-and-forget).
     for (const change of entry.changes || []) {
+      // Comentários (Instagram: comments; Facebook: feed/comment) → "Comente e receba no Direct".
+      if (change.field === 'comments' || change.field === 'feed') {
+        commentDm.handleComment({ page, channel, change })
+          .catch((e) => console.error('[comente-receba]', e?.message ?? e))
+        continue
+      }
       if (change.field !== 'leadgen') continue
       const v = change.value || {}
-      if (page?.userId && page?.token) {
+      if (page.token) {
         metaLeads.ingestLead({
           leadgenId: v.leadgen_id,
           pageToken: page.token,
@@ -216,20 +259,19 @@ async function handleWebhookEvent(body) {
 
       console.log(`[meta] ← ${phone} (${pushName}): ${text.slice(0, 50)}`)
 
-      // 1) Tempo real para o Chat (mesmo evento do WhatsApp/Telegram).
-      io?.emit('new_message', {
+      // 1) Tempo real para o Chat — só para a conta dona da página.
+      emitToUser(page.userId, 'new_message', {
         jid,
+        userId: page.userId,
         message: { id: msg.mid ?? null, fromMe: false, text, pushName, timestamp: ev.timestamp ?? null },
       })
 
       // 2) Persistência (Chat carrega histórico de conversations/messages).
-      if (page?.userId) {
-        await saveIncomingMessage({ userId: page.userId, phone, name: pushName, text, channel: prefix })
-      }
+      await saveIncomingMessage({ userId: page.userId, phone, name: pushName, text, channel: prefix })
 
       // 3) IA → funis (mesma cadeia do WhatsApp), fire-and-forget.
       if (onIncoming) {
-        Promise.resolve(onIncoming({ jid, text, pushName, fromMe: false, userId: page?.userId }))
+        Promise.resolve(onIncoming({ jid, text, pushName, fromMe: false, userId: page.userId }))
           .catch((err) => console.error('[meta] IA/flowEngine:', err?.message ?? err))
       }
     }
@@ -258,10 +300,11 @@ async function within24h(number, userId) {
   const known = chats.get(String(number))
   if (known?.lastIncomingAt) return Date.now() - known.lastIncomingAt < WINDOW_24H_MS
   if (!isConfigured) return false
-  const { data } = await supabase.from('messages')
+  let q = supabase.from('messages')
     .select('created_at').eq('contact_phone', String(number))
     .in('direction', ['inbound', 'received']) // aceita vocabulário novo e antigo
-    .order('created_at', { ascending: false }).limit(1)
+  if (userId) q = q.eq('user_id', userId)
+  const { data } = await q.order('created_at', { ascending: false }).limit(1)
   const last = data?.[0]?.created_at
   return last ? Date.now() - new Date(last).getTime() < WINDOW_24H_MS : false
 }
@@ -296,11 +339,26 @@ async function resumePages() {
       const token = decryptSecret(row.config?.page_token)
       const pageId = row.config?.page_id
       if (!token || !pageId) continue
+      let igId = row.config?.ig_id || null
+      // Conexões antigas não guardaram o id da conta IG: descobre e salva.
+      if (row.type === 'instagram' && !igId) {
+        try {
+          const ig = await fetchInstagramAccount(pageId, token)
+          if (ig) {
+            igId = ig.id
+            await supabase.from('integrations')
+              .update({ config: { ...row.config, ig_id: ig.id, ig_username: ig.username } })
+              .eq('user_id', row.user_id).eq('type', 'instagram')
+          }
+        } catch (e) {
+          console.warn('[meta] não achou a conta IG da página', pageId, e.response?.data?.error?.message ?? e.message)
+        }
+      }
       registerPage({
         pageId, userId: row.user_id, channel: row.type,
-        token, pageName: row.config?.page_name || null,
+        token, pageName: row.config?.page_name || null, igId,
       })
-      console.log(`[meta] página ${pageId} (${row.type}) religada p/ user ${row.user_id}`)
+      console.log(`[meta] página ${pageId} (${row.type}${igId ? `, IG ${igId}` : ''}) religada p/ user ${row.user_id}`)
     }
   } catch (e) {
     console.warn('[meta] resumePages falhou:', e?.message ?? e)
@@ -403,7 +461,7 @@ async function syncConversations({ pageId, token, channel, userId }) {
       chats.set(phone, { pageId: String(pageId), lastIncomingAt: lastInbound || Date.now() })
       convCount++
       if (convCount >= MAX_CONVS) break
-      io?.emit('new_chat', { chat: { id: jid } })
+      emitToUser(userId, 'new_chat', { chat: { id: jid } })
     }
     url = data.paging?.next || null
     params = undefined // a URL de paging já traz todos os parâmetros
@@ -412,8 +470,13 @@ async function syncConversations({ pageId, token, channel, userId }) {
   return { conversations: convCount, messages: msgCount }
 }
 
+// Página conectada de uma conta (para listar posts no "Comente e receba").
+function pageOf(userId, channel) {
+  return [...pages.values()].find((p) => String(p.userId) === String(userId) && p.channel === channel) || null
+}
+
 module.exports = {
-  init, registerPage, unregisterPagesOf, getStatus, verifyPageToken, subscribePage,
+  pageOf, init, registerPage, unregisterPagesOf, getStatus, verifyPageToken, subscribePage,
   handleWebhookEvent, sendTextTo, resumePages, isMetaNumber, emitIntegrationConnected,
-  getFollowerCount, syncConversations,
+  getFollowerCount, syncConversations, fetchInstagramAccount, resolveEntry, PAGE_FIELDS,
 }

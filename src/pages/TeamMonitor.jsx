@@ -8,6 +8,7 @@ import {
   Send, MessageCircle, Mail, X, Loader2, Radio, Users, Activity,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
+import { pipelineQuery, asRevenue } from '@lib/pipeline'
 import api from '@services/api'
 import socket from '@services/socket'
 import { useAuth } from '@context/AuthContext'
@@ -28,6 +29,20 @@ const rel = (d) => {
   if (m < 1) return 'agora'; if (m < 60) return `${m}min`; if (m < 1440) return `${Math.round(m / 60)}h`
   return `${Math.round(m / 1440)}d`
 }
+// Mensagens de hoje. sender_name só existe depois de supabase/add_messages_sender_name.sql:
+// sem a coluna, busca sem ela (o feed mostra "Atendente" e as respostas por pessoa ficam zeradas).
+const MSG_COLS = 'id,contact_phone,content,direction,created_at'
+let senderCol = true
+export async function todayMessages(ownerUserId, dayStart) {
+  const q = (cols) => supabase.from('messages').select(cols).eq('user_id', ownerUserId).gte('created_at', dayStart).order('created_at', { ascending: false }).limit(2000)
+  if (senderCol) {
+    const r = await q(`${MSG_COLS},sender_name`)
+    if (!r.error || !/sender_name|42703/.test(`${r.error.code} ${r.error.message}`)) return r
+    senderCol = false
+  }
+  return q(MSG_COLS)
+}
+
 const brlShort = (n) => (n >= 1000 ? `R$ ${(n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil` : `R$ ${Math.round(n).toLocaleString('pt-BR')}`)
 
 const now0 = Date.now()
@@ -229,10 +244,10 @@ export const TeamMonitor = () => {
     const [{ data: m }, { data: c }, { data: msgs }, { data: won }] = await Promise.all([
       supabase.from('team_members').select('id,name,role,status,email').eq('user_id', ownerUserId).order('created_at', { ascending: true }),
       supabase.from('conversations').select('id,contact_name,contact_phone,assigned_to,unread_count,status,last_message_at,ai_auto_reply').eq('user_id', ownerUserId),
-      supabase.from('messages').select('id,contact_phone,content,direction,sender_name,created_at').eq('user_id', ownerUserId).gte('created_at', dayStart).order('created_at', { ascending: false }).limit(2000),
-      supabase.from('clients').select('assigned_to,value').eq('user_id', ownerUserId).gte('won_at', monthStart),
+      todayMessages(ownerUserId, dayStart),
+      pipelineQuery(supabase, (t) => t.select('assigned_to, value, won_value').eq('user_id', ownerUserId).gte('won_at', monthStart)),
     ])
-    setMembers(m ?? []); setConvs(c ?? []); setMessages(msgs ?? []); setWonRows(won ?? [])
+    setMembers(m ?? []); setConvs(c ?? []); setMessages(msgs ?? []); setWonRows(asRevenue(won))
     setUpdatedAt(new Date()); setLoading(false)
   }, [ownerUserId, isDemoMode])
 

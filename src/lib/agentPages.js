@@ -9,6 +9,9 @@ export const PAGE_AGENTS = {
   '/crm': ['comercial', 'prospector'],
   '/clients': ['comercial', 'atendente'],
   '/vendas-ia': ['comercial', 'prospector'],
+  '/agente-leads': ['comercial', 'atendente'],
+  '/comente-receba': ['prospector', 'atendente'],
+  '/lgpd': ['atendente', 'analista'],
   '/funnel': ['comercial', 'analista'],
   '/proposals': ['comercial'],
   '/prospeccao': ['prospector'],
@@ -38,10 +41,11 @@ const ROLE_ON_PAGE = {
   comercial: {
     '/crm': 'Cuido do funil: priorizo leads, preparo abordagens e movo os negócios de etapa.',
     '/vendas-ia': 'Atendo primeiro quem está pronto para comprar e levo até a venda.',
+    '/agente-leads': 'Qualifico cada lead pelo roteiro do seu nicho, faço os follow-ups e reativo quem esfriou.',
     default: 'Ajudo a vender: priorizo leads e preparo o próximo passo de cada negócio.',
   },
   prospector: {
-    '/prospeccao': 'Busco leads novos no Google Maps (no crédito grátis) e trago os melhores com telefone.',
+    '/prospeccao': 'Busco empresas na Base CNPJ (grátis) ou no Maps, guardo tudo em Meus leads e, se você quiser, repito a busca sozinho e te aviso quando aparecer empresa nova.',
     default: 'Encontro leads novos e quem quer comprar nas conversas.',
   },
   agenda: {

@@ -151,6 +151,23 @@ describe('importação + busca (ponta a ponta)', () => {
     expect(S.findCnaes(db, 'xx')).toEqual([])
   })
 
+  it('"Melhores primeiro": ordena pela nota e "só qualificados" corta o Tier C', async () => {
+    const icp = await import('../../src/lib/icp.js')
+    const scorer = (l) => icp.scoreLead(l, icp.DEFAULT_PROFILE)
+    const r = S.search(db, { cnaes: [8630504], order: 'qualidade' }, scorer)
+    expect(r.ranked).toMatchObject({ evaluated: 3, poolCapped: false, qualified: 3 })
+    const scores = r.results.map(x => x.icpScore)
+    expect(scores).toEqual([...scores].sort((a, b) => b - a))
+    expect(r.results[0]).toMatchObject({ name: 'Sorriso Odontologia', segmentSearch: true }) // EPP, celular, e-mail, 11 anos
+    expect(r.results.at(-1).name).toBe('Ana Paula Dentista')                               // MEI
+    expect(S.search(db, { cnaes: [8630504], order: 'qualidade', minTier: 'B' }, scorer).results.every(x => x.tier !== 'C')).toBe(true)
+    const a = S.search(db, { cnaes: [8630504], order: 'qualidade', minTier: 'A' }, scorer)
+    expect(a.results.map(x => [x.name, x.tier])).toEqual([['Sorriso Odontologia', 'A']])
+    expect(a.ranked.qualified).toBe(1)
+    // Sem a função de nota (ex.: chamada antiga), cai em "mais novas".
+    expect(S.search(db, { cnaes: [8630504], order: 'qualidade' }).ranked).toBeUndefined()
+  })
+
   it('servidor consulta pela thread separada (e sem base responde "não pronta")', async () => {
     const load = (file) => {
       process.env.CNPJ_DB_PATH = file

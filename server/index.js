@@ -27,6 +27,10 @@ const legalRoutes = require('./routes/legal')
 const calendarRoutes = require('./routes/calendar')
 const pushRoutes = require('./routes/push')
 const clientsRoutes = require('./routes/clients')
+const { deals: dealsRoutes, companies: companiesRoutes } = require('./routes/deals')
+const crmAutomationsRoutes = require('./routes/crmAutomations')
+const crmReportsRoutes = require('./routes/crmReports')
+const pipelineRoutes = require('./routes/pipeline')
 const proposalsRoutes = require('./routes/proposals')
 const meetingsRoutes = require('./routes/meetings')
 const aiCallsRoutes = require('./routes/aiCalls')
@@ -36,12 +40,18 @@ const aiCallQueue = require('./aiCallQueue')
 const agentsRoutes = require('./routes/agents')
 const approvalsRoutes = require('./routes/approvals')
 const salesPilotRoutes = require('./routes/salesPilot')
+const leadAgentRoutes = require('./routes/leadAgent')
+const commentDmRoutes = require('./routes/commentDm')
+const lgpdRoutes = require('./routes/lgpd')
+const routingRoutes = require('./routes/routing')
 const teamRoutes = require('./routes/team')
 const agentsWorker = require('./agents/worker')
 const { userRoom } = require('./realtime')
 const restProxy = require('./routes/restProxy')
 const orgRoutes = require('./routes/org')
 const mfaRoutes = require('./routes/mfa')
+const aiKeysRoutes = require('./routes/aiKeys')
+const memoryRoutes = require('./routes/memory')
 const mfa = require('./mfa')
 const orgs = require('./orgs')
 const accessRequestsRoutes = require('./routes/accessRequests')
@@ -151,6 +161,8 @@ io.on('connection', (socket) => {
     try {
       await supabase.from('team_members').update({ status: 'online' }).eq('id', memberId)
       emitScoped('team_status', { memberId, status: 'online' })
+      // Quem estava esperando na fila pode ir para quem acabou de entrar.
+      if (socket.data.userId) require('./team/routing').drain(socket.data.userId).catch(() => {})
     } catch (e) { console.warn('[presence] online falhou:', e?.message ?? e) }
   })
 
@@ -164,9 +176,12 @@ io.on('connection', (socket) => {
     }
   })
 
-  // Transferência manual disparada pelo frontend: rebroadcast para todos os clientes.
+  // Transferência manual disparada pelo frontend: repassa à equipe da MESMA conta.
+  // Socket sem login não repassa (antes ia para todas as contas — e qualquer um
+  // podia forjar um aviso de transferência para todo mundo).
   socket.on('transfer_request', (data) => {
     console.log('[socket] transfer_request recebido de', socket.id, '→', data?.agentName)
+    if (!socket.data.userId) return
     emitScoped('transfer_notification', {
       ...data,
       source: 'manual',
@@ -336,6 +351,11 @@ app.use('/api/ai', auth, aiRoutes)
 app.use('/api/calendar', auth, calendarRoutes)
 app.use('/api/push', auth, pushRoutes)
 app.use('/api/clients', auth, clientsRoutes)
+app.use('/api/deals', auth, dealsRoutes)
+app.use('/api/companies', auth, companiesRoutes)
+app.use('/api/crm-automations', auth, crmAutomationsRoutes)
+app.use('/api/crm-reports', auth, crmReportsRoutes)
+app.use('/api/pipeline', auth, pipelineRoutes)
 app.use('/api/proposals', auth, proposalsRoutes)
 app.use('/api/meetings', auth, meetingsRoutes)
 app.use('/api/ai-calls', auth, aiCallsRoutes)
@@ -344,9 +364,16 @@ app.use('/api/ai-call-settings', auth, aiCallSettingsRoutes)
 app.use('/api/agents', auth, agentsRoutes)
 app.use('/api/approvals', auth, approvalsRoutes)
 app.use('/api/sales-pilot', auth, salesPilotRoutes)
+app.use('/api/lead-agent', auth, leadAgentRoutes)
+app.use('/api/comment-dm', auth, commentDmRoutes)
+app.use('/api/lgpd', auth, lgpdRoutes)
+app.use('/api/routing', auth, routingRoutes)
 app.use('/api/team', auth, teamRoutes)
 app.use('/api/rest/v1', auth, restProxy)
 app.use('/api/org', auth, orgRoutes)
+app.use('/api/ai-keys', auth, aiKeysRoutes)
+app.use('/api/memory', auth, memoryRoutes)
+app.use('/api/me', auth, require('./routes/me'))
 app.use('/api/mfa', mfaRoutes) // autentica pelo token do Supabase (ver routes/mfa.js)
 app.use('/api/access-requests', auth, accessRequestsRoutes)
 
@@ -389,7 +416,13 @@ server.listen(PORT, () => {
   // Inicia motor de campanhas: retoma envios interrompidos e verifica agendamentos.
   if (process.env.ENGINES_ENABLED !== 'false') {
     campaignEngine.start()
+    require('./team/routing').start()
     scheduleEngine.start()
+    require('./prospecting/watcher').start() // busca automática do Pino
+    require('./prospecting/outreach').start() // abordagem aprovada: envio devagar, no horário comercial
+    require('./insights/memory').start()      // análise de conversas + memória do cliente
+    require('./crm/automations').start()      // gatilhos do CRM (fila em crm_automation_runs)
+    require('./leadAgent/agent').start()      // agente de qualificação e follow-up (ciclo de 5 min)
     aiCallQueue.start()
     agentsWorker.start()
   }

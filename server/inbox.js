@@ -10,6 +10,7 @@ async function saveIncomingMessage({ userId, phone, name, text, channel = 'chat'
   if (!isConfigured || !userId || (!text && !mediaUrl)) return
   const mediaType = mediaUrl && ['image', 'audio', 'video', 'document'].includes(type) ? type : 'text'
   const preview = text || (mediaType === 'image' ? '📷 Imagem' : mediaType === 'audio' ? '🎵 Áudio' : mediaType === 'video' ? '🎬 Vídeo' : mediaType === 'document' ? '📄 Documento' : '')
+  let conversationId = null
   try {
     const { data: conv } = await supabase.from('conversations').upsert({
       user_id: userId,
@@ -19,6 +20,7 @@ async function saveIncomingMessage({ userId, phone, name, text, channel = 'chat'
       last_message_at: nowIso(),
       updated_at: nowIso(),
     }, { onConflict: 'user_id,contact_phone' }).select('id').single()
+    conversationId = conv?.id || null
     await supabase.from('messages').insert({
       user_id: userId,
       conversation_id: conv?.id,
@@ -35,14 +37,27 @@ async function saveIncomingMessage({ userId, phone, name, text, channel = 'chat'
   } catch (e) {
     console.warn(`[${channel}] não espelhou msg recebida:`, e?.message ?? e)
   }
+  // Distribuição por habilidade: conversa sem responsável vai para a fila/pessoa certa (se a conta ligou).
+  if (conversationId) require('./team/routing').onInbound({ userId, conversationId, phone, name, text: text || preview })
+  // Prospecção (abordagem com aprovação): o lead respondeu → marca, cancela follow-up, leva ao CRM e avisa.
+  require('./prospecting/outreach').onInbound({ userId, phone, text: text || preview })
+    .catch((err) => console.warn('[abordagem] resposta', err?.message ?? err))
   // Piloto de Vendas: ficha, nota de intenção e organização do lead (não responde ao cliente).
   // Carregado aqui dentro para evitar dependência circular; nunca derruba o recebimento.
   if (text) {
     require('./sales/pilot').onInbound({ userId, phone, name, text, channel: channel === 'chat' ? 'whatsapp' : channel })
       .catch((err) => console.warn('[piloto-vendas]', err?.message ?? err))
-    // "SAIR"/"PARAR": o número entra na lista de exclusão da prospecção.
-    require('./prospecting/quality').maybeOptOut({ userId, phone, text })
-      .catch((err) => console.warn('[prospecção] opt-out', err?.message ?? err))
+    // Agente de Qualificação: lê a resposta contra o roteiro do nicho (só se a conta ligou).
+    require('./leadAgent/agent').onInbound({ userId, phone, name, text, channel: channel === 'chat' ? 'whatsapp' : channel })
+      .catch((err) => console.warn('[agente-leads]', err?.message ?? err))
+    // Resposta a um Direct do "Comente e receba" → conta como conversa iniciada.
+    require('./commentDm').onInbound({ userId, phone })
+      .catch((err) => console.warn('[comente-receba]', err?.message ?? err))
+    // "SAIR"/"PARAR" → revoga o consentimento (LGPD) e confirma; "VOLTAR" → autoriza de novo.
+    // Sem a migração do LGPD, continua só a lista de exclusão da prospecção.
+    require('./lgpd/consent').onInbound({ userId, phone, text, send: (reply) => require('./flowEngine').sendText({ jid: phone, userId }, reply) })
+      .then((done) => done ? null : require('./prospecting/quality').maybeOptOut({ userId, phone, text }))
+      .catch((err) => console.warn('[lgpd] opt-out', err?.message ?? err))
   }
 }
 

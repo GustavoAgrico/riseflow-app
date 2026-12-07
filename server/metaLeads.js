@@ -13,12 +13,12 @@
 // GET do lead falha e o lead não é salvo — o resto do webhook segue normal.
 const axios = require('axios')
 const { supabase, isConfigured } = require('./supabaseClient')
+const { emitToUser, emitSalesUpdate } = require('./realtime')
 
 const GRAPH = 'https://graph.facebook.com/v21.0'
 
-// Socket.io injetado pelo index.js — usado para avisar o CRM em tempo real.
-let io = null
-function setIo(socketIo) { io = socketIo }
+// Mantido por compatibilidade com o index.js; o envio vai pela sala da conta (realtime.js).
+function setIo() {}
 
 /* Extrai só os dígitos do telefone (o Lead Ads costuma trazer +55 11 9...). */
 function normalizePhone(p) {
@@ -153,9 +153,22 @@ async function ingestLead({ leadgenId, pageToken, userId, adId, formId, createdT
       channel: channel || 'facebook',
       nicheLabel, source: 'meta_lead_ad', sourceMeta,
     })
+    // LGPD: quem preencheu o formulário do anúncio autorizou o contato (evidência = formulário/anúncio).
+    if (phone || email) {
+      require('./lgpd/consent').record(userId, {
+        phone, email, clientId: id, status: 'granted', basis: 'consentimento', source: 'lead_ads',
+        evidence: `Formulário do Lead Ads${formId ? ` ${formId}` : ''}${adId ? ` · anúncio ${adId}` : ''} · lead ${leadgenId}`, actor: 'contato',
+      }).catch((e) => { if (!require('./lgpd/consent').isMissing(e)) console.warn('[meta-leads] consentimento:', e?.message ?? e) })
+    }
+    // Distribuição por habilidade: lead novo do anúncio já ganha responsável (se a conta ligou).
+    if (created) {
+      require('./team/routing').routeLead(userId, { clientId: id, name, phone, channel: channel || 'facebook', campaign: nicheLabel || null })
+        .catch((e) => console.warn('[meta-leads] distribuição:', e?.message ?? e))
+    }
     console.log(`[meta-leads] lead ${created ? 'criado' : 'atualizado'} (${id}): ${name} · ${phone || email || 's/ contato'} · nicho=${nicheLabel || '—'} · user=${userId}`)
-    // Tempo real: o CRM atualiza na hora e mostra um toast de novo lead.
-    io?.emit('new_lead', {
+    // Tempo real: o CRM da conta dona atualiza na hora e mostra um toast de novo lead.
+    emitSalesUpdate(userId, 'clients')
+    emitToUser(userId, 'new_lead', {
       id, name, phone, email,
       channel: channel || 'facebook',
       niche: nicheLabel || null,

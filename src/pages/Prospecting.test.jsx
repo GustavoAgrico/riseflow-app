@@ -92,6 +92,49 @@ describe('Prospecção — qualidade dos leads', () => {
   })
 })
 
+describe('Prospecção — Diagnóstico IA', () => {
+  const DIAG = (l) => ({ key: l.key, score: 82, fit: 'alto', source: 'ia', summary: 'Muito movimento e site sem WhatsApp', opportunities: ['Site sem botão de WhatsApp'], risks: ['Já usa chat no site'], opening: `Oi! Vi o site da ${l.name} e fiquei com uma dúvida…`, signals: { whatsappButton: false, form: true, mobile: true } })
+
+  it('analisa os selecionados, mostra a nota e abre o detalhe com a abertura', async () => {
+    routes['POST /prospecting/diagnose'] = (b) => ({ results: b.leads.map(DIAG), limited: 0, noOffer: true })
+    await loadList()
+    fireEvent.click(screen.getByRole('button', { name: /Diagnóstico IA \(1\)/ }))
+    const badge = await screen.findByRole('button', { name: /Diagnóstico: nota 82, encaixe alto/ })
+    const body = calls.find(c => c.url === '/prospecting/diagnose').body
+    expect(body.leads).toEqual([expect.objectContaining({ name: 'Acme', website: 'acme.com.br', phone: '1133334444' })])
+    expect(screen.getByText(/1 lead diagnosticado · dica: preencha "O que você vende"/)).toBeInTheDocument()
+
+    // Um só lead: o detalhe abre sozinho; o selo fecha e abre de novo.
+    expect(screen.getByRole('region', { name: 'Diagnóstico de Acme' })).toBeInTheDocument()
+    fireEvent.click(badge)
+    expect(screen.queryByRole('region', { name: 'Diagnóstico de Acme' })).toBeNull()
+    fireEvent.click(badge)
+    const panel = screen.getByRole('region', { name: 'Diagnóstico de Acme' })
+    expect(within(panel).getByText('Oi! Vi o site da Acme e fiquei com uma dúvida…')).toBeInTheDocument()
+    expect(within(panel).getByText('Site sem botão de WhatsApp')).toBeInTheDocument()
+    expect(within(panel).getByText(/✗ Botão de WhatsApp/)).toBeInTheDocument()
+
+    fireEvent.click(within(panel).getByRole('button', { name: /Refazer/ }))
+    await waitFor(() => expect(calls.filter(c => c.url === '/prospecting/diagnose').at(-1).body.force).toBe(true))
+  })
+
+  it('diagnostica um lead pela linha e avisa quando falta a migração', async () => {
+    routes['POST /prospecting/diagnose'] = () => { throw Object.assign(new Error('409'), { response: { data: { code: 'migration_missing' } } }) }
+    await loadList()
+    fireEvent.click(screen.getByRole('button', { name: 'Diagnosticar Acme' }))
+    expect(await screen.findByText(/rode a migração supabase\/lead_diagnoses.sql/)).toBeInTheDocument()
+  })
+
+  it('diagnósticos já feitos aparecem ao abrir a lista; perfil pede o que você vende', async () => {
+    routes['POST /prospecting/diagnoses'] = (b) => ({ results: [DIAG(b.leads[0])] })
+    await loadList()
+    expect(await screen.findByRole('button', { name: /Diagnóstico: nota 82/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Perfil de cliente ideal/ }))
+    fireEvent.change(screen.getByLabelText('O que você vende'), { target: { value: 'tráfego pago para clínicas' } })
+    expect(screen.getByLabelText('O que você vende')).toHaveValue('tráfego pago para clínicas')
+  })
+})
+
 describe('Prospecção — base do CNPJ', () => {
   const lead = (n, extra = {}) => ({
     key: `cnpj-${n}`, name: `Clínica ${n}`, phone: `+55119876543${n}`, phoneDisplay: `(11) 98765-43${n}`, mobile: true, email: '', city: 'Sao Paulo', state: 'SP',

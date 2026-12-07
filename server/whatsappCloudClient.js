@@ -17,6 +17,7 @@ const axios = require('axios')
 const { supabase, isConfigured } = require('./supabaseClient')
 const { saveIncomingMessage } = require('./inbox')
 const { decryptSecret } = require('./secretCrypto')
+const { emitToUser } = require('./realtime')
 
 const GRAPH = 'https://graph.facebook.com/v21.0'
 
@@ -33,8 +34,8 @@ function init({ socketIo, incomingHandler }) {
   onIncoming = incomingHandler
 }
 
-function emitIntegrationConnected() {
-  io?.emit('integration_connected', { channel: 'whatsapp' })
+function emitIntegrationConnected(userId) {
+  emitToUser(userId, 'integration_connected', { channel: 'whatsapp' })
 }
 
 function registerNumber({ userId, phoneNumberId, token, wabaId, displayNumber }) {
@@ -86,12 +87,16 @@ async function handleWebhookEvent(body) {
       const value = change.value || {}
       const phoneNumberId = value.metadata?.phone_number_id
       const userId = phoneNumberId ? byPhoneId.get(String(phoneNumberId)) : null
+      // Número que nenhuma conta conectou: não há dono — não mostra, não grava, não roda IA/funis.
+      if (!userId && value.messages?.length) {
+        console.warn(`[wa-cloud] mensagem de número não registrado (phone_number_id=${phoneNumberId}) — descartada`)
+      }
 
       // Nome do contato vem em contacts[] (profile.name) indexado por wa_id.
       const nameByWaId = {}
       for (const c of value.contacts || []) nameByWaId[c.wa_id] = c.profile?.name
 
-      for (const msg of value.messages || []) {
+      for (const msg of userId ? value.messages || [] : []) {
         const text = msg.text?.body
           ?? (msg.type && msg.type !== 'text' ? '📎 Mídia recebida' : '')
         if (!text) continue
@@ -102,9 +107,10 @@ async function handleWebhookEvent(body) {
 
         console.log(`[wa-cloud] ← ${number} (${pushName}): ${text.slice(0, 50)}`)
 
-        // 1) Tempo real para o Chat (mesmo evento dos outros canais).
-        io?.emit('new_message', {
+        // 1) Tempo real para o Chat — só a conta dona do número.
+        emitToUser(userId, 'new_message', {
           jid,
+          userId,
           message: {
             id: msg.id ?? null,
             fromMe: false,
@@ -115,11 +121,7 @@ async function handleWebhookEvent(body) {
         })
 
         // 2) Persistência (Chat carrega histórico de conversations/messages).
-        if (userId) {
-          await saveIncomingMessage({ userId, phone: number, name: pushName, text, channel: 'whatsapp' })
-        } else {
-          console.warn(`[wa-cloud] mensagem de número não registrado (phone_number_id=${phoneNumberId})`)
-        }
+        await saveIncomingMessage({ userId, phone: number, name: pushName, text, channel: 'whatsapp' })
 
         // 3) IA → funis (mesma cadeia do WhatsApp), fire-and-forget.
         if (onIncoming) {

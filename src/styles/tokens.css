@@ -184,3 +184,20 @@
   --hero-tile-border: #E2E8F0;
   --hero-track: #E2E8F0;
 }
+
+/* ── Celular: texto mínimo legível ─────────────────────────────────────────
+   Selos e legendas usam 9–10px em linha (style); no celular isso fica difícil de
+   ler. Abaixo de 640px sobe para 10.5–11px sem mexer no layout do computador. */
+@media (max-width: 640px) {
+  [style*="font-size: 9px"], [style*="font-size: 9.5px"], .text-\[9px\] { font-size: 10.5px !important; }
+  [style*="font-size: 10px"], [style*="font-size: 10.5px"], .text-\[10px\] { font-size: 11px !important; }
+}
+
+/* Favoritos no menu: a estrela aparece ao passar o mouse (ou foco); marcada fica sempre visível. */
+.rf-navrow { position: relative; }
+.rf-favbtn { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); opacity: 0; transition: opacity .15s, color .15s;
+  background: none; border: none; padding: 4px; border-radius: 6px; cursor: pointer; color: var(--ink-4); display: inline-flex; }
+.rf-navrow:hover .rf-favbtn, .rf-favbtn:focus-visible, .rf-favbtn[aria-pressed="true"] { opacity: 1; }
+.rf-favbtn:hover { color: #FBBF24; background: rgba(251,191,36,.1); }
+.rf-favbtn[aria-pressed="true"] { color: #FBBF24; }
+@media (hover: none) { .rf-favbtn:not([aria-pressed="true"]) { display: none; } }

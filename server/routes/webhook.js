@@ -5,6 +5,7 @@ const { Router } = require('express')
 const { handleIncomingMessage } = require('../flowEngine')
 const { aiRespond } = require('../aiAttendant')
 const { saveIncomingMessage } = require('../inbox')
+const { emitToUser } = require('../realtime')
 
 const { WEBHOOK_TOKEN } = process.env
 
@@ -59,6 +60,13 @@ module.exports = function createWebhookRouter(io) {
     // Multi-sessão: o wa-server envia o dono da sessão (user_id UUID). Sem ele,
     // cai no comportamento legado não escopado (instância única, em desativação).
     const userId = body.userId || body.data?.userId || null
+    // Eventos com conteúdo vão só para a sala da conta dona da sessão. Sem dono
+    // (Evolution antiga, instância única) não há para quem mandar — antes ia para
+    // TODAS as contas conectadas.
+    const emit = (name, payload) => { if (userId) emitToUser(userId, name, payload) }
+    if (!userId && ['MESSAGES_UPSERT', 'CHATS_UPSERT', 'CONNECTION_UPDATE'].includes(event)) {
+      console.warn(`[webhook] ${event} sem userId — não repassado ao navegador`)
+    }
 
     try {
       if (event === 'MESSAGES_UPSERT') {
@@ -68,7 +76,7 @@ module.exports = function createWebhookRouter(io) {
           const fromMe = !!m.key?.fromMe
           const text = extractText(m)
           const pushName = m.pushName ?? ''
-          io.emit('new_message', {
+          emit('new_message', {
             jid,
             userId,
             message: { id: m.key?.id ?? null, fromMe, text, pushName, timestamp: m.messageTimestamp ?? null },
@@ -92,7 +100,6 @@ module.exports = function createWebhookRouter(io) {
         // Histórico do pareamento: grava conversas/mensagens antigas sem IA, funis nem avisos.
         if (userId) {
           const { importHistory } = require('../inbox')
-          const { emitToUser } = require('../realtime')
           importHistory({ userId, messages: body.data?.messages || [] })
             .then((r) => {
               console.log(`[history] ${userId}: ${r.messages} mensagens em ${r.conversations} conversas (${r.newConversations} novas)`)
@@ -102,9 +109,9 @@ module.exports = function createWebhookRouter(io) {
         }
       } else if (event === 'CHATS_UPSERT') {
         const chats = Array.isArray(body.data) ? body.data : [body.data].filter(Boolean)
-        for (const chat of chats) io.emit('new_chat', { chat })
+        for (const chat of chats) emit('new_chat', { chat })
       } else if (event === 'CONNECTION_UPDATE') {
-        io.emit('connection_update', { state: body.data?.state ?? body.data?.status ?? null })
+        emit('connection_update', { state: body.data?.state ?? body.data?.status ?? null })
       }
     } catch (err) {
       console.error('[webhook] erro ao processar evento:', err.message)

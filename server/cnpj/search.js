@@ -4,6 +4,7 @@ const L = require('./layout')
 
 const MAX_LIMIT = 100
 const COUNT_CAP = 5000
+const POOL = 600 // empresas avaliadas por busca em "Melhores primeiro"
 
 const int = (v) => (Number.isFinite(Number(v)) ? Math.trunc(Number(v)) : null)
 const ymd = (years) => {
@@ -28,14 +29,15 @@ function normalize(p = {}) {
     email: Boolean(p.email), matriz: Boolean(p.matriz),
     minYears, maxYears: maxYears && maxYears >= minYears ? maxYears : 0,
     capitalMin: Math.max(0, Number(p.capitalMin) || 0),
-    order: ['antigas', 'novas'].includes(p.order) ? p.order : 'novas',
+    order: ['antigas', 'novas', 'qualidade'].includes(p.order) ? p.order : 'novas',
+    minTier: ['A', 'B'].includes(p.minTier) ? p.minTier : null,
     limit: Math.max(1, Math.min(MAX_LIMIT, int(p.limit) || 50)),
     offset: Math.max(0, Math.min(10000, int(p.offset) || 0)),
   }
 }
 
 // → { sql, args, countSql } (exige setor ou cidade: sem isso varreria o Brasil inteiro).
-function buildQuery(params) {
+function buildQuery(params, { pool = 0 } = {}) {
   const f = normalize(params)
   if (!f.cnaes.length && !f.cidade) return { error: 'Escolha pelo menos um setor (CNAE) ou uma cidade.' }
   const where = []
@@ -75,7 +77,8 @@ function buildQuery(params) {
   if (f.minYears) { baseWhere.push('abertura <= ?'); baseArgs.push(ymd(f.minYears)) }
   if (f.maxYears) { baseWhere.push('abertura >= ?'); baseArgs.push(ymd(f.maxYears)) }
   const countSql = `select count(*) as n from (select 1 from estab where ${baseWhere.join(' and ')} limit ${COUNT_CAP + 1})`
-  return { sql, args: [...args, f.limit + 1, f.offset], countArgs: baseArgs, countSql, filters: f }
+  // pool: busca um lote fixo (mais novas primeiro) para dar nota e ordenar fora do SQL.
+  return { sql, args: pool ? [...args, pool, 0] : [...args, f.limit + 1, f.offset], countArgs: baseArgs, countSql, filters: f }
 }
 
 // Índices que a busca usa (criados pelo importer.js).
@@ -118,17 +121,39 @@ function toLead(r) {
   }
 }
 
-function search(db, params) {
-  const q = buildQuery(params)
+// scorer(lead) → { score, tier, reasons } (perfil de cliente ideal, src/lib/icp.js).
+// "qualidade": avalia até POOL empresas do filtro e devolve as de maior nota (e só A/B se pedido).
+function search(db, params, scorer = null) {
+  const ranked = Boolean(scorer) && normalize(params).order === 'qualidade'
+  const q = buildQuery(ranked ? { ...params, order: 'novas' } : params, { pool: ranked ? POOL : 0 })
   if (q.error) return { error: q.error }
-  const rows = db.prepare(q.sql).all(...q.args)
-  const hasMore = rows.length > q.filters.limit
+  const f = { ...q.filters, order: ranked ? 'qualidade' : q.filters.order }
+  let rows = db.prepare(q.sql).all(...q.args)
+  // Em filtros grandes, o lote "mais novas" só teria empresas recém-abertas. Sem filtro de
+  // idade, o lote mistura faixas: 1/2 com 5–20 anos, 1/4 com 2–5 anos e 1/4 das mais novas.
+  if (ranked && rows.length >= POOL && !params.minYears && !params.maxYears) {
+    const band = (minYears, maxYears, share) => {
+      const b = buildQuery({ ...params, order: 'novas', minYears, maxYears }, { pool: Math.round(POOL * share) })
+      return db.prepare(b.sql).all(...b.args)
+    }
+    const seen = new Set()
+    rows = [...band(5, 20, 0.5), ...band(2, 5, 0.25), ...rows.slice(0, Math.round(POOL * 0.25))].filter(r => !seen.has(r.cnpj) && seen.add(r.cnpj))
+  }
   const n = db.prepare(q.countSql).get(...q.countArgs).n
+  const base = { baseTotal: Math.min(n, COUNT_CAP), baseCapped: n > COUNT_CAP, filters: f } // total no setor/região/idade (antes dos filtros de contato/porte)
+  const mark = (l) => ({ ...l, segmentSearch: f.cnaes.length > 0 })
+  if (!ranked) {
+    return { results: rows.slice(0, f.limit).map(toLead).map(mark), hasMore: rows.length > f.limit, ...base }
+  }
+  const scored = rows.map(toLead).map(mark).map(l => ({ l, s: scorer(l) }))
+    .filter(x => !f.minTier || (f.minTier === 'A' ? x.s.tier === 'A' : x.s.tier !== 'C'))
+    .sort((a, b) => b.s.score - a.s.score || String(b.l.company.abertura || '').localeCompare(String(a.l.company.abertura || '')))
+  const page = scored.slice(f.offset, f.offset + f.limit)
   return {
-    results: rows.slice(0, q.filters.limit).map(toLead),
-    hasMore,
-    baseTotal: Math.min(n, COUNT_CAP), baseCapped: n > COUNT_CAP, // empresas ativas no setor/região/idade (antes dos filtros de contato/porte)
-    filters: q.filters,
+    results: page.map(x => ({ ...x.l, icpScore: x.s.score, tier: x.s.tier })),
+    hasMore: scored.length > f.offset + f.limit,
+    ranked: { evaluated: rows.length, poolCapped: rows.length >= POOL * 0.9, qualified: scored.length },
+    ...base,
   }
 }
 
@@ -158,4 +183,4 @@ function status(db) {
   return { ready: true, competencia: get('competencia'), importedAt: get('imported_at'), estabelecimentos: Number(get('estabelecimentos')) || null }
 }
 
-module.exports = { normalize, buildQuery, toLead, search, findCnaes, findCidades, status, fmtPhone, INDEXES, MAX_LIMIT, COUNT_CAP }
+module.exports = { normalize, buildQuery, toLead, search, findCnaes, findCidades, status, fmtPhone, INDEXES, MAX_LIMIT, COUNT_CAP, POOL }

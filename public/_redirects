@@ -1,0 +1,7 @@
+# Páginas legais (política de privacidade e exclusão de dados) são servidas pelo servidor da API.
+# O Cloudflare Pages só tem o app (SPA): sem isto, /privacidade abriria a tela de login.
+# 302 (não 301) para poder trocar pelo domínio próprio sem cache preso nos navegadores.
+/privacidade         https://167-234-229-1.sslip.io/privacidade         302
+/privacy             https://167-234-229-1.sslip.io/privacy             302
+/exclusao-de-dados   https://167-234-229-1.sslip.io/exclusao-de-dados   302
+/data-deletion       https://167-234-229-1.sslip.io/data-deletion       302

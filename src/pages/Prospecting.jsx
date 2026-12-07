@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   Search, Loader2, MapPin, Star, PhoneCall, Download, ExternalLink, CheckSquare, Square, AlertTriangle,
   Mail, Instagram, Globe, MessageCircle, Linkedin, Facebook, Sparkles, Target, ChevronDown, ChevronUp, Upload, FileText, Building2,
-  Ban, History, ShieldCheck, Trash2, EyeOff, Eye,
+  Ban, History, ShieldCheck, Trash2, EyeOff, Eye, Inbox, Wand2, Send,
 } from 'lucide-react'
 import { Layout } from '@components/Layout/Layout'
 import { CountUp, Segmented } from '@components/motion'
@@ -12,6 +12,12 @@ import { useAuth } from '@context/AuthContext'
 import { DEFAULT_PROFILE, scoreLead, TIER_COLORS } from '@lib/icp'
 import { parseLeadList } from '@lib/leadList'
 import { CnpjSearch } from '@components/Prospecting/CnpjSearch'
+import { SavedLeads } from '@components/Prospecting/SavedLeads'
+import { PinoWatches, PinoWatchForm } from '@components/Prospecting/PinoWatches'
+import { RiserAvatar } from '@components/Agents/RiserAvatar'
+import { DiagnosisBadge, DiagnosisPanel, demoDiagnosis } from '@components/Prospecting/LeadDiagnosis'
+import { Outreach } from '@components/Prospecting/Outreach'
+import { skippedText } from '@lib/outreach'
 
 // Aquisição de leads:
 //   - busca de empresas por segmento e cidade no Google Maps (servidor → Apify, só crédito grátis);
@@ -42,6 +48,16 @@ const KIND = { phone: 'Telefone', cnpj_root: 'CNPJ (raiz)', domain: 'Site/domín
 const blocked = p => Boolean(p.inCrm) || ['excluido', 'repetido', 'no_crm'].includes(p.screen?.status)
 const selectable = p => Boolean(p.phone || p.whatsapp) && !blocked(p)
 const leadForApi = p => ({ key: p.key, name: p.name, phone: p.phone || p.whatsapp || '', whatsapp: p.whatsapp || '', website: p.website || '', email: p.email || '', cnpj: p.cnpj || p.company?.cnpj || '' })
+// O que o Diagnóstico IA precisa saber do lead (o servidor lê o site e junta com o perfil da conta).
+const leadForDiag = p => ({
+  key: p.key, name: p.name, website: p.website || '', rating: p.rating ?? null, reviews: p.reviews ?? null,
+  category: p.category || '', city: p.city || '', state: p.state || '', instagram: p.instagram || '',
+  hasWhatsapp: typeof p.hasWhatsapp === 'boolean' ? p.hasWhatsapp : null, cnpj: p.cnpj || p.company?.cnpj || '',
+  placeId: p.placeId || null, phone: p.phone || p.whatsapp || '',
+  company: p.company ? { porte: p.company.porte, abertura: p.company.abertura, capital: p.company.capital, atividade: p.company.atividade } : null,
+})
+const DIAG_BATCH = 5
+const DIAG_MAX = 20
 // Mesmo formato do servidor (5511…): sem "+", número de 10/11 dígitos ganha o 55.
 const phoneDigits = v => { const d = String(v || '').replace(/\D/g, ''); return (d.length === 10 || d.length === 11) && !String(v).trim().startsWith('+') ? '55' + d : d }
 const loadProfile = () => { try { return { ...DEFAULT_PROFILE, ...JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}') } } catch { return DEFAULT_PROFILE } }
@@ -106,7 +122,19 @@ export const Prospecting = () => {
   const [searchLog, setSearchLog] = useState(null)
   const [exclusions, setExclusions] = useState(null)
   const [cnpjQuery, setCnpjQuery] = useState(null) // { params, meta, nextOffset, total, capped }
+  const [params, setParams] = useSearchParams()
+  const tab = ['leads', 'pino', 'abordagem'].includes(params.get('aba')) ? params.get('aba') : 'buscar'
+  const [outreachFlash, setOutreachFlash] = useState('')
+  const [preparing, setPreparing] = useState(false)
+  const setTab = (t) => setParams(prev => { const n = new URLSearchParams(prev); if (t === 'buscar') n.delete('aba'); else n.set('aba', t); return n }, { replace: true })
+  const [pinoForm, setPinoForm] = useState(false)
+  const [pinoRefresh, setPinoRefresh] = useState(0)
+  const [savedRefresh, setSavedRefresh] = useState(0)
+  const [saving, setSaving] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
+  const [diag, setDiag] = useState({})              // key → diagnóstico por IA
+  const [diagnosing, setDiagnosing] = useState(null) // { done, total, keys }
+  const [openDiag, setOpenDiag] = useState(null)
   const fileRef = useRef(null)
   const profileLoaded = useRef(false)
 
@@ -167,8 +195,53 @@ export const Prospecting = () => {
 
   const resetResults = (list, src) => {
     setResults(list); setResultSource(src); setEnriched({}); setTierFilter('all'); setConfirmCall(false)
-    setScreens({}); setWa({})
+    setScreens({}); setWa({}); setDiag({}); setOpenDiag(null)
     setSel(new Set(list.filter(selectable).map(p => p.key)))
+  }
+
+  // Diagnósticos já feitos (30 dias) aparecem sozinhos ao abrir uma busca.
+  useEffect(() => {
+    if (isDemoMode || !results?.length) return
+    let alive = true
+    api.post('/prospecting/diagnoses', { leads: results.slice(0, 500).map(leadForDiag) }).then(({ data }) => {
+      if (!alive || !data?.results?.length) return
+      setDiag(m => { const n = { ...m }; for (const d of data.results) if (!n[d.key]) n[d.key] = d; return n })
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [results, isDemoMode])
+
+  // Diagnóstico por IA: lê o site, junta com a nota do Google e o perfil, e sugere a abertura.
+  const runDiagnosis = async (list, { force = false, open = false } = {}) => {
+    const todo = list.slice(0, DIAG_MAX)
+    if (!todo.length || diagnosing) return
+    setErr(''); setNotice('')
+    if (isDemoMode) {
+      setDiag(m => { const n = { ...m }; for (const p of todo) n[p.key] = demoDiagnosis(p); return n })
+      if (open || todo.length === 1) setOpenDiag(todo[0].key)
+      setNotice('Modo demo: diagnóstico de exemplo. Na sua conta a IA lê o site de verdade.')
+      return
+    }
+    setDiagnosing({ done: 0, total: todo.length, keys: new Set(todo.map(p => p.key)) })
+    let made = 0, limited = 0, noOffer = false, failed = null
+    for (let i = 0; i < todo.length; i += DIAG_BATCH) {
+      try {
+        const { data } = await api.post('/prospecting/diagnose', { leads: todo.slice(i, i + DIAG_BATCH).map(leadForDiag), force }, { timeout: 150000 })
+        setDiag(m => { const n = { ...m }; for (const d of data.results || []) n[d.key] = d; return n })
+        made += (data.results || []).length; limited += data.limited || 0; noOffer = noOffer || data.noOffer
+        if (data.limited) break
+      } catch (e) {
+        failed = e?.response?.data?.code === 'migration_missing' ? 'Para usar o Diagnóstico IA, rode a migração supabase/lead_diagnoses.sql no Supabase.' : errMsg(e)
+        break
+      }
+      setDiagnosing(s => s && { ...s, done: Math.min(i + DIAG_BATCH, todo.length) })
+    }
+    setDiagnosing(null)
+    if (failed) { setErr(failed); return }
+    if (open || todo.length === 1) setOpenDiag(todo[0].key)
+    const parts = [`${made} lead${made !== 1 ? 's' : ''} diagnosticado${made !== 1 ? 's' : ''}`]
+    if (limited) parts.push(`limite de 60 por hora atingido (${limited} ficaram para depois)`)
+    if (noOffer) parts.push('dica: preencha "O que você vende" no Perfil de cliente ideal para a nota ficar mais precisa')
+    setNotice(parts.join(' · ') + '.')
   }
 
   // Confere a lista no servidor: CRM, lista de exclusão e repetidos (telefone, CNPJ raiz, domínio).
@@ -221,8 +294,9 @@ export const Prospecting = () => {
         resetResults(list, 'cnpj')
         const sm = data.summary
         const base = data.baseTotal ? `${fmtNum(data.baseTotal)}${data.baseCapped ? '+' : ''} empresas ativas no setor e região` : ''
+        const rk = data.ranked ? ` · ${fmtNum(data.ranked.evaluated)}${data.ranked.poolCapped ? ' mais recentes' : ''} avaliadas, ${params.minTier ? `${fmtNum(data.ranked.qualified)} qualificadas (A/B)` : 'melhores primeiro'}` : ''
         setNotice(list.length
-          ? `${base ? `${base} · ` : ''}mostrando ${list.length}${data.hasMore ? ' (tem mais)' : ''}${sm?.in_crm ? ` · ${sm.in_crm} já no CRM` : ''}${sm?.excluded ? ` · ${sm.excluded} na lista de exclusão` : ''}.`
+          ? `${base ? `${base}${rk} · ` : ''}mostrando ${list.length}${data.hasMore ? ' (tem mais)' : ''}${sm?.in_crm ? ` · ${sm.in_crm} já no CRM` : ''}${sm?.excluded ? ` · ${sm.excluded} na lista de exclusão` : ''}.`
           : `Nenhuma empresa com esses filtros${base ? ` (${base}, mas nenhuma passou nos filtros de contato/porte)` : ''}. Tente "Com telefone" em vez de "Só com celular", outro porte ou uma região maior.`)
         if (showLog && logTab === 'searches') loadLog('searches')
       }
@@ -339,14 +413,51 @@ export const Prospecting = () => {
   const selectTierA = () => setSel(new Set(rows.filter(r => r.tier === 'A' && selectable(r)).map(r => r.key)))
   const chosen = rows.filter(p => sel.has(p.key) && selectable(p))
 
+  // De qual busca veio (fica gravado em "Meus leads").
+  const searchLabel = () => (resultSource === 'cnpj' && cnpjQuery?.meta ? `${cnpjQuery.meta.label} · ${cnpjQuery.meta.locationLabel}`
+    : resultSource === 'lista' ? listName : [query, location].filter(Boolean).join(' · '))
+  const srcOf = () => (resultSource === 'lista' ? 'lista' : resultSource === 'cnpj' ? 'cnpj' : 'google_maps')
+  const payloadOf = (list) => list.map(p => ({ ...p, phone: p.phone || p.whatsapp, icpReasons: p.icpReasons.map(r => r.text) }))
+
+  // Guarda os selecionados em "Meus leads" sem importar para o CRM.
+  const saveToList = async () => {
+    const list = chosen.length ? chosen : visible.filter(p => !['excluido', 'repetido'].includes(p.screen?.status))
+    if (!list.length || saving) return
+    if (isDemoMode) { setNotice('Modo demo: a lista fica na sua conta.'); return }
+    setSaving(true); setErr(''); setNotice('')
+    try {
+      const { data } = await api.post('/prospecting/saved', { leads: payloadOf(list), source: srcOf(), searchLabel: searchLabel() }, { timeout: 60000 })
+      setNotice(`${data.added} lead${data.added !== 1 ? 's' : ''} salvo${data.added !== 1 ? 's' : ''} em Meus leads${data.updated ? ` · ${data.updated} já estava${data.updated !== 1 ? 'm' : ''} e ${data.updated !== 1 ? 'foram atualizados' : 'foi atualizado'}` : ''}.`)
+      setSavedRefresh(n => n + 1)
+    } catch (e) { setErr(errMsg(e)) }
+    setSaving(false)
+  }
+
+  // Abordagem (Fase 4): salva os selecionados em Meus leads e cria os rascunhos para aprovar.
+  const prepareOutreach = async () => {
+    if (!chosen.length || preparing) return
+    if (isDemoMode) { setOutreachFlash('Modo demo: estes são rascunhos de exemplo.'); setTab('abordagem'); return }
+    setPreparing(true); setErr(''); setNotice('')
+    try {
+      const { data } = await api.post('/prospecting/outreach/prepare', { leads: payloadOf(chosen), source: srcOf(), searchLabel: searchLabel() }, { timeout: 120000 })
+      const out = data.skipped?.length ? ` · ${data.skipped.length} ficaram de fora: ${skippedText(data.skipped)}` : ''
+      if (!data.created) { setNotice(`Nenhuma mensagem criada${out}.`); setPreparing(false); return }
+      setSavedRefresh(n => n + 1)
+      setOutreachFlash(`${data.created} mensage${data.created !== 1 ? 'ns' : 'm'} pronta${data.created !== 1 ? 's' : ''} para você revisar e aprovar${out}.`)
+      setTab('abordagem')
+    } catch (e) {
+      setErr(e?.response?.data?.code === 'migration_missing' ? 'Para usar a abordagem, rode a migração supabase/prospect_outreach.sql no Supabase.' : errMsg(e))
+    }
+    setPreparing(false)
+  }
+
   const importLeads = async (call) => {
     if (!chosen.length || importing) return
     setImporting(true); setErr(''); setNotice('')
     try {
-      const payload = chosen.map(p => ({ ...p, phone: p.phone || p.whatsapp, icpReasons: p.icpReasons.map(r => r.text) }))
+      const payload = payloadOf(chosen)
       const record = resultSource === 'lista' ? { name: listName, found: rows.length } : undefined
-      const src = resultSource === 'lista' ? 'lista' : resultSource === 'cnpj' ? 'cnpj' : 'google_maps'
-      const { data } = await api.post('/prospecting/import', { leads: payload, call, source: src, record }, { timeout: 60000 })
+      const { data } = await api.post('/prospecting/import', { leads: payload, call, source: srcOf(), record, searchLabel: searchLabel() }, { timeout: 60000 })
       const parts = [`${data.imported} importado${data.imported !== 1 ? 's' : ''} para o CRM`]
       if (data.excluded) parts.push(`${data.excluded} na lista de exclusão`)
       if (data.skipped) parts.push(`${data.skipped} já existia${data.skipped !== 1 ? 'm' : ''} ou sem telefone`)
@@ -355,6 +466,7 @@ export const Prospecting = () => {
       setNotice(parts.join(' · ') + '.')
       const done = new Set(chosen.map(p => p.key))
       setResults(list => list.map(p => (done.has(p.key) ? { ...p, inCrm: true } : p)))
+      setSavedRefresh(n => n + 1)
       setSel(new Set())
       setConfirmCall(false)
       loadQueue()
@@ -378,6 +490,8 @@ export const Prospecting = () => {
   }
   const canCheck = !checking && (chosen.length ? chosen : visible.filter(selectable)).some(p => wa[p.key] === undefined)
   const canEnrich = rows.some(r => !enriched[r.key] && (r.website || r.cnpj))
+  // Diagnóstico: os selecionados, ou os melhores da lista que ainda não foram analisados.
+  const diagTargets = (chosen.length ? chosen : visible.filter(p => !blocked(p))).filter(p => !diag[p.key]).slice(0, DIAG_MAX)
 
   return (
     <Layout title="Prospecção com IA" subtitle="Encontre, enriqueça e classifique leads; traga os melhores para o CRM">
@@ -387,6 +501,14 @@ export const Prospecting = () => {
         </p>
       )}
 
+      {/* ── Abas: buscar | meus leads ── */}
+      <div style={{ marginBottom: 16 }}>
+        <Segmented label="Prospecção" accent="#FF6B35" options={[['buscar', 'Buscar'], ['leads', 'Meus leads'], ['abordagem', 'Abordagem'], ['pino', 'Pino automático']]} value={tab} onChange={setTab} />
+      </div>
+
+      {tab === 'leads' ? <SavedLeads demo={isDemoMode} refreshKey={savedRefresh} onPrepared={(msg) => { setOutreachFlash(msg); setTab('abordagem') }} />
+        : tab === 'abordagem' ? <Outreach demo={isDemoMode} flash={outreachFlash} onGoLeads={() => setTab('leads')} />
+        : tab === 'pino' ? <PinoWatches demo={isDemoMode} refreshKey={pinoRefresh} onSeeLeads={() => setTab('leads')} /> : (<>
       {/* ── Origem dos leads ── */}
       <div className="rf-panel" style={{ padding: 20, marginBottom: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
@@ -470,6 +592,13 @@ export const Prospecting = () => {
         </button>
         {showProfile && (
           <div className="rf-pop" style={{ marginTop: 14, display: 'grid', gap: 12 }}>
+            <div>
+              <label style={label} htmlFor="icp-offer">O que você vende</label>
+              <textarea id="icp-offer" value={profile.offer || ''} onChange={e => setP('offer', e.target.value.slice(0, 300))} rows={2} maxLength={300}
+                placeholder="Ex.: gestão de tráfego pago e atendimento automático no WhatsApp para clínicas, a partir de R$ 1.500/mês"
+                style={{ ...input, resize: 'vertical' }} />
+              <div style={{ fontSize: 11, color: 'var(--ink-4)', marginTop: 4 }}>O Diagnóstico IA usa isto para dar a nota de encaixe e escrever a primeira mensagem.</div>
+            </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 12 }}>
               <div>
                 <label style={label} htmlFor="icp-seg">Segmentos-alvo</label>
@@ -540,6 +669,12 @@ export const Prospecting = () => {
                 {checking ? <Loader2 size={15} className="animate-spin" /> : <ShieldCheck size={15} />}
                 {checking ? `Validando ${checking.done}/${checking.total}…` : `Validar WhatsApp${chosen.length ? ` (${chosen.length})` : ''}`}
               </button>
+              <button type="button" onClick={() => runDiagnosis(diagTargets)} disabled={!!diagnosing || !diagTargets.length}
+                title="A IA lê o site de cada empresa, junta com a nota do Google e com o que você vende, dá uma nota de encaixe 0–100 e sugere a primeira mensagem. Até 20 por vez (60 por hora)."
+                style={{ ...btn('linear-gradient(135deg, #FF6B35, #7C3AED)'), opacity: diagnosing || !diagTargets.length ? 0.55 : 1 }}>
+                {diagnosing ? <Loader2 size={15} className="animate-spin" /> : <Wand2 size={15} />}
+                {diagnosing ? `Analisando ${diagnosing.done}/${diagnosing.total}…` : diagTargets.length ? `Diagnóstico IA (${diagTargets.length})` : 'Diagnóstico IA feito'}
+              </button>
               {stats.tierA > 0 && <button type="button" onClick={selectTierA} style={{ ...btn('transparent', TIER_COLORS.A), border: `1px solid ${TIER_COLORS.A}66` }}><Target size={14} /> Selecionar Tier A</button>}
             </span>
           </div>
@@ -573,8 +708,11 @@ export const Prospecting = () => {
                       const tc = TIER_COLORS[p.tier]
                       const plus = p.icpReasons.filter(r => r.ok).slice(0, 2)
                       const minus = p.icpReasons.filter(r => !r.ok).slice(0, 1)
+                      const d = diag[p.key]
+                      const busy = Boolean(diagnosing?.keys?.has(p.key))
                       return (
-                        <tr key={p.key} style={{ opacity: can ? 1 : 0.55 }}>
+                        <React.Fragment key={p.key}>
+                        <tr style={{ opacity: can ? 1 : 0.55 }}>
                           <td style={td}>
                             <button type="button" disabled={!can} onClick={() => toggle(p.key)} aria-label={`Selecionar ${p.name}`} style={{ background: 'none', border: 'none', color: sel.has(p.key) ? '#FF6B35' : 'var(--ink-4)', cursor: can ? 'pointer' : 'default', padding: 0, display: 'flex' }}>
                               {sel.has(p.key) ? <CheckSquare size={16} /> : <Square size={16} />}
@@ -585,6 +723,16 @@ export const Prospecting = () => {
                               <span style={{ width: 34, height: 34, borderRadius: 10, display: 'grid', placeItems: 'center', fontWeight: 900, fontSize: 15, color: '#fff', background: `linear-gradient(135deg, ${tc}, ${tc}99)`, boxShadow: `0 4px 14px ${tc}55` }}>{p.tier}</span>
                               <b style={{ fontSize: 15, fontVariantNumeric: 'tabular-nums' }}>{p.icpScore}</b>
                             </span>
+                            <div>
+                              {d ? <DiagnosisBadge d={d} open={openDiag === p.key} onClick={() => setOpenDiag(k => (k === p.key ? null : p.key))} />
+                                : busy ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 6, fontSize: 11, color: 'var(--ink-4)' }}><Loader2 size={11} className="animate-spin" /> analisando…</span>
+                                : (
+                                  <button type="button" onClick={() => runDiagnosis([p], { open: true })} disabled={!!diagnosing} aria-label={`Diagnosticar ${p.name}`}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 6, fontSize: 11, fontWeight: 700, color: '#A78BFA', background: 'none', border: '1px dashed #A78BFA66', borderRadius: 999, padding: '2px 9px', cursor: diagnosing ? 'default' : 'pointer', fontFamily: 'inherit', opacity: diagnosing ? 0.5 : 1 }}>
+                                    <Wand2 size={11} /> Diagnosticar
+                                  </button>
+                                )}
+                            </div>
                           </td>
                           <td style={{ ...td, color: 'var(--ink-1)', minWidth: 220 }}>
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
@@ -632,11 +780,31 @@ export const Prospecting = () => {
                             </span>
                           </td>
                         </tr>
+                        {d && openDiag === p.key && (
+                          <tr>
+                            <td colSpan={8} style={{ padding: '0 10px 12px' }}>
+                              <DiagnosisPanel d={d} name={p.name} redoing={busy} onRedo={() => runDiagnosis([p], { force: true, open: true })} />
+                            </td>
+                          </tr>
+                        )}
+                        </React.Fragment>
                       )
                     })}
                   </tbody>
                 </table>
               </div>
+
+              {resultSource === 'cnpj' && cnpjQuery?.meta && !isDemoMode && (
+                pinoForm ? (
+                  <PinoWatchForm params={cnpjQuery.params} label={cnpjQuery.meta.label} locationLabel={cnpjQuery.meta.locationLabel}
+                    onCancel={() => setPinoForm(false)}
+                    onCreated={(w) => { setPinoForm(false); setPinoRefresh(n => n + 1); setNotice(`Busca automática "${w.name}" ativada. O Pino avisa quando achar empresas novas (veja na aba Pino automático).`) }} />
+                ) : (
+                  <button type="button" onClick={() => setPinoForm(true)} style={{ ...btn('transparent', '#FF6B35'), border: '1px dashed #FF6B3577', marginTop: 12 }}>
+                    <RiserAvatar kind="prospector" size={20} shadow={false} /> Pino, buscar isso automaticamente
+                  </button>
+                )
+              )}
 
               {resultSource === 'cnpj' && cnpjQuery?.hasMore && (
                 <div style={{ textAlign: 'center', marginTop: 12 }}>
@@ -651,6 +819,16 @@ export const Prospecting = () => {
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 16 }}>
                 <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>{chosen.length} selecionado{chosen.length !== 1 ? 's' : ''}</span>
                 <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" onClick={saveToList} disabled={saving || importing || !visible.length}
+                    title="Guarda na aba Meus leads sem importar para o CRM (selecionados, ou todos os visíveis se nada estiver selecionado)"
+                    style={{ ...btn('transparent', '#38BDF8'), border: '1px solid #38BDF866', opacity: (saving || importing || !visible.length) ? 0.5 : 1 }}>
+                    {saving ? <Loader2 size={15} className="animate-spin" /> : <Inbox size={15} />} Salvar em Meus leads{chosen.length ? ` (${chosen.length})` : ''}
+                  </button>
+                  <button type="button" onClick={prepareOutreach} disabled={!chosen.length || importing || preparing}
+                    title="Prepara a 1ª mensagem de WhatsApp de cada selecionado (abertura do Diagnóstico IA, ou a IA escreve). Você revisa e aprova na aba Abordagem antes de qualquer envio."
+                    style={{ ...btn('transparent', '#22C55E'), border: '1px solid #22C55E66', opacity: (!chosen.length || importing || preparing) ? 0.5 : 1 }}>
+                    {preparing ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />} Preparar abordagem{chosen.length ? ` (${Math.min(chosen.length, 50)})` : ''}
+                  </button>
                   <button type="button" onClick={() => discard(chosen)} disabled={!chosen.length || importing}
                     title="Os selecionados vão para a lista de exclusão e não voltam em novas buscas"
                     style={{ ...btn('transparent', '#F87171'), border: '1px solid #EF444455', opacity: (!chosen.length || importing) ? 0.5 : 1 }}>
@@ -793,6 +971,7 @@ export const Prospecting = () => {
           </div>
         )}
       </div>
+      </>)}
     </Layout>
   )
 }

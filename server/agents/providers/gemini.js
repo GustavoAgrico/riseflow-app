@@ -5,7 +5,7 @@
 // dos modelos novos precisam ser devolvidas como vieram).
 const axios = require('axios')
 const { ProviderError, classifyStatus } = require('./errors')
-const { pickGeminiModel, forgetGeminiModel } = require('../../geminiModels')
+const { pickGeminiModel, forgetGeminiModel, noteGeminiFailure, geminiPausedFor } = require('../../geminiModels')
 
 const MAX_STEPS = 6
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/models'
@@ -34,6 +34,9 @@ function declaration(t) {
 const toContents = (messages) => messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }))
 
 async function run({ apiKey, system, messages, tools = [], execute, http = axios, maxSteps = MAX_STEPS }) {
+  // Em pausa (limite do plano grátis/sobrecarga): troca de provedor sem chamar o Google.
+  const pausedMs = geminiPausedFor(apiKey)
+  if (pausedMs) throw new ProviderError(`Gemini em pausa por mais ${Math.ceil(pausedMs / 1000)} s (limite do plano gratuito).`, { switchable: true, retryable: true, status: 429, provider: 'gemini' })
   const model = await pickGeminiModel(apiKey, http)
   const contents = toContents(messages)
   const usage = { in: 0, out: 0 }
@@ -52,6 +55,7 @@ async function run({ apiKey, system, messages, tools = [], execute, http = axios
       const status = e.response?.status
       if (!status) throw new ProviderError(`Gemini sem conexão: ${e.message}`, { switchable: true, retryable: true, provider: 'gemini' })
       if (status === 404) forgetGeminiModel(apiKey) // modelo aposentado: na próxima, escolhe de novo
+      noteGeminiFailure(apiKey, e)
       const c = status === 404 ? { switchable: true, retryable: true } : classifyStatus(status)
       throw new ProviderError(`Gemini ${status}: ${e.response?.data?.error?.message || e.message}`, { ...c, status, provider: 'gemini' })
     }

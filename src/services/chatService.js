@@ -72,7 +72,7 @@ export const sendChatMessage = async (userId, conversationId, contactPhone, cont
   // Salva otimisticamente no Supabase; o status é atualizado após o envio.
   const { data: msg, error } = await supabase
     .from('messages')
-    .insert({ conversation_id: conversationId, user_id: userId, content, direction: 'outbound', status: 'sent', channel: ch })
+    .insert({ conversation_id: conversationId, user_id: userId, contact_phone: phone, content, direction: 'outbound', status: 'sent', channel: ch })
     .select()
     .single()
   if (error) throw error
@@ -110,7 +110,7 @@ export const sendChatMessage = async (userId, conversationId, contactPhone, cont
 export const sendChatAudio = async (userId, conversationId, contactPhone, blob) => {
   const { data: msg, error } = await supabase
     .from('messages')
-    .insert({ conversation_id: conversationId, user_id: userId, content: '🎵 Mensagem de voz', direction: 'outbound', status: 'sent', channel: 'whatsapp' })
+    .insert({ conversation_id: conversationId, user_id: userId, contact_phone: String(contactPhone), content: '🎵 Mensagem de voz', direction: 'outbound', status: 'sent', channel: 'whatsapp' })
     .select()
     .single()
   if (error) throw error

@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { Search, Bell, Plus, ChevronDown, LogOut, User, Zap, Menu, MessageCircle, Megaphone, AlertTriangle, Sun, Moon } from 'lucide-react'
+import { Search, Bell, Plus, ChevronDown, LogOut, User, Zap, Menu, MessageCircle, Megaphone, AlertTriangle, Sun, Moon, Settings } from 'lucide-react'
 import { useNavigate, Link } from 'react-router-dom'
 import { useApp } from '@context/AppContext'
 import { useAuth } from '@context/AuthContext'
+import { useProfile } from '@context/ProfileContext'
 import { useTheme } from '@hooks/useTheme'
 import clsx from 'clsx'
 import { RevealText } from '@components/motion'
@@ -23,7 +24,8 @@ const relTime = (t) => {
 
 export const Topbar = ({ title, subtitle, onMenu }) => {
   const { notifications, markAllRead, unreadCount, clearAll, setCommand } = useApp()
-  const { user, signOut, isDemoMode } = useAuth()
+  const { user, signOut, isDemoMode, canAccess = () => true } = useAuth()
+  const { displayName: profileName, avatar } = useProfile()
   const { theme, toggle } = useTheme()
   const [showNotif, setShowNotif] = useState(false)
   const [showUserMenu, setShowUserMenu] = useState(false)
@@ -31,7 +33,7 @@ export const Topbar = ({ title, subtitle, onMenu }) => {
   const userMenuRef = useRef(null)
   const navigate = useNavigate()
 
-  const fullName = user?.user_metadata?.full_name ?? user?.email ?? 'Usuário'
+  const fullName = profileName || user?.user_metadata?.full_name || user?.email || 'Usuário'
   const initials = getInitials(fullName)
   const displayName = fullName.split(' ')[0]
 
@@ -87,13 +89,18 @@ export const Topbar = ({ title, subtitle, onMenu }) => {
           style={{ background: 'transparent', border: 'none', fontSize: 18, cursor: 'pointer', padding: '4px 8px', borderRadius: 6 }}
         >←</button>
         <div className="min-w-0">
-          <h1 className="font-display font-bold text-base sm:text-lg text-white truncate"><RevealText key={title} text={title} /></h1>
-          {subtitle && <p className="text-xs text-slate-400 truncate">{subtitle}</p>}
+          {/* Até 1024px: texto simples (o "…" do truncate só funciona sem a animação letra a letra). */}
+          <h1 className="font-display font-bold text-[15px] leading-tight sm:text-lg text-white line-clamp-2 break-words sm:line-clamp-none sm:truncate" title={title}>
+            <span className="lg:hidden">{title}</span>
+            <span className="hidden lg:inline"><RevealText key={title} text={title} /></span>
+          </h1>
+          {/* No celular o subtítulo sairia cortado: some e o título usa até 2 linhas. */}
+          {subtitle && <p className="hidden sm:block text-xs text-slate-400 truncate">{subtitle}</p>}
         </div>
       </div>
 
       {/* Right */}
-      <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-3 flex-shrink-0">
         {/* Busca global: abre a paleta de comandos (Ctrl+K) */}
         <button
           onClick={() => setCommand('search')}
@@ -179,13 +186,17 @@ export const Topbar = ({ title, subtitle, onMenu }) => {
         <div className="relative" ref={userMenuRef}>
           <button
             onClick={() => setShowUserMenu(!showUserMenu)}
-            className="flex items-center gap-2.5 glass rounded-xl px-3 py-2 hover:border-brand-orange/40 transition-all"
+            className="flex items-center gap-2.5 glass rounded-xl px-2 sm:px-3 py-2 hover:border-brand-orange/40 transition-all"
           >
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-brand-orange to-brand-blue flex items-center justify-center text-white text-xs font-bold font-display flex-shrink-0">
-              {initials}
-            </div>
+            {avatar ? (
+              <img src={avatar} alt="" className="w-7 h-7 rounded-lg object-cover flex-shrink-0" />
+            ) : (
+              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-brand-orange to-brand-blue flex items-center justify-center text-white text-xs font-bold font-display flex-shrink-0">
+                {initials}
+              </div>
+            )}
             <span className="hidden md:block text-sm text-white font-medium max-w-[90px] truncate">{displayName}</span>
-            <ChevronDown size={14} className={clsx('text-slate-400 transition-transform', showUserMenu && 'rotate-180')} />
+            <ChevronDown size={14} className={clsx('hidden sm:block text-slate-400 transition-transform', showUserMenu && 'rotate-180')} />
           </button>
 
           {showUserMenu && (
@@ -196,12 +207,21 @@ export const Topbar = ({ title, subtitle, onMenu }) => {
               </div>
               <div className="p-1.5">
                 <button
-                  onClick={() => { setShowUserMenu(false); navigate('/settings') }}
+                  onClick={() => { setShowUserMenu(false); navigate('/perfil') }}
                   className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-300 hover:text-white hover:bg-dark-500 transition-all text-sm"
                 >
                   <User size={15} />
-                  Minha conta
+                  Meu perfil
                 </button>
+                {canAccess('/settings') && (
+                  <button
+                    onClick={() => { setShowUserMenu(false); navigate('/settings') }}
+                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-slate-300 hover:text-white hover:bg-dark-500 transition-all text-sm"
+                  >
+                    <Settings size={15} />
+                    Configurações da conta
+                  </button>
+                )}
                 {/* No celular o botão de tema sai do topo (falta espaço) e fica aqui. */}
                 <button
                   onClick={() => { toggle(); setShowUserMenu(false) }}

@@ -25,13 +25,14 @@ export const ROLES = {
 const BASE = [
   '/dashboard', '/hoje', '/chat', '/smart-attendant',
   '/flows', '/flows-novo', '/flow-builder',
-  '/crm', '/clients', '/analytics', '/funnel',
-  '/campaigns', '/schedules', '/templates', '/calls', '/proposals', '/agenda', '/notifications', '/projetos', '/vendas-ia',
+  '/crm', '/clients', '/empresas', '/analytics', '/funnel',
+  '/campaigns', '/schedules', '/templates', '/calls', '/proposals', '/agenda', '/notifications', '/projetos', '/vendas-ia', '/agente-leads',
+  '/perfil', // perfil e favoritos da própria pessoa
 ]
 
 // Extras somados por cargo (cumulativos).
 const SUPERVISOR_EXTRA = ['/monitor', '/reports', '/marketing', '/activity-logs', '/teams']
-const ADMIN_EXTRA = [...SUPERVISOR_EXTRA, '/integrations', '/automation', '/goals', '/prospeccao', '/agentes/novo']
+const ADMIN_EXTRA = [...SUPERVISOR_EXTRA, '/integrations', '/automation', '/comente-receba', '/goals', '/prospeccao', '/agentes/novo', '/org', '/lgpd']
 
 const PATHS_BY_ROLE = {
   [ROLES.ATENDENTE]: BASE,

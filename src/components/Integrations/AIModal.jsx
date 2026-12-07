@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import api from '@services/api'
 import { ExternalLink, Loader2, Eye, EyeOff, Bot, Brain } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@context/AuthContext'
@@ -50,23 +51,19 @@ export const AIModal = ({ onClose, onSuccess }) => {
     setSaving(true)
     setError('')
     try {
-      const config = { provider, api_key: apiKey.trim() }
-      // Grava em 'integrations' (card da página) E em 'settings' (de onde o aiService,
-      // o smartAttendant e o webhook realmente leem as chaves). Sem isso, "Conectar IA"
-      // aqui não ativava a IA — a chave caía numa tabela que ninguém lia.
-      const keyColumn = provider === 'claude' ? 'anthropic_key' : 'openai_key'
-      const [r1, r2] = await Promise.all([
-        supabase.from('integrations').upsert(
-          { user_id: user.id, type: 'ai', status: 'connected', config, connected_at: new Date().toISOString() },
-          { onConflict: 'user_id,type' }
-        ),
-        supabase.from('settings').upsert(
-          { user_id: user.id, [keyColumn]: apiKey.trim(), updated_at: new Date().toISOString() },
-          { onConflict: 'user_id' }
-        ),
-      ])
+      // A chave vai só para o servidor (/api/ai-keys): é testada, gravada cifrada e nunca
+      // volta ao navegador. Em 'integrations' fica apenas qual provedor (o card da página).
+      try {
+        await api.put(`/ai-keys/${provider === 'claude' ? 'claude' : 'openai'}`, { key: apiKey.trim() }, { timeout: 30000 })
+      } catch (e) {
+        throw new Error(e?.response?.data?.error || e.message)
+      }
+      const config = { provider }
+      const r1 = await supabase.from('integrations').upsert(
+        { user_id: user.id, type: 'ai', status: 'connected', config, connected_at: new Date().toISOString() },
+        { onConflict: 'user_id,type' }
+      )
       if (r1.error) throw new Error(r1.error.message)
-      if (r2.error) throw new Error(r2.error.message)
       onSuccess(config)
     } catch (err) {
       setError(err.message ?? 'Erro ao salvar')

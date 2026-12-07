@@ -4,6 +4,7 @@
 export const DEFAULT_PROFILE = {
   segments: '',      // palavras do segmento-alvo, separadas por vírgula (ex.: odontologia, estética)
   cities: '',        // cidades/UF aceitas, separadas por vírgula (vazio = qualquer)
+  offer: '',         // o que a conta vende (usado pelo Diagnóstico IA para dar a nota de encaixe)
   minRating: 4,      // avaliação mínima no Google (0 = não considera)
   minReviews: 10,    // número mínimo de avaliações
   needPhone: true,
@@ -50,6 +51,9 @@ export function scoreLead(lead, profile = DEFAULT_PROFILE) {
   if (segs.length) {
     const hay = fold(`${lead.category || ''} ${lead.name || ''} ${lead.company?.atividade || ''}`)
     if (segs.some(s => hay.includes(s))) { score += 15; good('é do segmento-alvo') } else { score -= 10; bad('fora do segmento-alvo') }
+  } else if (lead.segmentSearch) {
+    // Sem segmento no perfil, o setor escolhido na busca (CNAE) é o alvo.
+    score += 5; good('do setor buscado')
   }
   const cities = list(p.cities)
   if (cities.length) {
@@ -61,6 +65,26 @@ export function scoreLead(lead, profile = DEFAULT_PROFILE) {
   if (sit.includes('ativa')) { score += 5; good('CNPJ ativo') }
   else if (sit && /(baixada|inapta|suspensa|nula)/.test(sit)) { score -= 40; bad(`CNPJ ${lead.company.situacao.toLowerCase()}`) }
   if (lead.company?.socios?.length) { score += 5; good('dono identificado') }
+
+  // Sinais da Base CNPJ (empresas sem Google): porte, tempo de mercado, matriz, capital, celular.
+  const co = lead.company || {}
+  if (co.porte || co.abertura || co.capital != null) {
+    if (co.mei || /^mei$/i.test(co.porte || '')) { score -= 8; bad('MEI (empresa individual)') }
+    else if (/pequeno|epp/i.test(co.porte || '')) { score += 8; good('empresa de pequeno porte') }
+    else if (/demais|m[eé]di|grande/i.test(co.porte || '')) { score += 6; good('empresa de porte médio/grande') }
+    else if (/micro/i.test(co.porte || '')) score += 2
+    const years = co.abertura ? (Date.now() - Date.parse(co.abertura)) / 31557600000 : null
+    if (Number.isFinite(years)) {
+      if (years < 0.5) { score -= 6; bad('aberta há poucos meses') }
+      else if (years >= 5 && years <= 20) { score += 8; good(`${Math.floor(years)} anos de mercado`) }
+      else if (years >= 2 && years < 5) { score += 4; good(`${Math.floor(years)} anos de mercado`) }
+      else if (years > 20) score += 4
+    }
+    if (co.matriz === false) { score -= 4; bad('filial') }
+    if (Number(co.capital) >= 100000) { score += 6; good('capital social alto') }
+    else if (Number(co.capital) >= 20000) score += 3
+  }
+  if (lead.mobile) { score += 6; good('celular (chance de WhatsApp)') }
 
   // Requisitos obrigatórios: sem eles, no máximo Tier C.
   const missing = []

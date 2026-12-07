@@ -21,7 +21,16 @@ const { encryptSecret, decryptSecret } = require('../secretCrypto')
 
 const GRAPH = 'https://graph.facebook.com/v21.0'
 const OAUTH_DIALOG = 'https://www.facebook.com/v21.0/dialog/oauth'
-const SCOPES = 'pages_show_list,pages_messaging,pages_read_engagement,instagram_basic,instagram_manage_messages'
+// pages_manage_metadata: assinar a Página nos eventos (sem ela o webhook não chega).
+// leads_retrieval + pages_manage_ads: formulários do Lead Ads. instagram_manage_comments:
+// comentários (comente-e-receba-no-Direct). pages_manage_engagement: responder em público
+// a comentários da Página do Facebook ("Te chamei no Direct"). Em modo desenvolvimento só
+// quem tem papel no app concede; para clientes, cada uma passa pela App Review da Meta.
+const SCOPES = [
+  'pages_show_list', 'pages_messaging', 'pages_read_engagement', 'pages_manage_metadata', 'pages_manage_engagement',
+  'instagram_basic', 'instagram_manage_messages', 'instagram_manage_comments',
+  'leads_retrieval', 'pages_manage_ads',
+].join(',')
 
 const { META_APP_ID, META_APP_SECRET, META_VERIFY_TOKEN, JWT_SECRET } = process.env
 
@@ -171,27 +180,50 @@ router.post('/connect', async (req, res) => {
   }
   try {
     // Valida o token de verdade na Graph (e resolve id/nome da página).
-    const page = await meta.verifyPageToken(String(pageToken).trim())
+    const token = String(pageToken).trim()
+    const page = await meta.verifyPageToken(token)
     const finalPageId = String(pageId || page.id)
     const finalName = pageName || page.name
+    if (!finalPageId) throw new Error('Não foi possível identificar a Página deste token.')
+
+    // Instagram: os webhooks vêm com o id da CONTA IG — sem ele não dá para saber de quem é a mensagem.
+    let ig = null
+    if (channel === 'instagram') {
+      ig = await meta.fetchInstagramAccount(finalPageId, token).catch(() => null)
+      if (!ig) throw new Error('Esta Página não tem uma conta profissional do Instagram vinculada. No Instagram: Configurações → Conta → Mudar para conta profissional, e vincule à Página.')
+    }
 
     // Assina o app nos eventos da página (necessário p/ receber webhook).
-    await meta.subscribePage(finalPageId, String(pageToken).trim())
-      .catch((e) => console.warn('[meta] subscribed_apps falhou (webhook pode não chegar):', e.response?.data?.error?.message ?? e.message))
+    let subscribed = null
+    let warning = null
+    try {
+      subscribed = await meta.subscribePage(finalPageId, token)
+    } catch (e) {
+      warning = 'A Página foi salva, mas não aceitou receber eventos (falta a permissão de gerenciar a Página). Desconecte e conecte de novo aceitando todas as permissões.'
+      console.warn('[meta] subscribed_apps falhou (webhook não vai chegar):', e.response?.data?.error?.message ?? e.message)
+    }
+    if (subscribed && !subscribed.includes('leadgen')) {
+      warning = 'Mensagens conectadas. Os formulários de anúncio (Lead Ads) ainda não: falta a permissão leads_retrieval.'
+    }
 
     const { error } = await supabase.from('integrations').upsert(
       {
         user_id: userId, type: channel, status: 'connected',
-        config: { page_token: encryptSecret(String(pageToken).trim()), page_id: finalPageId, page_name: finalName },
+        config: {
+          page_token: encryptSecret(token), page_id: finalPageId, page_name: finalName,
+          ...(ig ? { ig_id: ig.id, ig_username: ig.username } : {}),
+          subscribed_fields: subscribed,
+        },
         connected_at: new Date().toISOString(),
       },
       { onConflict: 'user_id,type' }
     )
     if (error) throw error
 
-    meta.registerPage({ pageId: finalPageId, userId, channel, token: String(pageToken).trim(), pageName: finalName })
-    meta.emitIntegrationConnected(channel)
-    res.json({ ok: true, page: { id: finalPageId, name: finalName } })
+    const shownName = ig?.username ? `@${ig.username}` : finalName
+    meta.registerPage({ pageId: finalPageId, userId, channel, token, pageName: shownName, igId: ig?.id })
+    meta.emitIntegrationConnected(channel, userId)
+    res.json({ ok: true, page: { id: finalPageId, name: shownName }, subscribed, warning })
   } catch (err) {
     const msg = err.response?.data?.error?.message || err.message || 'Falha ao conectar a página.'
     res.status(400).json({ ok: false, error: msg })
@@ -239,7 +271,7 @@ async function loadPageConfig(userId, channel) {
     .select('config').eq('user_id', userId).eq('type', channel).eq('status', 'connected').maybeSingle()
   const cfg = data?.config || {}
   if (!cfg.page_token || !cfg.page_id) throw new Error(`Canal ${channel} não está conectado.`)
-  return { token: decryptSecret(cfg.page_token), pageId: cfg.page_id }
+  return { token: decryptSecret(cfg.page_token), pageId: cfg.page_id, igId: cfg.ig_id || null, pageName: cfg.ig_username ? `@${cfg.ig_username}` : cfg.page_name || null }
 }
 
 // GET /api/meta/followers?channel=facebook|instagram — total de seguidores do perfil.
@@ -265,8 +297,8 @@ router.post('/sync-conversations', async (req, res) => {
     return res.status(400).json({ error: 'channel (facebook|instagram) obrigatório.' })
   }
   try {
-    const { token, pageId } = await loadPageConfig(userId, channel)
-    meta.registerPage({ pageId, userId, channel, token, pageName: null }) // habilita envio depois
+    const { token, pageId, igId, pageName } = await loadPageConfig(userId, channel)
+    meta.registerPage({ pageId, userId, channel, token, pageName, igId }) // habilita envio depois
     const result = await meta.syncConversations({ pageId, token, channel, userId })
     res.json({ ok: true, ...result })
   } catch (err) {

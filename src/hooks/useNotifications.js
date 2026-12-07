@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@context/AuthContext'
+import { socket } from '@services/socket'
 
 export function useNotifications() {
   const { ownerUserId, isDemoMode } = useAuth()
@@ -96,6 +97,21 @@ export function useNotifications() {
     })()
     return () => { cancelled = true; try { if (channel) supabase.removeChannel(channel) } catch {} }
   }, [addNotification, ownerUserId])
+
+  // Notificação criada pelo servidor (ex.: busca automática do Pino): já está no banco,
+  // então só mostra (lista + aviso + som), sem gravar de novo.
+  useEffect(() => {
+    const onServer = (n) => {
+      if (!n?.title) return
+      const item = { id: n.id || `srv-${Date.now()}`, type: n.type || 'info', title: n.title, message: n.message || '', created_at: n.created_at || new Date().toISOString(), read: false, url: n.url }
+      setNotifications(prev => (prev.some(x => x.id === item.id) ? prev : [item, ...prev].slice(0, 50)))
+      setToasts(prev => [item, ...prev].slice(0, 4))
+      playSound()
+      setTimeout(() => setToasts(t => t.filter(x => x.id !== item.id)), 7000)
+    }
+    socket.on('notification', onServer)
+    return () => socket.off('notification', onServer)
+  }, [])
 
   const unreadCount = notifications.filter(n => !n.read).length
   return { notifications, toasts, addNotification, dismiss, dismissToast, markAllRead, clearAll, unreadCount }

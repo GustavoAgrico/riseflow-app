@@ -1,9 +1,6 @@
 const express = require('express')
-const Anthropic = require('@anthropic-ai/sdk')
 const { chatComplete } = require('../aiProvider')
 const router = express.Router()
-
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 
 // Rate limiting em memória por usuário (evita drenagem de créditos). Cada bucket
 // tem seu próprio limite: gerar mensagem de campanha é raro; o chat do atendente/
@@ -38,7 +35,6 @@ router.post('/generate-message', async (req, res) => {
   const { channel = 'whatsapp', goal, tone = 'informal', audience, extraContext } = req.body ?? {}
 
   if (!goal) return res.status(400).json({ error: 'Campo "goal" obrigatório.' })
-  if (!process.env.ANTHROPIC_API_KEY) return res.status(503).json({ error: 'ANTHROPIC_API_KEY não configurada no servidor.' })
 
   const channelHint = channel === 'email'
     ? 'Email marketing (pode ter até 800 palavras, parágrafos, sem emojis excessivos)'
@@ -58,19 +54,14 @@ Objetivo da campanha: ${goal}
 
 Escreva a mensagem de campanha completa.`
 
-  try {
-    const response = await client.messages.create({
-      model: 'claude-opus-4-8',
-      max_tokens: 600,
-      messages: [{ role: 'user', content: userPrompt }],
-      system,
-    })
-    const message = response.content?.[0]?.text?.trim() ?? ''
-    res.json({ message })
-  } catch (e) {
-    console.error('[ai] erro ao gerar mensagem:', e?.message)
-    res.status(500).json({ error: e?.message ?? 'Erro ao chamar a API da Claude.' })
+  // Usa as chaves da conta (Configurações → API & Chaves de IA), grátis primeiro (Gemini/Groq),
+  // em vez de uma chave fixa do servidor.
+  const out = await chatComplete({ userId: req.user?.sub, provider: 'auto', systemPrompt: system, userMessage: userPrompt, temperature: 0.8, maxTokens: 600 })
+  if (!out.success) {
+    console.error('[ai] erro ao gerar mensagem:', out.error)
+    return res.status(502).json({ error: out.error || 'Não foi possível gerar a mensagem agora.' })
   }
+  res.json({ message: out.response.trim() })
 })
 
 // POST /api/ai/chat — proxy do atendente/simulador/qualificação de lead.

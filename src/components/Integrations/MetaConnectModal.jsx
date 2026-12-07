@@ -15,13 +15,16 @@ export const MetaConnectModal = ({ channel, title, icon, iconBg, onClose, onSucc
   const [pages, setPages] = useState(null)   // páginas retornadas pelo OAuth
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [partial, setPartial] = useState(null) // conectou, mas com aviso (ex.: Lead Ads sem permissão)
 
   const finishConnect = async (token, page = {}) => {
     setBusy(true)
     setError('')
     try {
-      const { page: connected } = await connectMeta(user.id, channel, token, page)
-      onSuccess({ page_id: connected?.id, page_name: connected?.name })
+      const { page: connected, warning } = await connectMeta(user.id, channel, token, page)
+      const cfg = { page_id: connected?.id, page_name: connected?.name }
+      if (warning) { setPartial({ cfg, warning }); setBusy(false); return }
+      onSuccess(cfg)
     } catch (err) {
       setError('Falha ao conectar: ' + metaErrorMessage(err))
       setBusy(false)
@@ -48,8 +51,14 @@ export const MetaConnectModal = ({ channel, title, icon, iconBg, onClose, onSucc
   }
 
   return (
-    <ModalBase onClose={onClose} title={title} icon={icon} iconBg={iconBg}>
-      {pages ? (
+    <ModalBase onClose={partial ? () => onSuccess(partial.cfg) : onClose} title={title} icon={icon} iconBg={iconBg}>
+      {partial ? (
+        <div role="status">
+          <p className="text-sm text-slate-200 mb-2">Conectado: <b>{partial.cfg.page_name || partial.cfg.page_id}</b></p>
+          <p className="text-xs text-amber-300 mb-4">{partial.warning}</p>
+          <button onClick={() => onSuccess(partial.cfg)} className="btn-primary w-full">Entendi</button>
+        </div>
+      ) : pages ? (
         <>
           <p className="text-xs text-slate-400 mb-3">Escolha a página para conectar:</p>
           <div className="space-y-2 mb-3">

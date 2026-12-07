@@ -6,18 +6,20 @@ import {
   Search, X, CornerDownLeft, Keyboard, UserPlus, CalendarPlus, FileText, Receipt, GitBranch, ContactRound,
   LayoutDashboard, Users, Plug, Zap, MessageSquare, BarChart3, PieChart, Settings, Filter, Megaphone,
   Calendar, CalendarCheck, UserCog, ClipboardList, Crown, Bot, Sparkles, PhoneCall, Activity, TrendingUp, Target, ArrowRight,
-  FolderKanban, FolderPlus,
+  FolderKanban, FolderPlus, Building2, MessageCircleHeart, ShieldCheck, Star,
 } from 'lucide-react'
 import api from '@services/api'
 import { useApp } from '@context/AppContext'
 import { useAuth } from '@context/AuthContext'
-import { NAV_GROUPS } from '@constants/config'
+import { useProfile } from '@context/ProfileContext'
+import { NAV_GROUPS, NAV_ITEMS } from '@constants/config'
 import { buildSections, createItems, pageItems, GO_KEYS, isTypingTarget } from '@lib/commandSearch'
+import { visibleFavs, favKey, favIcon, FAV_HINT } from '@lib/favorites'
 
 const ICONS = {
   UserPlus, CalendarPlus, FileText, Receipt, GitBranch, LayoutDashboard, Users, ContactRound, Plug, Zap, MessageSquare,
   BarChart3, PieChart, Settings, Filter, Megaphone, Calendar, CalendarCheck, UserCog, ClipboardList, Crown, Bot,
-  Sparkles, PhoneCall, Activity, TrendingUp, Target, Search, FolderKanban, FolderPlus,
+  Sparkles, PhoneCall, Activity, TrendingUp, Target, Search, FolderKanban, FolderPlus, Building2, MessageCircleHeart, ShieldCheck, Star,
 }
 const F = "'DM Sans', sans-serif"
 const GO_WINDOW_MS = 1200
@@ -60,6 +62,7 @@ function Overlay({ onClose, children, label, width = 620 }) {
 
 function Palette({ mode, onClose, onRun }) {
   const { ownerUserId, isDemoMode, canAccess } = useAuth()
+  const { favorites } = useProfile()
   const [query, setQuery] = useState('')
   const [contacts, setContacts] = useState([])
   const [loadingContacts, setLoadingContacts] = useState(false)
@@ -74,9 +77,12 @@ function Palette({ mode, onClose, onRun }) {
     return () => { on = false }
   }, [mode, ownerUserId, isDemoMode])
 
-  const pages = useMemo(() => pageItems(NAV_GROUPS, canAccess), [canAccess])
+  const pages = useMemo(() => [...pageItems(NAV_GROUPS, canAccess), { kind: 'page', id: 'page:/perfil', label: 'Meu perfil', hint: 'Você · foto, dados e favoritos', path: '/perfil', icon: 'ContactRound' }], [canAccess])
   const creates = useMemo(() => createItems(canAccess), [canAccess])
-  const sections = useMemo(() => buildSections({ query, mode, pages, creates, contacts }), [query, mode, pages, creates, contacts])
+  const favs = useMemo(() => visibleFavs(favorites, canAccess).map(f => ({
+    kind: 'favorite', id: `fav:${favKey(f)}`, label: f.label, hint: FAV_HINT[f.type], path: f.path, icon: favIcon(f, NAV_ITEMS),
+  })), [favorites, canAccess])
+  const sections = useMemo(() => buildSections({ query, mode, pages, creates, contacts, favorites: favs }), [query, mode, pages, creates, contacts, favs])
   const flat = useMemo(() => sections.flatMap(s => s.items), [sections])
 
   useEffect(() => { setActive(0) }, [query, mode])

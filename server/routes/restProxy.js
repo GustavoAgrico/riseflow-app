@@ -5,19 +5,35 @@
 const { Router } = require('express')
 const { supabase, isConfigured } = require('../supabaseClient')
 const { emitSalesUpdate, emitConversationNote } = require('../realtime')
+const senderName = require('../team/senderName')
+const origin = require('../crm/origin')
 
 const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env
 const router = Router()
 
 const USER_TABLES = new Set([
-  'activity_logs', 'attendant_config', 'calls', 'campaigns', 'clients', 'contacts',
+  'activity_logs', 'all_deals', 'attendant_config', 'calls', 'campaigns', 'clients', 'companies', 'contacts', 'deals',
   'conversation_notes', 'conversations', 'crm_tasks', 'flows', 'integrations', 'invoices', 'knowledge_base',
   'lead_scores', 'meetings', 'messages', 'niche_config', 'notes', 'notifications',
   'pipeline_stages', 'products', 'projects', 'proposals', 'sales_opportunities', 'push_subscriptions', 'sales_goals', 'schedules', 'settings',
   'team_members', 'team_queues', 'templates', 'usage', 'user_preferences',
 ])
-// Plano/limite só mudam pelo servidor (webhook de pagamento).
-const PROTECTED_FIELDS = { usage: ['plan', 'messages_limit'] }
+// Plano/limite só mudam pelo servidor (webhook de pagamento). Chaves de IA só pela
+// rota /api/ai-keys (gravadas cifradas; o navegador nunca recebe o valor).
+const AI_KEY_FIELDS = ['anthropic_key', 'openai_key', 'groq_key', 'gemini_key']
+const PROTECTED_FIELDS = { usage: ['plan', 'messages_limit'], settings: AI_KEY_FIELDS }
+const HIDDEN_ON_READ = { settings: AI_KEY_FIELDS }
+
+// Remove campos que o navegador não pode ver (ex.: chaves de IA) da resposta.
+function hideFields(table, text) {
+  const hidden = HIDDEN_ON_READ[table]
+  if (!hidden || !text) return text
+  try {
+    const data = JSON.parse(text)
+    const strip = (r) => { if (r && typeof r === 'object') for (const f of hidden) delete r[f]; return r }
+    return JSON.stringify(Array.isArray(data) ? data.map(strip) : strip(data))
+  } catch { return text }
+}
 
 const FORWARD_REQ_HEADERS = ['accept', 'prefer', 'range', 'range-unit', 'accept-profile', 'content-profile']
 const FORWARD_RES_HEADERS = ['content-range', 'content-type', 'preference-applied']
@@ -140,9 +156,19 @@ router.all('/:table', async (req, res) => {
   const campaignIds = table === 'campaign_messages' ? await campaignIdsOf(userId) : []
   const scoped = scopeRequest({ table, method, params: rawParams, body: rawBody, headers: rawHeaders, userId, campaignIds })
   if (scoped.status) return res.status(scoped.status).json({ message: scoped.message })
-  const { params, body, headers } = scoped
+  const { params, headers } = scoped
+  let { body } = scoped
 
   try {
+    // Quem enviou (Painel da Equipe): o servidor carimba o nome do atendente logado.
+    if (table === 'messages' && body !== undefined && (method === 'POST' || method === 'PATCH')) {
+      body = await senderName.stampForUser(body, req.user, method)
+    }
+    // Lead criado pela tela (ex.: Chat → salvar contato): nasce com origem (canal do contato).
+    // Upsert (merge-duplicates) fica de fora: poderia sobrescrever a origem de quem já existe.
+    if (table === 'clients' && method === 'POST' && body && typeof body === 'object' && !String(headers?.prefer || headers?.Prefer || '').includes('merge-duplicates')) {
+      body = Array.isArray(body) ? body.map(r => origin.withOrigin(r, 'contact')) : origin.withOrigin(body, 'contact')
+    }
     const qs = params.toString()
     const upstream = await fetch(`${SUPABASE_URL}/rest/v1/${encodeURIComponent(table)}${qs ? `?${qs}` : ''}`, {
       method,
@@ -154,7 +180,7 @@ router.all('/:table', async (req, res) => {
       const v = upstream.headers.get(h)
       if (v) res.set(h, v)
     }
-    const text = await upstream.text()
+    const text = hideFields(table, await upstream.text())
     if (upstream.status >= 400) console.warn(`[rest-proxy] ${method} ${table} → ${upstream.status}: ${text.slice(0, 200)}`)
     else if (!isRead) {
       emitSalesUpdate(userId, table)
@@ -174,5 +200,6 @@ router.all('/:table', async (req, res) => {
 
 module.exports = router
 module.exports.scopeRequest = scopeRequest
+module.exports.hideFields = hideFields
 module.exports.embeddedResources = embeddedResources
 module.exports.USER_TABLES = USER_TABLES

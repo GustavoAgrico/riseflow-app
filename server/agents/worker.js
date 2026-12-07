@@ -26,6 +26,7 @@ const MISSING_RECHECK_MS = 5 * 60_000
 
 let timer = null
 let running = false
+let lastNetWarn = 0
 let pausedUntil = 0 // sem a migração (agents_core.sql), espera em vez de bater no banco a cada 2 s
 
 function publicMessage(m) {
@@ -127,6 +128,12 @@ async function tick() {
     if (/agent_claim_next|agent_queue/.test(e?.message || '')) {
       if (!pausedUntil) console.log('[agents] fila ainda não instalada (rode supabase/agents_core.sql); nova tentativa a cada 5 min')
       pausedUntil = Date.now() + MISSING_RECHECK_MS
+    } else if (/fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up/i.test(`${e?.message} ${e?.cause?.code || ''}`)) {
+      // Oscilação de rede até o Supabase: nada foi pego da fila; o próximo tick (2 s) tenta de novo.
+      if (Date.now() - lastNetWarn > 60_000) {
+        lastNetWarn = Date.now()
+        console.warn(`[agents] worker: sem conexão com o Supabase (${e?.cause?.code || e?.message}) — tentando de novo a cada 2 s`)
+      }
     } else {
       console.warn('[agents] worker:', e?.message)
     }

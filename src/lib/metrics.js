@@ -70,7 +70,8 @@ export function computeSalesMetrics(deals, stages = [], opts = {}) {
   const won = byKind.won.length
   const lost = byKind.lost.length
   const decided = won + lost // negócios encerrados (ganhos + perdidos)
-  const wonValue = sum(byKind.won)
+  // Ganho: vale o valor fechado (won_value) quando informado; senão, o estimado.
+  const wonValue = byKind.won.reduce((a, d) => a + (d.won_value != null && d.won_value !== '' ? num(d.won_value) : num(d.value)), 0)
 
   const probByKey = new Map(stages.map((s) => [s.key, num(s.probability)]))
   const weightedForecast = byKind.open.reduce(

@@ -52,10 +52,12 @@ self.addEventListener('push', e => {
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-72.png',
     vibrate: [200, 100, 200],
+    data: { url: typeof data.url === 'string' && data.url.startsWith('/') ? data.url : '/chat' },
   }))
 })
 
+// Abre a tela da notificação (ex.: /prospeccao?aba=leads do Pino); padrão: Chat.
 self.addEventListener('notificationclick', e => {
   e.notification.close()
-  e.waitUntil(clients.openWindow('/chat'))
+  e.waitUntil(clients.openWindow(e.notification.data?.url || '/chat'))
 })

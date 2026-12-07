@@ -65,12 +65,14 @@ export const NAV_GROUPS = [
       { id: 'chat', label: 'Chat', icon: 'MessageSquare', path: '/chat' },
       { id: 'crm', label: 'CRM', icon: 'Users', path: '/crm' },
       { id: 'clients', label: 'Clientes', icon: 'ContactRound', path: '/clients' },
+      { id: 'companies', label: 'Empresas', icon: 'Building2', path: '/empresas' },
     ],
   },
   {
     id: 'vendas', label: 'Vendas', kind: 'op',
     items: [
       { id: 'sales-pilot', label: 'Piloto de Vendas', icon: 'Bot', path: '/vendas-ia', badge: 'IA' },
+      { id: 'lead-agent', label: 'Agente de Qualificação', icon: 'Target', path: '/agente-leads', badge: 'IA' },
       { id: 'funnel', label: 'Funil de vendas', icon: 'Filter', path: '/funnel' },
       { id: 'proposals', label: 'Propostas', icon: 'FileText', path: '/proposals' },
       { id: 'projects', label: 'Projetos', icon: 'FolderKanban', path: '/projetos' },
@@ -87,6 +89,7 @@ export const NAV_GROUPS = [
       { id: 'flows', label: 'Fluxos', icon: 'GitBranch', path: '/flows', badge: 'NEW' },
       { id: 'automation', label: 'Automação', icon: 'Zap', path: '/automation' },
       { id: 'campaigns', label: 'Campanhas', icon: 'Megaphone', path: '/campaigns' },
+      { id: 'comment-dm', label: 'Comente e receba', icon: 'MessageCircleHeart', path: '/comente-receba', badge: 'NEW' },
       { id: 'templates', label: 'Templates', icon: 'FileText', path: '/templates' },
     ],
   },
@@ -105,6 +108,8 @@ export const NAV_GROUPS = [
     items: [
       { id: 'goals', label: 'Metas e produtos', icon: 'Target', path: '/goals' },
       { id: 'teams', label: 'Equipes', icon: 'UserCog', path: '/teams' },
+      { id: 'org', label: 'Organização', icon: 'Building2', path: '/org' },
+      { id: 'lgpd', label: 'Privacidade (LGPD)', icon: 'ShieldCheck', path: '/lgpd', badge: 'NEW' },
       { id: 'integrations', label: 'Integrações', icon: 'Plug', path: '/integrations' },
       { id: 'billing', label: 'Cobranças', icon: 'Receipt', path: '/billing' },
       { id: 'plans', label: 'Planos', icon: 'Crown', path: '/plans' },

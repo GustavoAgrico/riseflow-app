@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Phone, Mail, DollarSign, Target, ArrowLeft, Trash2, MonitorPlay, User, Plus, Square, CheckSquare, X, ChevronUp, ChevronDown, Layers, Flame, Snowflake, CloudSun, Clock, CalendarCheck, Pencil, Building2, BarChart3, Filter, PieChart as PieChartIcon, TrendingUp, HeartPulse, Percent } from 'lucide-react'
+import { Phone, Mail, DollarSign, X as XIcon, Target, ArrowLeft, Trash2, MonitorPlay, User, Plus, Square, CheckSquare, X, ChevronUp, ChevronDown, Layers, Flame, Snowflake, CloudSun, Clock, CalendarCheck, Pencil, Building2, BarChart3, Filter, PieChart as PieChartIcon, TrendingUp, HeartPulse, Percent, Zap } from 'lucide-react'
 import api from '@services/api'
 import { useAuth } from '@context/AuthContext'
 import { LeadScorePanel } from '@components/LeadScorePanel'
@@ -8,12 +8,22 @@ import { AiCallPanel } from '@components/AiCallPanel'
 import { NotesPanel } from '@components/NotesPanel'
 import { logger } from '@services/activityLogger'
 import { useIsMobile } from '@hooks/useIsMobile'
-import { DEFAULT_STAGES, useStages, saveStages, newStageKey } from '@hooks/useStages'
+import { DEFAULT_STAGES, useStages } from '@hooks/useStages'
+import { StageEditor } from '@components/CRM/StageEditor'
 import { useQueryAction } from '@hooks/useQueryAction'
 import { CountUp } from '@components/motion'
 import { Panel, FunnelBars, Donut, AreaTrend, Sparkline, HealthList, EmptyColumn } from '@components/Pipeline/Charts'
 import { leadsPerDay, stageReach, pipelineHealth, ageTone } from '@lib/pipelineStats'
 import { computeSalesMetrics, brl } from '@lib/metrics'
+import { CustomerMemory } from '@components/CustomerMemory'
+import { StageCloseModal, DealValues, ClientTimeline, DuplicateModal, useClientTimeline } from '@components/CRM/CrmCore'
+import { Client360 } from '@components/CRM/Client360'
+import { lossBreakdown } from '@lib/crmCore'
+import { DealsPanel } from '@components/CRM/Deals'
+import { ConsentPanel } from '@components/CRM/Consent'
+import { FavStar } from '@components/FavStar'
+import { clientFav } from '@lib/favorites'
+import { supabase } from '@/lib/supabase'
 
 // Etapas do funil agora são dinâmicas (por conta) — ver @hooks/useStages.
 // stageAt(stages, key) resolve a etapa de um lead com fallback seguro.
@@ -55,7 +65,9 @@ const parseMoney = (v) => {
 }
 /* linha da tabela clients -> formato do card do CRM */
 const CARDS_PER_COLUMN = 40
-const mapRow = r => ({ id: r.id, name: r.name || '', phone: r.phone || '', email: r.email || '', company: r.company || '', value: Number(r.value) || 0, stage: r.stage || 'lead', tags: r.tags || [], lastMsg: r.last_message || '', time: rel(r.created_at), created_at: r.created_at || null, assignedTo: r.assigned_to || '' })
+const mapRow = r => ({ id: r.id, name: r.name || '', phone: r.phone || '', email: r.email || '', company: r.company || '', value: Number(r.value) || 0, stage: r.stage || 'lead', tags: r.tags || [], lastMsg: r.last_message || '', time: rel(r.created_at), created_at: r.created_at || null, assignedTo: r.assigned_to || '', lost_reason: r.lost_reason || null, lost_note: r.lost_note || null, won_value: r.won_value == null ? null : Number(r.won_value), expected_close: r.expected_close || null, company_id: r.company_id || null })
+// Negócio adicional (tabela deals) no mesmo formato do card; clientId aponta para o contato.
+const mapDeal = d => ({ id: d.id, isDeal: true, clientId: d.client_id, title: d.title || 'Negócio', name: d.client?.name || '', phone: d.client?.phone || '', email: '', company: d.client?.company || '', value: Number(d.value) || 0, won_value: d.won_value == null ? null : Number(d.won_value), stage: d.stage || 'lead', tags: d.client?.tags || [], lastMsg: d.product || '', time: rel(d.created_at), created_at: d.created_at || null, assignedTo: d.assigned_to || d.client?.assigned_to || '', lost_reason: d.lost_reason || null, lost_note: d.lost_note || null, expected_close: d.expected_close || null, product: d.product || null })
 
 const ContactCard = ({ contact, onDragStart, onClick, onDelete, onEditClick, stages, index = 0, landed = false }) => {
   const [hov, setHov] = useState(false)
@@ -74,8 +86,11 @@ const ContactCard = ({ contact, onDragStart, onClick, onDelete, onEditClick, sta
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
         <div style={{ width: 32, height: 32, borderRadius: 10, background: `linear-gradient(135deg, ${st.color}, ${st.color}77)`, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 800, flexShrink: 0, boxShadow: `0 4px 12px ${st.color}44` }}>{ini(contact.name)}</div>
         <div style={{ minWidth: 0, flex: 1 }}>
-          <p style={{ fontSize: 13, fontWeight: 700, color: C.tx, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{contact.name}</p>
-          <p style={{ fontSize: 11, color: C.mut, margin: 0 }}>{contact.company}</p>
+          <p style={{ fontSize: 13, fontWeight: 700, color: C.tx, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {contact.isDeal && <span title="Negócio adicional deste cliente" style={{ fontSize: 9, fontWeight: 800, color: '#A78BFA', background: '#7C3AED22', borderRadius: 4, padding: '1px 5px', marginRight: 5, verticalAlign: 'middle' }}>+ NEGÓCIO</span>}
+            {contact.isDeal ? contact.title : contact.name}
+          </p>
+          <p style={{ fontSize: 11, color: C.mut, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{contact.isDeal ? [contact.name, contact.company].filter(Boolean).join(' · ') : contact.company}</p>
         </div>
         {!hov && contact.assignedTo && (
           <div title={'Responsável: ' + contact.assignedTo} style={{ width: 22, height: 22, borderRadius: '50%', background: '#33415A', color: 'var(--ink-2)', display: 'grid', placeItems: 'center', fontSize: 9, fontWeight: 700, flexShrink: 0 }}>{ini(contact.assignedTo)}</div>
@@ -192,7 +207,7 @@ const deriveTemp = (tags, updatedAt) => {
 }
 const TEMP_MAP = { hot: { Icon: Flame, label: 'Quente', color: '#FF6B35' }, warm: { Icon: CloudSun, label: 'Morno', color: '#EAB308' }, cold: { Icon: Snowflake, label: 'Frio', color: '#38BDF8' } }
 
-const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, onAssign, onEdit, startEditing = false, members = [], stages = DEFAULT_STAGES, userId, mobile }) => {
+const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, onAssign, onEdit, onPatch, startEditing = false, members = [], stages = DEFAULT_STAGES, userId, mobile, demo = false, historyKey = 0, deals = [], products = [], dealActions = null }) => {
   const st = stageAt(stages, contact.stage)
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
@@ -219,23 +234,10 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
     else setEditing(false)
   }
   useEffect(() => { if (startEditing) startEdit() }, [])
-  const [msgs, setMsgs] = useState(null)
   const [nextTask, setNextTask] = useState(null)
-  const [timeline, setTimeline] = useState(null)
   // Recarrega o painel de pontuação quando uma ligação por IA termina qualificada.
   const [scoreKey, setScoreKey] = useState(0)
   const onCallQualified = useCallback(() => setScoreKey(k => k + 1), [])
-
-  useEffect(() => {
-    if (!userId || !contact.phone) { setMsgs([]); return }
-    const phone = String(contact.phone).replace(/\D/g, '').slice(-10)
-    ;(async () => {
-      try {
-        const { data } = await api.get('/clients/conversations-messages', { params: { phone, owner: userId } })
-        setMsgs(data?.messages || [])
-      } catch { setMsgs([]) }
-    })()
-  }, [userId, contact.phone])
 
   useEffect(() => {
     if (!userId || !contact.id) return
@@ -248,17 +250,7 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
     })()
   }, [userId, contact.id])
 
-  useEffect(() => {
-    if (!msgs) return
-    const items = (msgs || []).map(m => ({
-      kind: m.from_me ? 'sent' : 'received',
-      text: m.body || m.text || '',
-      time: m.created_at ? new Date(m.created_at) : m.timestamp ? new Date(m.timestamp * 1000) : new Date(),
-    }))
-    items.sort((a, b) => b.time - a.time)
-    setTimeline(items.slice(0, 40))
-  }, [msgs])
-
+  const timeline = useClientTimeline(contact.id, { refreshKey: historyKey, demo })
   const temp = deriveTemp(contact.tags, contact.updated_at || contact.time)
   const tp = TEMP_MAP[temp]
   const today = new Date().toISOString().slice(0, 10)
@@ -276,7 +268,8 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
           </div>
           <p style={{ fontSize: 12, color: C.mut, margin: 0 }}>{contact.company}</p>
         </div>
-        <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 22, color: C.mut, padding: 0, lineHeight: 1 }}>×</button>
+        <FavStar item={clientFav(contact)} />
+        <button onClick={onClose} aria-label="Fechar" style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 22, color: C.mut, padding: 0, lineHeight: 1 }}>×</button>
       </div>
       <div style={{ flex: 1, overflowY: 'auto', padding: '14px 18px' }}>
         {/* Próxima ação */}
@@ -298,6 +291,8 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
             </div>
           )
         })()}
+
+        <Client360 contact={contact} timeline={timeline} stageLabel={st.label} demo={demo} />
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
           <p style={{ fontSize: 12, fontWeight: 700, color: C.tx, margin: 0 }}>Informações</p>
@@ -322,6 +317,7 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
                   {key === 'value' && <span style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', fontSize: 13, color: C.mut, pointerEvents: 'none' }}>R$</span>}
                   <input type={type} value={form[key]} placeholder={ph}
                     {...(key === 'value' ? { min: 0, step: '0.01', inputMode: 'decimal' } : {})}
+                    {...(key === 'company' ? { list: 'rf-companies', autoComplete: 'off' } : {})}
                     onChange={e => setForm(f => ({ ...f, [key]: e.target.value }))}
                     onKeyDown={e => { if (e.key === 'Enter') saveEdit(); if (e.key === 'Escape') setEditing(false) }}
                     style={key === 'value' ? { ...S.input, paddingLeft: 32 } : S.input} />
@@ -335,10 +331,15 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
             </div>
           </div>
         ) : (
-          [[Building2, contact.company], [Phone, contact.phone], [Mail, contact.email], [DollarSign, `R$ ${contact.value.toLocaleString('pt-BR')}`]].map(([Ic, val], i) => (
-            <p key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: val ? C.tx : C.mut, marginBottom: 6 }}><Ic size={14} color={C.mut} /><span>{val || '—'}</span></p>
+          [[Building2, contact.company, contact.company_id && !demo ? `/empresas?abrir=${contact.company_id}` : null], [Phone, contact.phone], [Mail, contact.email]].map(([Ic, val, href], i) => (
+            <p key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: val ? C.tx : C.mut, marginBottom: 6 }}><Ic size={14} color={C.mut} />
+              {href ? <button type="button" onClick={() => navigate(href)} title="Abrir a empresa" style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: '#A78BFA', fontSize: 12, fontFamily: 'inherit', textDecoration: 'underline' }}>{val}</button> : <span>{val || '—'}</span>}
+            </p>
           ))
         )}
+        {!editing && <DealValues contact={contact} stageKind={st.kind || 'open'} onSave={(fields) => onPatch(contact.id, fields)} />}
+        {!editing && dealActions && <DealsPanel contact={contact} deals={deals} stages={stages} products={products} demo={demo} {...dealActions} />}
+        {contact.phone && <CustomerMemory phone={contact.phone} name={contact.name} demo={demo} />}
         <LeadScorePanel key={scoreKey} contactId={contact.id} userId={userId} />
         <AiCallPanel clientId={contact.id} phone={contact.phone} onQualified={onCallQualified} />
         <div style={{ marginBottom: 14, marginTop: 14 }}>
@@ -363,35 +364,9 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
           </div>
         </div>
 
-        {/* Timeline unificada */}
-        <p style={{ fontSize: 12, fontWeight: 700, color: C.tx, marginBottom: 8 }}>Timeline</p>
-        <div style={{ background: C.bg, borderRadius: 8, padding: 10, marginBottom: 14, maxHeight: 260, overflowY: 'auto' }}>
-          {timeline === null && (
-            <p style={{ fontSize: 12, color: C.mut, textAlign: 'center', margin: '8px 0' }}>Carregando…</p>
-          )}
-          {timeline?.length === 0 && (
-            <p style={{ fontSize: 12, color: C.mut, textAlign: 'center', margin: '8px 0' }}>Nenhuma interação encontrada</p>
-          )}
-          {timeline?.map((ev, i) => {
-            const time = ev.time ? ev.time.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''
-            const dateStr = ev.time ? ev.time.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : ''
-            const prev = i > 0 ? timeline[i - 1] : null
-            const prevDate = prev?.time ? prev.time.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : ''
-            const showDate = dateStr !== prevDate
-            const isSent = ev.kind === 'sent'
-            return (
-              <React.Fragment key={i}>
-                {showDate && <p style={{ fontSize: 10, color: C.mut, textAlign: 'center', margin: '10px 0 6px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.06em' }}>{dateStr}</p>}
-                <div style={{ display: 'flex', justifyContent: isSent ? 'flex-end' : 'flex-start', marginBottom: 6 }}>
-                  <div style={{ maxWidth: '80%', background: isSent ? st.color : C.bd, color: isSent ? '#fff' : C.tx, borderRadius: 8, padding: '5px 10px', fontSize: 12 }}>
-                    <p style={{ margin: 0 }}>{ev.text}</p>
-                    {time && <p style={{ margin: 0, fontSize: 10, opacity: .6, textAlign: 'right' }}>{time}</p>}
-                  </div>
-                </div>
-              </React.Fragment>
-            )
-          })}
-        </div>
+        {/* Histórico: etapas (com tempo em cada uma), conversas, tarefas, ligações, propostas, cobranças */}
+        <ClientTimeline clientId={contact.id} stages={stages} timeline={timeline} />
+        <ConsentPanel clientId={contact.id} demo={demo} />
 
         <TasksPanel clientId={contact.id} userId={userId} />
         <NotesPanel contactId={contact.id} userId={userId} />
@@ -410,69 +385,6 @@ const DetailPanel = ({ contact, onClose, onStageChange, onToggleTag, onDelete, o
 const TAGS_OPT = ['VIP', 'Interessado', 'Hot', 'Frio', 'Pago']
 
 // Editor de etapas do funil (por conta). Salva na tabela pipeline_stages.
-const KIND_OPT = [['open', 'Aberta'], ['won', 'Ganho'], ['lost', 'Perdido']]
-const StageEditor = ({ stages, onClose, onSaved, ownerUserId, isDemoMode }) => {
-  const [list, setList] = useState(() => stages.map(s => ({ ...s })))
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
-  const prevKeys = stages.map(s => s.key)
-
-  const upd = (i, k, v) => setList(l => l.map((s, j) => j === i ? { ...s, [k]: v } : s))
-  const move = (i, d) => setList(l => { const j = i + d; if (j < 0 || j >= l.length) return l; const c = [...l]; [c[i], c[j]] = [c[j], c[i]]; return c })
-  const add = () => setList(l => [...l, { key: newStageKey(), label: 'Nova etapa', color: '#7C3AED', kind: 'open', probability: 20 }])
-  const remove = (i) => setList(l => l.length > 1 ? l.filter((_, j) => j !== i) : l)
-
-  const save = async () => {
-    if (isDemoMode) { setErr('Modo demo: crie uma conta para editar as etapas.'); return }
-    if (!list.some(s => (s.label || '').trim())) { setErr('Defina ao menos uma etapa.'); return }
-    setBusy(true); setErr('')
-    try {
-      await saveStages(ownerUserId, list, prevKeys)
-      onSaved && await onSaved()
-      onClose()
-    } catch (e) { setErr('Erro ao salvar: ' + (e?.message || e) + '  (Rode supabase/pipeline_stages.sql se ainda não rodou.)'); setBusy(false) }
-  }
-
-  return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 300, padding: 20 }}>
-      <div onClick={e => e.stopPropagation()} style={{ background: C.card, border: `1px solid ${C.bd}`, borderRadius: 16, padding: 22, width: 620, maxWidth: '100%', maxHeight: '90vh', overflowY: 'auto', fontFamily: 'DM Sans,sans-serif' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-          <p style={{ margin: 0, fontSize: 17, fontWeight: 700, color: C.tx }}>Editar etapas do funil</p>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: C.mut }}><X size={18} /></button>
-        </div>
-        <p style={{ margin: '0 0 14px', fontSize: 12, color: C.mut }}>Renomeie, reordene, mude a cor e a probabilidade (usada na previsão). Marque a etapa de <b style={{ color: C.tx }}>Ganho</b> e a de <b style={{ color: C.tx }}>Perdido</b>. Ao remover uma etapa com leads, eles vão para a primeira.</p>
-
-        <div style={{ display: 'grid', gap: 8 }}>
-          {list.map((s, i) => (
-            <div key={i} style={{ display: 'grid', gridTemplateColumns: '22px 1fr 40px 110px 78px 30px', gap: 8, alignItems: 'center', background: C.bg, borderRadius: 10, padding: '8px 10px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                <button onClick={() => move(i, -1)} disabled={i === 0} style={{ background: 'none', border: 'none', cursor: i === 0 ? 'default' : 'pointer', color: C.mut, opacity: i === 0 ? 0.3 : 1, padding: 0, display: 'flex' }}><ChevronUp size={14} /></button>
-                <button onClick={() => move(i, 1)} disabled={i === list.length - 1} style={{ background: 'none', border: 'none', cursor: i === list.length - 1 ? 'default' : 'pointer', color: C.mut, opacity: i === list.length - 1 ? 0.3 : 1, padding: 0, display: 'flex' }}><ChevronDown size={14} /></button>
-              </div>
-              <input value={s.label} onChange={e => upd(i, 'label', e.target.value)} placeholder="Nome da etapa" style={{ ...S.input }} />
-              <input type="color" value={s.color} onChange={e => upd(i, 'color', e.target.value)} title="Cor" style={{ width: 40, height: 34, padding: 2, background: C.card, border: `1px solid ${C.bd}`, borderRadius: 8, cursor: 'pointer' }} />
-              <select value={s.kind} onChange={e => upd(i, 'kind', e.target.value)} style={{ ...S.select }}>
-                {KIND_OPT.map(([v, l]) => <option key={v} value={v} style={S.opt}>{l}</option>)}
-              </select>
-              <input type="number" min="0" max="100" value={s.probability} onChange={e => upd(i, 'probability', e.target.value)} title="Probabilidade %" style={{ ...S.input }} />
-              <button onClick={() => remove(i)} disabled={list.length <= 1} title="Remover" style={{ background: 'none', border: 'none', cursor: list.length <= 1 ? 'default' : 'pointer', color: '#F87171', opacity: list.length <= 1 ? 0.3 : 1, padding: 0, display: 'flex', justifyContent: 'center' }}><Trash2 size={15} /></button>
-            </div>
-          ))}
-        </div>
-
-        <button onClick={add} style={{ ...S.btn('transparent', C.tx), border: `1px dashed ${C.bd}`, marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Plus size={15} /> Adicionar etapa</button>
-
-        {err && <p style={{ fontSize: 12.5, color: '#F87171', marginTop: 12 }}>{err}</p>}
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
-          <button onClick={onClose} style={{ ...S.btn('transparent', C.tx), border: `1px solid ${C.bd}`, padding: '9px 16px' }}>Cancelar</button>
-          <button onClick={save} disabled={busy} style={{ ...S.btn(C.pur), padding: '9px 18px', opacity: busy ? 0.5 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>{busy ? 'Salvando…' : 'Salvar etapas'}</button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 const NewContactModal = ({ onSave, onClose, stages = DEFAULT_STAGES }) => {
   const [form, setForm] = useState({ name: '', phone: '', email: '', company: '', value: '', stage: stages[0]?.key || 'lead', tags: [] })
   const set = (k, v) => setForm(p => ({ ...p, [k]: v }))
@@ -487,7 +399,7 @@ const NewContactModal = ({ onSave, onClose, stages = DEFAULT_STAGES }) => {
         {[['name','text','Nome *'],['phone','tel','Telefone'],['email','email','Email'],['company','text','Empresa']].map(([k, type, lbl]) => (
           <div key={k} style={{ marginBottom: 12 }}>
             <label style={S.label}>{lbl}</label>
-            <input type={type} value={form[k]} onChange={e => set(k, e.target.value)} style={S.input} />
+            <input type={type} value={form[k]} onChange={e => set(k, e.target.value)} style={S.input} {...(k === 'company' ? { list: 'rf-companies', autoComplete: 'off' } : {})} />
           </div>
         ))}
         <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
@@ -512,12 +424,16 @@ const NewContactModal = ({ onSave, onClose, stages = DEFAULT_STAGES }) => {
 
 export function CRM() {
   const navigate = useNavigate()
-  const { user, ownerUserId, isDemoMode } = useAuth()
+  const { user, ownerUserId, isDemoMode, canAccess } = useAuth()
   const { stages, reload: reloadStages } = useStages()
   const [stagesOpen, setStagesOpen] = useState(false)
   const [navHov, setNavHov] = useState(false)
   const [contacts, setContacts] = useState([])
   const [contactsLoaded, setContactsLoaded] = useState(false)
+  const [dataVersion, setDataVersion] = useState(0)   // sobe quando o funil é trocado → recarrega contatos/negócios
+  const [deals, setDeals] = useState([])         // negócios adicionais (tabela deals)
+  const [products, setProducts] = useState([])   // para sugerir nome/valor do negócio
+  const [companies, setCompanies] = useState([]) // sugestões no campo Empresa
   const [selected, setSelected] = useState(null)
   const [openInEdit, setOpenInEdit] = useState(false)
   const [editTick, setEditTick] = useState(0)
@@ -560,7 +476,25 @@ export function CRM() {
       if (on) setContactsLoaded(true)
     })()
     return () => { on = false }
-  }, [ownerUserId, isDemoMode])
+  }, [ownerUserId, isDemoMode, dataVersion])
+
+  /* Negócios adicionais, produtos e empresas. Sem a migração deals_companies.sql, fica tudo vazio. */
+  useEffect(() => {
+    if (isDemoMode || !ownerUserId) return
+    let on = true
+    ;(async () => {
+      const [d, p, co] = await Promise.allSettled([
+        api.get('/deals'),
+        supabase.from('products').select('id, name, price').eq('user_id', ownerUserId).eq('active', true).order('price', { ascending: false }),
+        api.get('/companies'),
+      ])
+      if (!on) return
+      if (d.status === 'fulfilled') setDeals((d.value.data || []).map(mapDeal))
+      if (p.status === 'fulfilled' && !p.value.error) setProducts(p.value.data || [])
+      if (co.status === 'fulfilled') setCompanies(co.value.data || [])
+    })()
+    return () => { on = false }
+  }, [ownerUserId, isDemoMode, dataVersion])
 
   // Vindo da busca global: /crm?abrir=<id> abre o contato; /crm?novo=1 abre o cadastro.
   useQueryAction('abrir', (id) => {
@@ -575,6 +509,15 @@ export function CRM() {
     (!filterTag || c.tags.includes(filterTag)) &&
     (!filterOwner || (filterOwner === '__none__' ? !c.assignedTo : c.assignedTo === filterOwner))
   )
+  const filteredDeals = deals.filter(c =>
+    (c.name + c.company + c.title).toLowerCase().includes(search.toLowerCase()) &&
+    (!filterTag || c.tags.includes(filterTag)) &&
+    (!filterOwner || (filterOwner === '__none__' ? !c.assignedTo : c.assignedTo === filterOwner))
+  )
+  const board = filteredDeals.length ? [...filtered, ...filteredDeals] : filtered
+  // Quantos contatos + negócios em cada etapa (sem filtros) — usado ao trocar o funil.
+  const stageCounts = {}
+  for (const c of [...contacts, ...deals]) stageCounts[c.stage] = (stageCounts[c.stage] || 0) + 1
 
   /* Atribui responsável — otimista + persiste em clients.assigned_to. */
   const assignOwner = async (id, name) => {
@@ -586,15 +529,64 @@ export function CRM() {
   }
 
   /* Move etapa (drag/select) — atualização otimista + persiste em clients. */
-  const moveContact = async (id, stage) => {
-    if (contacts.find(c => c.id === id)?.stage === stage) return
-    setContacts(p => p.map(c => c.id === id ? { ...c, stage } : c))
+  // Perdido/ganho: antes de mover, pergunta o motivo (sugerido pela conversa) ou o valor fechado.
+  const [closing, setClosing] = useState(null) // { mode: 'lost'|'won', id, stage }
+  const [historyKey, setHistoryKey] = useState(0)
+  const moveContact = async (id, stage, extra = null) => {
+    const deal = deals.find(d => d.id === id)
+    if ((deal || contacts.find(c => c.id === id))?.stage === stage) return
+    const kind = stageAt(stages, stage).kind
+    if (!extra && (kind === 'lost' || kind === 'won')) { setClosing({ mode: kind, id, stage, isDeal: Boolean(deal) }); return }
+    const local = { stage, ...(extra || {}), ...(kind === 'lost' ? {} : { lost_reason: null, lost_note: null }) }
+    if (deal) {
+      setDeals(p => p.map(d => d.id === id ? { ...d, ...local } : d))
+      setLandedId(id); setTimeout(() => setLandedId(l => (l === id ? null : l)), 900)
+      logger.log(user?.id, 'stage_changed', { category: 'crm', description: `Negócio "${deal.title}" (${deal.name}) movido para ${stageAt(stages, stage).label || stage}` })
+      if (isDemoMode) return
+      try { await api.patch(`/deals/${id}`, { stage, ...(extra || {}) }); setHistoryKey(k => k + 1) }
+      catch (e) { console.warn('[CRM] erro ao mover negócio:', e?.response?.data?.error ?? e?.message ?? e) }
+      return
+    }
+    setContacts(p => p.map(c => c.id === id ? { ...c, ...local } : c))
     setLandedId(id); setTimeout(() => setLandedId(l => (l === id ? null : l)), 900)
-    if (selected?.id === id) setSelected(p => ({ ...p, stage }))
+    if (selected?.id === id) setSelected(p => ({ ...p, ...local }))
     logger.log(user?.id, 'stage_changed', { category: 'crm', description: (contacts.find(c => c.id === id)?.name || 'Contato') + ' movido para ' + (stageAt(stages, stage).label || stage) })
     if (isDemoMode) return
-    try { await api.patch(`/clients/${id}`, { owner: ownerUserId, stage }) }
+    try { await api.patch(`/clients/${id}`, { owner: ownerUserId, stage, ...(extra || {}) }); setHistoryKey(k => k + 1) }
     catch (e) { console.warn('[CRM] erro ao mover contato:', e?.response?.data?.error ?? e?.message ?? e) }
+  }
+
+  // Negócios adicionais: criar (devolve a mensagem de erro ou null), editar e excluir.
+  const createDeal = async (body) => {
+    try {
+      const { data } = await api.post('/deals', body)
+      setDeals(p => [mapDeal(data), ...p]); setHistoryKey(k => k + 1)
+      logger.log(user?.id, 'deal_created', { category: 'crm', description: `Negócio "${data.title}" criado` })
+      return null
+    } catch (e) { return e?.response?.data?.error || e?.message || 'Não foi possível criar o negócio.' }
+  }
+  const patchDeal = async (id, fields) => {
+    setDeals(p => p.map(d => d.id === id ? { ...d, ...fields } : d))
+    if (isDemoMode) return
+    try { await api.patch(`/deals/${id}`, fields); setHistoryKey(k => k + 1) }
+    catch (e) { console.warn('[CRM] erro ao salvar negócio:', e?.response?.data?.error ?? e?.message ?? e) }
+  }
+  const removeDeal = async (id) => {
+    const before = deals
+    setDeals(p => p.filter(d => d.id !== id))
+    if (isDemoMode) return
+    try { await api.delete(`/deals/${id}`); setHistoryKey(k => k + 1) }
+    catch (e) { setDeals(before); alert('Erro ao excluir o negócio: ' + (e?.response?.data?.error ?? e?.message ?? e)) }
+  }
+  const dealActions = { onCreate: createDeal, onMove: (id, stage) => moveContact(id, stage), onPatch: patchDeal, onDelete: removeDeal }
+
+  // Edição pontual (valor estimado/fechado, previsão de fechamento) pela ficha.
+  const patchContact = async (id, fields) => {
+    setContacts(p => p.map(c => c.id === id ? { ...c, ...fields } : c))
+    if (selected?.id === id) setSelected(p => ({ ...p, ...fields }))
+    if (isDemoMode) return
+    try { await api.patch(`/clients/${id}`, { owner: ownerUserId, ...fields }); setHistoryKey(k => k + 1) }
+    catch (e) { console.warn('[CRM] erro ao salvar:', e?.response?.data?.error ?? e?.message ?? e) }
   }
 
   /* Adiciona/remove tag de um contato — otimista + persiste + loga. */
@@ -619,13 +611,17 @@ export function CRM() {
     if (selected?.id === id) setSelected(p => ({ ...p, ...fields }))
     if (isDemoMode) return null
     try {
-      await api.patch(`/clients/${id}`, {
+      const { data: saved } = await api.patch(`/clients/${id}`, {
         name: fields.name,
         company: fields.company || null,
         phone: fields.phone || null,
         email: fields.email || null,
         value: fields.value,
       })
+      if (saved && 'company_id' in saved) {
+        setContacts(p => p.map(c => c.id === id ? { ...c, company_id: saved.company_id || null } : c))
+        if (selected?.id === id) setSelected(p => ({ ...p, company_id: saved.company_id || null }))
+      }
       logger.log(user?.id, 'contact_updated', { category: 'crm', description: 'Lead editado: ' + fields.name })
       return null
     } catch (e) {
@@ -639,6 +635,7 @@ export function CRM() {
   const deleteContact = async (contact) => {
     if (!window.confirm(`Excluir "${contact.name}" do pipeline?\n\nEsta ação não pode ser desfeita.`)) return
     setContacts(p => p.filter(c => c.id !== contact.id))
+    setDeals(p => p.filter(d => d.clientId !== contact.id)) // negócios adicionais vão junto (cascata no banco)
     if (selected?.id === contact.id) setSelected(null)
     logger.log(user?.id, 'contact_deleted', { category: 'crm', description: 'Lead excluído: ' + contact.name })
     if (isDemoMode) return
@@ -653,15 +650,17 @@ export function CRM() {
   }
 
   /* Cria contato — grava em clients para sincronizar com o Funil. */
-  const addContact = async (form) => {
+  const [dupPrompt, setDupPrompt] = useState(null) // { duplicates, form }
+  const addContact = async (form, allowDuplicate = false) => {
     const base = { name: form.name.trim(), phone: form.phone.trim() || null, email: form.email.trim() || null, company: form.company.trim() || null, value: Number(form.value) || 0, stage: form.stage, tags: form.tags }
     logger.log(user?.id, 'contact_created', { category: 'contacts', description: 'Contato criado: ' + base.name })
     if (isDemoMode) { setContacts(p => [{ ...base, id: String(Date.now()), lastMsg: 'Contato criado', time: 'agora' }, ...p]); return }
     try {
-      const { data } = await api.post('/clients', { owner: ownerUserId, ...base })
+      const { data } = await api.post('/clients', { owner: ownerUserId, ...base, ...(allowDuplicate ? { allowDuplicate: true } : {}) })
       setContacts(p => [mapRow(data), ...p])
-      console.log('[CRM] Contato criado e sincronizado')
+      setDupPrompt(null)
     } catch (e) {
+      if (e?.response?.status === 409 && e.response.data?.duplicates) { setDupPrompt({ duplicates: e.response.data.duplicates, form }); return }
       const msg = e?.response?.data?.error ?? e?.message ?? String(e)
       console.warn('[CRM] erro ao criar contato:', msg)
       if (/column.*does not exist|undefined column/i.test(msg)) {
@@ -674,12 +673,14 @@ export function CRM() {
 
   // ── Métricas do funil — fonte única (src/lib/metrics), mesmas regras do Dashboard/Funil ──
   // Calculadas sobre `filtered` (busca/tag/responsável) — os KPIs refletem a visão atual.
-  const m = computeSalesMetrics(filtered, stages)
+  // Funil = contatos + negócios adicionais; "entrada de leads" = só contatos.
+  const m = computeSalesMetrics(board, stages)
+  const losses = lossBreakdown(board, (d) => stageAt(stages, d.stage).kind === 'lost')
   const byStage = new Map(m.byStage.map(s => [s.key, s]))
   const stageSum = key => byStage.get(key)?.value ?? 0
   const trend = leadsPerDay(filtered, 14)
-  const reach = stageReach(filtered, stages)
-  const health = pipelineHealth(filtered, stages)
+  const reach = stageReach(board, stages)
+  const health = pipelineHealth(board, stages)
   const kpis = [
     { label: 'No funil', value: brl(m.pipeline), color: C.pur, hint: health.noValue ? `${m.open} em aberto · ${health.noValue} sem valor` : `${m.open} em aberto`, Icon: DollarSign },
     { label: 'Previsão ponderada', value: brl(m.weightedForecast), color: '#059669', hint: 'por probabilidade de etapa', Icon: Target },
@@ -708,6 +709,12 @@ export function CRM() {
           style={{ ...S.btn('transparent', C.tx), border: `1px solid ${C.bd}`, marginLeft: 'auto', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <Layers size={15} /> Editar etapas
         </button>
+        {(!canAccess || canAccess('/automation')) && (
+          <button onClick={() => navigate('/automation?aba=gatilhos')} title="Ações automáticas quando um negócio muda de etapa"
+            style={{ ...S.btn('transparent', C.tx), border: `1px solid ${C.bd}`, whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Zap size={15} /> Gatilhos
+          </button>
+        )}
         <button onClick={() => window.open('/crm/board', '_blank', 'noopener')} title="Abrir o pipeline ao vivo em outra aba (modo apresentação)"
           style={{ ...S.btn('transparent', C.tx), border: `1px solid ${C.bd}`, whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <MonitorPlay size={15} /> Painel ao vivo
@@ -747,14 +754,26 @@ export function CRM() {
             <AreaTrend points={trend} id="crm" height={78} />
           </Panel>
           <Panel title="Saúde do funil" icon={HeartPulse} accent="#EF4444"><HealthList health={health} /></Panel>
+          <Panel title="Motivos de perda" icon={XIcon} accent="#EF4444" right={<span style={{ fontSize: 12, fontWeight: 800 }}>{losses.reduce((a, l) => a + l.count, 0)}</span>}>
+            {losses.length === 0 ? <p style={{ margin: 0, fontSize: 12, color: C.mut }}>Nenhum negócio perdido no filtro.</p> : (
+              <div style={{ display: 'grid', gap: 6 }}>
+                {losses.slice(0, 5).map(l => (
+                  <div key={l.key} title={`${l.count} · R$ ${Math.round(l.value).toLocaleString('pt-BR')}`} style={{ fontSize: 11.5, color: C.tx }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}><span>{l.label}</span><b>{Math.round(l.share * 100)}%</b></div>
+                    <div style={{ height: 5, borderRadius: 3, background: C.bd, overflow: 'hidden' }}><div style={{ width: `${Math.max(4, l.share * 100)}%`, height: '100%', background: l.color }} /></div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Panel>
         </div>
       )}
       <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
         <div className="rf-stagger" style={{ flex: 1, display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: 12, padding: '16px 20px', overflowX: isMobile ? 'hidden' : 'auto', overflowY: isMobile ? 'auto' : 'visible', alignItems: isMobile ? 'stretch' : 'flex-start' }}>
           {stages.map((stage, si) => {
-            const cols = filtered.filter(c => c.stage === stage.key)
+            const cols = board.filter(c => c.stage === stage.key)
             const over = dragOver === stage.key
-            const share = filtered.length ? cols.length / filtered.length : 0
+            const share = board.length ? cols.length / board.length : 0
             // Coluna com muitos cards: mostra os primeiros e o resto sob demanda (rápido mesmo com milhares).
             const limit = expanded[stage.key] ? cols.length : CARDS_PER_COLUMN
             const shown = cols.slice(0, limit)
@@ -784,10 +803,10 @@ export function CRM() {
                   )}
                   {shown.map((c, ci) => (
                     <ContactCard key={c.id} contact={c} stages={stages} index={Math.min(ci, 10)} landed={landedId === c.id}
-                      onClick={(item) => { setOpenInEdit(false); setSelected(item) }}
+                      onClick={(item) => { setOpenInEdit(false); setSelected(item.isDeal ? (contacts.find(x => x.id === item.clientId) || null) : item) }}
                       onDragStart={(e, id) => e.dataTransfer.setData('cid', id)}
-                      onEditClick={(item) => { setOpenInEdit(true); setEditTick(t => t + 1); setSelected(item) }}
-                      onDelete={deleteContact} />
+                      onEditClick={c.isDeal ? null : (item) => { setOpenInEdit(true); setEditTick(t => t + 1); setSelected(item) }}
+                      onDelete={c.isDeal ? (item) => { if (window.confirm(`Excluir o negócio "${item.title}"? O histórico do cliente fica registrado.`)) removeDeal(item.id) } : deleteContact} />
                   ))}
                   {cols.length > CARDS_PER_COLUMN && (
                     <button type="button" onClick={() => setExpanded(x => ({ ...x, [stage.key]: !x[stage.key] }))} className="rf-press"
@@ -800,10 +819,24 @@ export function CRM() {
             )
           })}
         </div>
-        {selected && <DetailPanel key={`${selected.id}:${editTick}`} startEditing={openInEdit} contact={selected} onClose={() => setSelected(null)} onStageChange={moveContact} onToggleTag={toggleTag} onDelete={deleteContact} onAssign={assignOwner} onEdit={updateContact} members={members} stages={stages} userId={ownerUserId} mobile={isMobile} />}
+        {selected && <DetailPanel demo={isDemoMode} key={`${selected.id}:${editTick}`} onPatch={patchContact} historyKey={historyKey} deals={deals.filter(d => d.clientId === selected.id)} products={products} dealActions={dealActions} startEditing={openInEdit} contact={selected} onClose={() => setSelected(null)} onStageChange={moveContact} onToggleTag={toggleTag} onDelete={deleteContact} onAssign={assignOwner} onEdit={updateContact} members={members} stages={stages} userId={ownerUserId} mobile={isMobile} />}
       </div>
       {modal && <NewContactModal onSave={addContact} onClose={() => setModal(false)} stages={stages} />}
-      {stagesOpen && <StageEditor stages={stages} ownerUserId={ownerUserId} isDemoMode={isDemoMode} onClose={() => setStagesOpen(false)} onSaved={reloadStages} />}
+      <datalist id="rf-companies">{companies.map(co => <option key={co.id} value={co.name} />)}</datalist>
+      {closing && (() => {
+        const c = closing.isDeal ? deals.find(x => x.id === closing.id) : contacts.find(x => x.id === closing.id)
+        if (!c) return null
+        // Negócio adicional: motivo sugerido pela conversa do cliente; valor = o do negócio.
+        const target = closing.isDeal ? { id: c.clientId, name: `${c.title} · ${c.name}`, value: c.value, won_value: c.won_value } : c
+        return <StageCloseModal mode={closing.mode} contact={target} suggestClose={!closing.isDeal} stageLabel={stageAt(stages, closing.stage).label} demo={isDemoMode}
+          onCancel={() => setClosing(null)}
+          onConfirm={async (extra) => { const { id, stage } = closing; setClosing(null); await moveContact(id, stage, extra) }} />
+      })()}
+      {dupPrompt && <DuplicateModal duplicates={dupPrompt.duplicates} name={dupPrompt.form.name}
+        onCancel={() => setDupPrompt(null)}
+        onOpen={(d) => { setDupPrompt(null); setModal(false); const ex = contacts.find(c => c.id === d.id); if (ex) setSelected(ex) }}
+        onCreateAnyway={async () => { await addContact(dupPrompt.form, true); setModal(false) }} />}
+      {stagesOpen && <StageEditor stages={stages} counts={stageCounts} ownerUserId={ownerUserId} isDemoMode={isDemoMode} onClose={() => setStagesOpen(false)} onSaved={async () => { await reloadStages(); setDataVersion(v => v + 1) }} />}
     </div>
   )
 }

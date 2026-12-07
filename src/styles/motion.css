@@ -124,7 +124,9 @@ div[style*="position: fixed"][style*="inset: 0"]:not([aria-hidden="true"]):not(.
 .rf-toast { animation: rf-toast .42s var(--rf-ease-spring) both; }
 
 /* ── Pílula deslizante dos seletores (Segmented) ─────────────────────────────── */
-.rf-segmented { position: relative; display: inline-flex; isolation: isolate; }
+.rf-segmented { position: relative; display: inline-flex; isolation: isolate; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.rf-segmented::-webkit-scrollbar { display: none; }
+.rf-segmented > button { flex-shrink: 0; white-space: nowrap; }
 .rf-segmented__pill {
   position: absolute; top: 3px; bottom: 3px; left: 0; z-index: -1;
   border-radius: 7px;

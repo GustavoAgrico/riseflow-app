@@ -3,14 +3,16 @@ import { useLocation, Link } from 'react-router-dom'
 import {
   LayoutDashboard, GitBranch, Users, ContactRound, Plug, Zap, MessageSquare,
   BarChart3, PieChart, Settings, ChevronLeft, ChevronRight, ChevronDown, Search,
-  Crown, Filter, Megaphone, Calendar, CalendarCheck, UserCog, FileText, ClipboardList, Bot, Sparkles, Receipt, PhoneCall, Activity, TrendingUp, Target, FolderKanban,
+  Crown, Filter, Megaphone, Calendar, CalendarCheck, UserCog, FileText, ClipboardList, Bot, Sparkles, Receipt, PhoneCall, Activity, TrendingUp, Target, FolderKanban, Building2, MessageCircleHeart, ShieldCheck, Star,
 } from 'lucide-react'
 import { useApp } from '@context/AppContext'
 import { useAuth } from '@context/AuthContext'
-import { NAV_GROUPS, NAV_DEFAULT_OPEN } from '@constants/config'
+import { useProfile } from '@context/ProfileContext'
+import { NAV_GROUPS, NAV_DEFAULT_OPEN, NAV_ITEMS } from '@constants/config'
+import { pageFav, favIcon, favKey, visibleFavs } from '@lib/favorites'
 import clsx from 'clsx'
 
-const ICONS = { LayoutDashboard, GitBranch, Users, ContactRound, Plug, Zap, MessageSquare, BarChart3, PieChart, Settings, Filter, Megaphone, Calendar, CalendarCheck, UserCog, FileText, ClipboardList, Crown, Bot, Sparkles, Receipt, PhoneCall, Activity, TrendingUp, Target, Search, FolderKanban }
+const ICONS = { LayoutDashboard, GitBranch, Users, ContactRound, Plug, Zap, MessageSquare, BarChart3, PieChart, Settings, Filter, Megaphone, Calendar, CalendarCheck, UserCog, FileText, ClipboardList, Crown, Bot, Sparkles, Receipt, PhoneCall, Activity, TrendingUp, Target, Search, FolderKanban, Building2, MessageCircleHeart, ShieldCheck, Star }
 
 const getInitials = (name = '') =>
   name.split(' ').slice(0, 2).map(w => w[0] ?? '').join('').toUpperCase() || 'U'
@@ -24,6 +26,7 @@ const loadOpen = () => {
 export const Sidebar = ({ mobile = false, drawerOpen = false, onNavigate }) => {
   const { sidebarOpen, setSidebarOpen } = useApp()
   const { user, isDemoMode, canAccess } = useAuth()
+  const { favorites, toggleFavorite, isFavorite, displayName, avatar } = useProfile()
   const location = useLocation()
 
   const [open, setOpen] = useState(loadOpen)
@@ -31,7 +34,7 @@ export const Sidebar = ({ mobile = false, drawerOpen = false, onNavigate }) => {
   useEffect(() => { try { localStorage.setItem(LS_KEY, JSON.stringify(open)) } catch {} }, [open])
 
   const expanded = mobile || sidebarOpen
-  const isActive = (path) => location.pathname === path
+  const isActive = (path) => location.pathname + location.search === path || location.pathname === path
   const allow = (item) => canAccess(item.path)
 
   // Grupos visíveis para o usuário (respeita restrição de membro; esconde vazios)
@@ -47,13 +50,34 @@ export const Sidebar = ({ mobile = false, drawerOpen = false, onNavigate }) => {
   const q = query.trim().toLowerCase()
   const results = q ? groups.flatMap(g => g.items).filter(i => i.label.toLowerCase().includes(q)) : null
 
-  const fullName = user?.user_metadata?.full_name ?? user?.email?.split('@')[0] ?? 'Usuário'
+  const fullName = displayName || user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Usuário'
   const sidebarUser = isDemoMode
     ? { name: 'Usuário Demo', email: 'demo@riseflow.app', avatar: 'D', plan: 'Demo' }
     : { name: fullName, email: user?.email ?? '', avatar: getInitials(fullName), plan: 'Starter' }
 
+  // Favoritos visíveis (o cargo pode ter perdido acesso a alguma página).
+  const favItems = visibleFavs(favorites, canAccess).map(f => ({ id: `fav:${favKey(f)}`, label: f.label, path: f.path, icon: favIcon(f, NAV_ITEMS), fav: f }))
+
   // ── Item de navegação (link) ──────────────────────────────────────────────
+  // Páginas do menu ganham a estrela de favoritar (só com o menu aberto).
   const NavLink = ({ item, iconOnly }) => {
+    const starrable = !iconOnly && !item.fav
+    const starred = starrable && isFavorite('page', item.path)
+    if (!starrable) return <NavAnchor item={item} iconOnly={iconOnly} />
+    return (
+      <div className="rf-navrow">
+        <NavAnchor item={item} iconOnly={iconOnly} padRight />
+        <button type="button" className="rf-favbtn" aria-pressed={starred}
+          aria-label={starred ? `Tirar ${item.label} dos favoritos` : `Favoritar ${item.label}`}
+          title={starred ? 'Tirar dos favoritos' : 'Favoritar'}
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleFavorite(pageFav(item)) }}>
+          <Star size={13} fill={starred ? 'currentColor' : 'none'} />
+        </button>
+      </div>
+    )
+  }
+
+  const NavAnchor = ({ item, iconOnly, padRight }) => {
     const Icon = ICONS[item.icon]
     const active = isActive(item.path)
     return (
@@ -67,6 +91,7 @@ export const Sidebar = ({ mobile = false, drawerOpen = false, onNavigate }) => {
           'sidebar-item group relative focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-orange/50',
           active && 'active',
           iconOnly && 'justify-center px-3',
+          padRight && 'pr-9',
         )}
       >
         {/* Indicador lateral (não depende só de cor) */}
@@ -169,8 +194,26 @@ export const Sidebar = ({ mobile = false, drawerOpen = false, onNavigate }) => {
             <p className="text-sm text-slate-500 px-3 py-4">Nada encontrado.</p>
           )
         ) : expanded ? (
-          /* Grupos colapsáveis */
-          groups.map(g => (
+          /* Favoritos no topo + grupos colapsáveis */
+          <>
+          {favItems.length > 0 && (
+            <div className="mb-1">
+              <button
+                onClick={() => toggle('favoritos')}
+                aria-expanded={open.favoritos ?? true}
+                aria-controls="nav-favoritos"
+                className="w-full flex items-center gap-2 px-3 pt-3 pb-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-orange/40"
+              >
+                <Star size={11} className="text-amber-400" fill="currentColor" aria-hidden="true" />
+                <span className="flex-1 text-left text-[11px] uppercase tracking-wider font-semibold text-slate-500">Favoritos</span>
+                <ChevronDown size={13} className={clsx('text-slate-500 transition-transform', !(open.favoritos ?? true) && '-rotate-90')} aria-hidden="true" />
+              </button>
+              <div id="nav-favoritos" role="group" aria-label="Favoritos" hidden={!(open.favoritos ?? true)} className="space-y-0.5">
+                {favItems.map(item => <NavLink key={item.id} item={item} />)}
+              </div>
+            </div>
+          )}
+          {groups.map(g => (
             <div key={g.id} className="mb-1">
               <button
                 onClick={() => toggle(g.id)}
@@ -193,10 +236,11 @@ export const Sidebar = ({ mobile = false, drawerOpen = false, onNavigate }) => {
                 {g.items.map(item => <NavLink key={item.id} item={item} />)}
               </div>
             </div>
-          ))
+          ))}
+          </>
         ) : (
-          /* Recolhido: ícones + tooltip, grupos separados por divisória */
-          groups.map((g, gi) => (
+          /* Recolhido: ícones + tooltip, grupos separados por divisória (favoritos primeiro) */
+          [...(favItems.length ? [{ id: 'favoritos', label: 'Favoritos', items: favItems }] : []), ...groups].map((g, gi) => (
             <div key={g.id}>
               {gi > 0 && <div className="my-2 mx-2 border-t border-dark-400/60" aria-hidden="true" />}
               <div role="group" aria-label={g.label} className="space-y-0.5">
@@ -211,13 +255,18 @@ export const Sidebar = ({ mobile = false, drawerOpen = false, onNavigate }) => {
       <div className="p-3 border-t border-dark-400">
         {expanded ? (
           <div className={clsx('rounded-xl p-3 animate-fade-in', isDemoMode ? 'glass border border-yellow-500/20' : 'glass-orange')}>
-            <div className="flex items-center gap-3 mb-3">
-              <div className={clsx(
-                'w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white flex-shrink-0',
-                isDemoMode ? 'bg-yellow-500/80' : 'bg-gradient-to-br from-brand-orange to-brand-blue',
-              )}>
-                {sidebarUser.avatar}
-              </div>
+            <Link to="/perfil" onClick={onNavigate} aria-label="Meu perfil" title="Meu perfil"
+              className="flex items-center gap-3 mb-3 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-orange/50 hover:opacity-90">
+              {avatar ? (
+                <img src={avatar} alt="" className="w-8 h-8 rounded-full object-cover flex-shrink-0" />
+              ) : (
+                <div className={clsx(
+                  'w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white flex-shrink-0',
+                  isDemoMode ? 'bg-yellow-500/80' : 'bg-gradient-to-br from-brand-orange to-brand-blue',
+                )}>
+                  {sidebarUser.avatar}
+                </div>
+              )}
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-white truncate">{sidebarUser.name}</p>
                 <p className="text-xs text-slate-400 truncate">{sidebarUser.email}</p>
@@ -225,7 +274,7 @@ export const Sidebar = ({ mobile = false, drawerOpen = false, onNavigate }) => {
               {isDemoMode && (
                 <span className="text-[10px] font-bold text-yellow-400 bg-yellow-400/15 border border-yellow-400/30 px-1.5 py-0.5 rounded-md flex-shrink-0">DEMO</span>
               )}
-            </div>
+            </Link>
             <div className="flex items-center gap-1.5">
               {isDemoMode
                 ? <span className="text-xs text-yellow-400 font-medium">Modo visualização</span>

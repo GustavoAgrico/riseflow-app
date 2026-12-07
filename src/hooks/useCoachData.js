@@ -3,6 +3,7 @@
 // só aquela parte fica de fora. Cache de 5 min compartilhado entre telas.
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { pipelineQuery, revenueOf, onlyPrincipal } from '@lib/pipeline'
 import { useAuth } from '@context/AuthContext'
 
 const TTL = 5 * 60 * 1000
@@ -30,7 +31,7 @@ export async function loadSnapshot(owner, now = new Date()) {
     safe(supabase.from('meetings').select('title,time').eq('user_id', owner).eq('date', today).order('time', { ascending: true })),
     safe(supabase.from('invoices').select('amount,due_date').eq('user_id', owner).neq('status', 'paid').lte('due_date', in7)),
     safe(supabase.from('projects').select('name,status,due_date').eq('user_id', owner).neq('status', 'done')),
-    safe(supabase.from('clients').select('stage,value,created_at,won_at').eq('user_id', owner)),
+    safe(pipelineQuery(supabase, (t) => t.select('*').eq('user_id', owner))),
     safe(supabase.from('sales_goals').select('target').eq('user_id', owner).eq('month', monthStart).limit(1)),
     safe(supabase.from('conversations').select('unread_count').eq('user_id', owner).gt('unread_count', 0)),
     safe(supabase.from('sales_opportunities').select('contact_name,score').eq('user_id', owner).eq('status', 'new').gte('score', 75).order('score', { ascending: false }).limit(20)),
@@ -54,12 +55,12 @@ export async function loadSnapshot(owner, now = new Date()) {
     invoicesDueSoon: { count: soon.length, total: sum(soon) },
     projectsLate: (projects || []).filter(p => p.due_date && p.due_date < today).map(p => ({ name: p.name })),
     projectsReview: (projects || []).filter(p => p.status === 'review').length,
-    leadsStale: cl.filter(c => (c.stage || 'lead') === 'lead' && c.created_at && c.created_at < staleBefore).length,
-    newLeadsWeek: clients ? cl.filter(c => c.created_at && c.created_at >= weekAgo).length : null,
+    leadsStale: onlyPrincipal(cl).filter(c => (c.stage || 'lead') === 'lead' && c.created_at && c.created_at < staleBefore).length,
+    newLeadsWeek: clients ? onlyPrincipal(cl).filter(c => c.created_at && c.created_at >= weekAgo).length : null,
     negotiating: cl.filter(c => c.stage === 'neg').length,
-    wonMonth: won.reduce((a, c) => a + (Number(c.value) || 0), 0),
+    wonMonth: won.reduce((a, c) => a + revenueOf(c), 0),
     closedMonth: won.length,
-    lostMonth: null, // o banco não guarda a data da perda: sem ela a taxa de conversão do mês não é calculada
+    lostMonth: cl.some(c => 'lost_at' in c) ? cl.filter(c => String(c.lost_at || '').slice(0, 7) === month).length : null, // lost_at vem de crm_core.sql
     goal: goal?.[0]?.target ? Number(goal[0].target) : null,
     unreadChats: (convs || []).length,
     hotLeads: (hot || []).map(h => ({ name: h.contact_name, score: h.score })),

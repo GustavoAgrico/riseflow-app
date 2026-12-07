@@ -1,13 +1,17 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '@context/AuthContext'
 import { useApp } from '@context/AppContext'
 import { Layout } from '@components/Layout/Layout'
-import { ChevronLeft, ChevronRight, Calendar, Clock, CheckSquare, FileText, MessageSquare, Download, Link2, Bell, BellOff, Copy, Check, RefreshCw, ExternalLink, Plus, Video, MapPin, X, Search, UserPlus, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Calendar, Clock, CheckSquare, FileText, MessageSquare, Download, Link2, Bell, BellOff, Copy, Check, RefreshCw, ExternalLink, Plus, Video, MapPin, X, Search, UserPlus, Trash2, Undo2, CalendarClock, Lock } from 'lucide-react'
 import { SkeletonCards } from '@components/ui/Skeleton'
 import { downloadICS } from '@utils/icalUtils'
 import { usePushNotifications } from '@hooks/usePushNotifications'
 import api, { API_ORIGIN } from '@services/api'
 import { useQueryAction } from '@hooks/useQueryAction'
+import { useIsMobile } from '@hooks/useIsMobile'
+import { WeekView } from '@components/Agenda/WeekView'
+import { weekDays, weekLabel, addDays, fromKey, canMove, moveResult, moveRequest, applyMove, sameSlot, movedText, LOCK_REASON } from '@lib/agendaGrid'
 
 const C = { bg: 'var(--bg)', card: 'var(--card)', bd: 'var(--border)', tx: 'var(--ink-1)', mut: 'var(--ink-4)', pur: '#7C3AED', org: '#FF6B35' }
 
@@ -32,14 +36,14 @@ const DEMO_EVENTS = (() => {
   const today = new Date()
   const d = (off) => { const x = new Date(today); x.setDate(x.getDate() + off); return dkey(x) }
   return [
-    { id: 1, type: 'schedule', title: 'Mensagem para Ana', date: d(0), time: '09:00' },
-    { id: 2, type: 'task', title: 'Follow-up Carlos', date: d(0), time: '14:00' },
-    { id: 3, type: 'proposal', title: 'Proposta website', date: d(1), time: null },
-    { id: 4, type: 'meeting', title: 'Reunião com Marina', date: d(0), time: '10:00', duration: 60, location: 'Google Meet' },
-    { id: 5, type: 'schedule', title: 'Lembrete pagamento', date: d(3), time: '10:30' },
-    { id: 6, type: 'task', title: 'Ligar para Marina', date: d(-1), time: '16:00' },
-    { id: 7, type: 'meeting', title: 'Apresentação de proposta', date: d(2), time: '15:00', duration: 90, location: 'Escritório' },
-    { id: 8, type: 'task', title: 'Relatório mensal', date: d(7), time: '15:00' },
+    { id: 's1', type: 'schedule', title: 'Mensagem para Ana', date: d(0), time: '09:00' },
+    { id: 't2', type: 'task', title: 'Follow-up Carlos', date: d(0), time: '14:00' },
+    { id: 'p3', type: 'proposal', title: 'Proposta website', date: d(1), time: null },
+    { id: 'm4', type: 'meeting', title: 'Reunião com Marina', date: d(0), time: '10:00', duration: 60, location: 'Google Meet' },
+    { id: 's5', type: 'schedule', title: 'Lembrete pagamento', date: d(3), time: '10:30' },
+    { id: 't6', type: 'task', title: 'Ligar para Marina', date: d(-1), time: '16:00' },
+    { id: 'm7', type: 'meeting', title: 'Apresentação de proposta', date: d(2), time: '15:00', duration: 90, location: 'Escritório' },
+    { id: 't8', type: 'task', title: 'Relatório mensal', date: d(7), time: '15:00' },
   ]
 })()
 
@@ -91,6 +95,7 @@ const MiniClientPicker = ({ clients, value, onChange, onNewClient }) => {
 }
 
 export const Agenda = () => {
+  const mobile = useIsMobile()
   const { ownerUserId, isDemoMode } = useAuth()
   const { addNotification } = useApp()
   const notify = (title, message) => addNotification('system', title, message)
@@ -109,6 +114,15 @@ export const Agenda = () => {
   const [copied, setCopied] = useState(false)
   const [tokenLoading, setTokenLoading] = useState(false)
   const push = usePushNotifications()
+  // Visão: mês (padrão) ou semana (?visao=semana). Na semana, a âncora é qualquer dia dela.
+  const [params, setParams] = useSearchParams()
+  const view = params.get('visao') === 'semana' ? 'semana' : 'mes'
+  const setView = (v) => setParams(prev => { const n = new URLSearchParams(prev); if (v === 'mes') n.delete('visao'); else n.set('visao', v); return n }, { replace: true })
+  const [anchor, setAnchor] = useState(() => new Date())
+  const week = useMemo(() => weekDays(anchor), [anchor])
+  const [dragId, setDragId] = useState(null)
+  const [moveNote, setMoveNote] = useState(null) // { text, undo?, error? }
+  const [reschedule, setReschedule] = useState(null) // { id, date, time } — remarcar pelo painel (celular/teclado)
 
   const fetchEvents = useCallback(async () => {
     if (isDemoMode) { setEvents(DEMO_EVENTS); setLoading(false); return }
@@ -170,8 +184,8 @@ export const Agenda = () => {
   const handleNewClient = useCallback(async (name) => {
     if (isDemoMode) return
     try {
-      const { data } = await api.post('/clients', { name, status: 'active' })
-      setClients(prev => [...prev, data])
+      const { data } = await api.post('/clients', { name, status: 'active', onDuplicate: 'return' })
+      setClients(prev => (prev.some(c => c.id === data.id) ? prev : [...prev, data]))
       setMeetingForm(f => ({ ...f, client_name: data.name, client_id: data.id }))
     } catch { setMeetingForm(f => ({ ...f, client_name: name, client_id: null })) }
   }, [isDemoMode])
@@ -212,10 +226,30 @@ export const Agenda = () => {
     } catch (e) { console.warn('[Agenda] delete error:', e?.message) }
   }
 
-  const openMeetingForDay = (day) => {
-    setMeetingForm(f => ({ ...f, date: day || '' }))
+  const openMeetingForDay = (day, time = '') => {
+    setMeetingForm(f => ({ ...f, date: day || '', time: time || f.time }))
     setShowMeetingForm(true)
   }
+
+  // Arrastar/remarcar: muda na tela na hora e salva; se o servidor recusar, volta.
+  const moveEvent = useCallback(async (e, to, { undoing = false } = {}) => {
+    if (!e || !to || !canMove(e) || sameSlot(e, to)) return
+    const from = { date: e.date, time: e.time ?? null }
+    setEvents(list => applyMove(list, e.id, to))
+    setSelectedDay(to.date)
+    setReschedule(null)
+    const undo = undoing ? null : () => moveEvent({ ...e, ...to }, from, { undoing: true })
+    if (isDemoMode) { setMoveNote({ text: undoing ? 'Desfeito.' : movedText(e, to), undo }); return }
+    const req = moveRequest(e, to)
+    try {
+      await api.patch(req.url, req.body)
+      setMoveNote({ text: undoing ? 'Desfeito.' : movedText(e, to), undo })
+    } catch (err) {
+      setEvents(list => applyMove(list, e.id, from))
+      setMoveNote({ error: true, text: err?.response?.data?.error || 'Não foi possível remarcar. Tente de novo.' })
+    }
+  }, [isDemoMode])
+  useEffect(() => { if (!moveNote || moveNote.error) return; const t = setTimeout(() => setMoveNote(null), 8000); return () => clearTimeout(t) }, [moveNote])
 
   // Menu "Criar" da busca global: /agenda?novo=1 abre a nova reunião para hoje.
   useQueryAction('novo', () => {
@@ -223,9 +257,20 @@ export const Agenda = () => {
     openMeetingForDay(`${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`)
   })
 
-  const prev = () => { if (month === 0) { setMonth(11); setYear(y => y - 1) } else setMonth(m => m - 1) }
-  const next = () => { if (month === 11) { setMonth(0); setYear(y => y + 1) } else setMonth(m => m + 1) }
-  const goToday = () => { const n = new Date(); setMonth(n.getMonth()); setYear(n.getFullYear()); setSelectedDay(dkey(n)) }
+  const prevMonth = () => { if (month === 0) { setMonth(11); setYear(y => y - 1) } else setMonth(m => m - 1) }
+  const nextMonth = () => { if (month === 11) { setMonth(0); setYear(y => y + 1) } else setMonth(m => m + 1) }
+  const shiftWeek = (n) => { const d = addDays(anchor, 7 * n); setAnchor(d); setMonth(d.getMonth()); setYear(d.getFullYear()) }
+  const prev = () => (view === 'semana' ? shiftWeek(-1) : prevMonth())
+  const next = () => (view === 'semana' ? shiftWeek(1) : nextMonth())
+  const goToday = () => { const n = new Date(); setMonth(n.getMonth()); setYear(n.getFullYear()); setAnchor(n); setSelectedDay(dkey(n)) }
+  const switchView = (v) => {
+    // Semana abre na semana do dia escolhido (ou do mês que está na tela).
+    const now = new Date()
+    if (v === 'semana') setAnchor(selectedDay ? fromKey(selectedDay) : (month === now.getMonth() && year === now.getFullYear() ? now : new Date(year, month, 1)))
+    else { const d = selectedDay ? fromKey(selectedDay) : anchor; setMonth(d.getMonth()); setYear(d.getFullYear()) }
+    setView(v)
+  }
+  const findEvent = (id) => events.find(e => e.id === id)
 
   const grid = useMemo(() => {
     const first = new Date(year, month, 1)
@@ -260,8 +305,22 @@ export const Agenda = () => {
             <Link2 size={13} color={showSyncPanel ? C.org : undefined} /> Sincronizar
           </button>
         </div>
-        <button onClick={goToday} style={{ background: C.org, border: 'none', borderRadius: 8, padding: '6px 14px', color: '#fff', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>Hoje</button>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <div className="rf-seg" role="group" aria-label="Visão da agenda">
+            {[['mes', 'Mês'], ['semana', 'Semana']].map(([k, l]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => switchView(k)}>{l}</button>)}
+          </div>
+          <button onClick={goToday} style={{ background: C.org, border: 'none', borderRadius: 8, padding: '6px 14px', color: '#fff', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>Hoje</button>
+        </div>
       </div>
+
+      {moveNote && (
+        <div role={moveNote.error ? 'alert' : 'status'} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px', borderRadius: 10, marginBottom: 14, fontSize: 13, background: moveNote.error ? '#EF444418' : '#10B98118', border: `1px solid ${moveNote.error ? '#EF444455' : '#10B98155'}`, color: moveNote.error ? '#F87171' : '#34D399' }}>
+          <CalendarClock size={15} style={{ flexShrink: 0 }} />
+          <span style={{ flex: 1 }}>{moveNote.text}</span>
+          {moveNote.undo && <button type="button" onClick={() => { const u = moveNote.undo; setMoveNote(null); u() }} style={{ ...btnStyle, padding: '4px 10px', color: 'inherit', borderColor: 'currentColor' }}><Undo2 size={12} /> Desfazer</button>}
+          <button type="button" onClick={() => setMoveNote(null)} aria-label="Fechar aviso" style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 2, display: 'flex' }}><X size={14} /></button>
+        </div>
+      )}
 
       {/* Formulário de nova reunião */}
       {showMeetingForm && (
@@ -426,59 +485,80 @@ export const Agenda = () => {
       ) : (
         <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
           {/* Calendário */}
-          <div style={{ flex: 2, minWidth: 340 }}>
-            <div style={{ background: C.card, border: `1px solid ${C.bd}`, borderRadius: 14, padding: 20 }}>
+          <div style={{ flex: 2, minWidth: 'min(100%, 340px)' }}>
+            <div style={{ background: C.card, border: `1px solid ${C.bd}`, borderRadius: 14, padding: mobile ? 10 : 20 }}>
               {/* Header */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16, gap: 8 }}>
-                <button onClick={prev} style={{ background: 'none', border: `1px solid ${C.bd}`, borderRadius: 8, padding: '6px 8px', cursor: 'pointer', color: C.tx, display: 'flex' }}><ChevronLeft size={16} /></button>
-                <span style={{ fontSize: 16, fontWeight: 800, minWidth: 160, textAlign: 'center' }}>{MONTHS[month]} {year}</span>
-                <button onClick={next} style={{ background: 'none', border: `1px solid ${C.bd}`, borderRadius: 8, padding: '6px 8px', cursor: 'pointer', color: C.tx, display: 'flex' }}><ChevronRight size={16} /></button>
+                <button onClick={prev} aria-label={view === 'semana' ? 'Semana anterior' : 'Mês anterior'} style={{ background: 'none', border: `1px solid ${C.bd}`, borderRadius: 8, padding: '6px 8px', cursor: 'pointer', color: C.tx, display: 'flex' }}><ChevronLeft size={16} /></button>
+                <span style={{ fontSize: view === 'semana' ? 14 : 16, fontWeight: 800, minWidth: mobile ? 130 : 160, textAlign: 'center' }}>{view === 'semana' ? weekLabel(week) : `${MONTHS[month]} ${year}`}</span>
+                <button onClick={next} aria-label={view === 'semana' ? 'Próxima semana' : 'Próximo mês'} style={{ background: 'none', border: `1px solid ${C.bd}`, borderRadius: 8, padding: '6px 8px', cursor: 'pointer', color: C.tx, display: 'flex' }}><ChevronRight size={16} /></button>
               </div>
 
+              {view === 'semana' ? (
+                <WeekView days={week} byDate={byDate} selectedDay={selectedDay} onSelectDay={setSelectedDay} mobile={mobile}
+                  colors={TYPE_COLORS} dragId={dragId} setDragId={setDragId} onMove={moveEvent}
+                  onNewAt={(day, time) => { setSelectedDay(day); openMeetingForDay(day, time) }} />
+              ) : <>
               {/* Weekday headers */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2, marginBottom: 4 }}>
-                {WEEKDAYS.map(w => <div key={w} style={{ textAlign: 'center', fontSize: 11, color: C.mut, fontWeight: 700, padding: 6 }}>{w}</div>)}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 2, marginBottom: 4 }}>
+                {WEEKDAYS.map(w => <div key={w} style={{ textAlign: 'center', fontSize: 11, color: C.mut, fontWeight: 700, padding: mobile ? '6px 0' : 6 }}>{mobile ? w.slice(0, 1) : w}</div>)}
               </div>
 
               {/* Day cells */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 2 }}>
                 {grid.map((day, i) => {
-                  if (!day) return <div key={`e${i}`} style={{ minHeight: 72 }} />
+                  if (!day) return <div key={`e${i}`} style={{ minHeight: mobile ? 48 : 72 }} />
                   const key = dkey(day)
                   const evts = byDate[key] ?? []
                   const today = isToday(day)
                   const selected = selectedDay === key
+                  const dragged = dragId ? findEvent(dragId) : null
                   return (
                     <div
                       key={key}
                       onClick={() => setSelectedDay(key)}
+                      onDragOver={ev => { if (dragged && canMove(dragged)) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'move' } }}
+                      onDrop={ev => { ev.preventDefault(); const e = findEvent(ev.dataTransfer.getData('text/plain') || dragId); setDragId(null); if (e) moveEvent(e, moveResult(e, key)) }}
                       style={{
-                        minHeight: 72, borderRadius: 8, padding: 6, cursor: 'pointer',
+                        minHeight: mobile ? 48 : 72, borderRadius: 8, padding: mobile ? 4 : 6, cursor: 'pointer', minWidth: 0,
                         border: selected ? `2px solid ${C.org}` : `1px solid ${C.bd}`,
                         background: today ? C.org + '12' : selected ? C.card : 'transparent',
                         transition: 'all .15s',
                       }}
                     >
-                      <div style={{ fontSize: 12, fontWeight: today ? 800 : 500, color: today ? C.org : C.tx, marginBottom: 4 }}>{day.getDate()}</div>
-                      {evts.slice(0, 3).map(e => {
+                      <div style={{ fontSize: 12, fontWeight: today ? 800 : 500, color: today ? C.org : C.tx, marginBottom: 4, textAlign: mobile ? 'center' : 'left' }}>{day.getDate()}</div>
+                      {/* Celular: bolinhas coloridas (o nome do evento aparece no painel do dia). */}
+                      {mobile && evts.length > 0 && (
+                        <div aria-label={`${evts.length} evento${evts.length !== 1 ? 's' : ''}`} style={{ display: 'flex', gap: 2, flexWrap: 'wrap', justifyContent: 'center' }}>
+                          {evts.slice(0, 4).map(e => <span key={e.id} style={{ width: 6, height: 6, borderRadius: 3, background: (TYPE_COLORS[e.type] || TYPE_COLORS.task).bg }} />)}
+                          {evts.length > 4 && <span style={{ fontSize: 9, color: C.mut, fontWeight: 700, lineHeight: '6px' }}>+</span>}
+                        </div>
+                      )}
+                      {!mobile && evts.slice(0, 3).map(e => {
                         const tc = TYPE_COLORS[e.type] || TYPE_COLORS.task
+                        const movable = canMove(e)
                         return (
-                          <div key={e.id} style={{ fontSize: 10, fontWeight: 600, color: '#fff', background: tc.bg, borderRadius: 4, padding: '1px 5px', marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <div key={e.id} draggable={movable} title={movable ? `${e.title} — arraste para outro dia` : LOCK_REASON[e.type] || e.title}
+                            onDragStart={ev => { ev.dataTransfer.setData('text/plain', e.id); ev.dataTransfer.effectAllowed = 'move'; setDragId(e.id) }}
+                            onDragEnd={() => setDragId(null)}
+                            style={{ fontSize: 10, fontWeight: 600, color: '#fff', background: tc.bg, borderRadius: 4, padding: '1px 5px', marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: movable ? 'grab' : 'pointer', opacity: dragId === e.id ? 0.45 : 1 }}>
                             {e.title}
                           </div>
                         )
                       })}
-                      {evts.length > 3 && <div style={{ fontSize: 9, color: C.mut, fontWeight: 600 }}>+{evts.length - 3}</div>}
+                      {!mobile && evts.length > 3 && <div style={{ fontSize: 9, color: C.mut, fontWeight: 600 }}>+{evts.length - 3}</div>}
                     </div>
                   )
                 })}
               </div>
+              {!mobile && <p style={{ margin: '10px 0 0', fontSize: 11, color: C.mut }}>Dica: arraste reuniões e tarefas para outro dia para remarcar.</p>}
+              </>}
             </div>
           </div>
 
           {/* Painel lateral — eventos do dia */}
-          <div style={{ flex: 1, minWidth: 260 }}>
-            <div style={{ background: C.card, border: `1px solid ${C.bd}`, borderRadius: 14, padding: 20, position: 'sticky', top: 80 }}>
+          <div style={{ flex: 1, minWidth: 'min(100%, 260px)' }}>
+            <div style={{ background: C.card, border: `1px solid ${C.bd}`, borderRadius: 14, padding: mobile ? 14 : 20, position: mobile ? 'static' : 'sticky', top: 80 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                 <p className="rf-section-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
                   <Calendar size={16} color={C.org} />
@@ -521,6 +601,20 @@ export const Agenda = () => {
                           </div>
                           {e.client_name && <p style={{ margin: '3px 0 0', fontSize: 11, color: C.mut }}>Cliente: {e.client_name}</p>}
                           {e.description && <p style={{ margin: '3px 0 0', fontSize: 11, color: C.mut, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.description}</p>}
+                          {reschedule?.id === e.id ? (
+                            <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                              <input type="date" aria-label="Nova data" value={reschedule.date} onChange={ev => setReschedule(r => ({ ...r, date: ev.target.value }))} style={{ ...inputStyle, width: 140, padding: '5px 8px', fontSize: 12 }} />
+                              {e.type === 'meeting' && <input type="time" aria-label="Novo horário" value={reschedule.time} onChange={ev => setReschedule(r => ({ ...r, time: ev.target.value }))} style={{ ...inputStyle, width: 100, padding: '5px 8px', fontSize: 12 }} />}
+                              <button type="button" disabled={!reschedule.date} onClick={() => moveEvent(e, moveResult(e, reschedule.date, e.type === 'meeting' ? (reschedule.time || null) : undefined))} style={{ ...btnStyle, padding: '5px 10px', background: C.org, color: '#fff', border: 'none' }}>Salvar</button>
+                              <button type="button" onClick={() => setReschedule(null)} style={{ ...btnStyle, padding: '5px 10px' }}>Cancelar</button>
+                            </div>
+                          ) : canMove(e) ? (
+                            <button type="button" onClick={() => setReschedule({ id: e.id, date: e.date, time: e.time || '' })} style={{ background: 'none', border: 'none', padding: 0, marginTop: 5, color: C.org, fontSize: 11, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, fontFamily: 'inherit' }}>
+                              <CalendarClock size={11} /> Remarcar
+                            </button>
+                          ) : LOCK_REASON[e.type] ? (
+                            <p style={{ margin: '5px 0 0', fontSize: 10.5, color: C.mut, display: 'flex', alignItems: 'center', gap: 4 }}><Lock size={9} /> {LOCK_REASON[e.type]}</p>
+                          ) : null}
                         </div>
                         {e.type === 'meeting' && (
                           <button onClick={() => handleDeleteMeeting(e.id)} title="Excluir reunião"

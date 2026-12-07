@@ -98,7 +98,7 @@ router.post('/connect', async (req, res) => {
     if (error) throw error
 
     waCloud.registerNumber({ userId, phoneNumberId: String(phoneNumberId).trim(), token: String(token).trim(), wabaId, displayNumber: info.displayNumber })
-    waCloud.emitIntegrationConnected()
+    waCloud.emitIntegrationConnected(userId)
     res.json({ ok: true, displayNumber: info.displayNumber, verifiedName: info.verifiedName })
   } catch (err) {
     const g = err.response?.data?.error
