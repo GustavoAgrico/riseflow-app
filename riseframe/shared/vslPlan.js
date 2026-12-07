@@ -342,6 +342,25 @@ export function vslEditorParts({ splits = [], punches = [], hook = null, theme =
   const fx = hook?.end ? [{ start: 0, end: r3(hook.end), effect: 'bw' }, { start: r3(hook.end), end: r3(hook.end + 0.22), effect: 'glitch' }] : [];
   return { keys, media, fx };
 }
+/**
+ * Prints de prova no painel de cima da tela dividida (cabem entre y 0,15 e 0,47): um por vaga
+ * do plano (`proofSlots`), na ordem. `proofs` = [{ w, h, ...campos da mídia }] (tamanho em px).
+ * Largura: até 86 % do quadro, altura até 32 % — a mesma conta no automático e no editor. Puro.
+ */
+export function vslProofMedia(slots, proofs, aspect = 9 / 16) {
+  const out = [];
+  (slots || []).forEach((slot, k) => {
+    const p = proofs?.[k];
+    const w = Number(p?.w);
+    const h = Number(p?.h);
+    if (!p || !(w > 0) || !(h > 0)) return;
+    const { w: _w, h: _h, ...rest } = p;
+    const scale = Math.min(0.86, (0.32 * w) / h / aspect);
+    out.push({ kind: 'image', ...rest, start: r3(slot.start), duration: r3(slot.end - slot.start), mode: 'pip', cx: 0.5, cy: 0.31, scale: r4(scale),
+      px: 0.5, py: 0.1, opacity: 1, volume: 0, above: true, layer: 11, animIn: 'zoom', animOut: 'fade', animDur: 0.4, animEase: 'out', blend: 'normal', motion: 'float', motionSpeed: 0.6, motionAmp: 0.35 });
+  });
+  return out;
+}
 /** Troca o fundo e a moldura das mídias do VSL para outro estilo. Puro. */
 export function restyleVslMedia(media, to) {
   const A = vslAssets(to);

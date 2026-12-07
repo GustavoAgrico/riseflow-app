@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.130)
+# Avaliação de motion e interações do editor (v1.113 → v1.131)
 
 ## O que o editor já tinha
 
@@ -183,7 +183,14 @@ O menu **⋯** reúne Renomear, Duplicar, Etiquetas e Apagar (no lugar dos botõ
 | VSL montado no editor (e o fundo trocado sem gerar de novo) | Antes, ao abrir um VSL pronto na timeline, o editor abria o vídeo original sem nada do VSL — o painel "Estilo do VSL" não aparecia para ninguém. Agora a aba **Gráficos** tem o card **🎬 Reel VSL** (Montar / Refazer / Tirar, com os 5 estilos), e o vídeo criado como VSL já abre montado. A câmera vira **quadros-chave do vídeo principal** (`vslCameraKeys`: punch a partir do rosto, punch seco em "Manter", troca suave de 0,45 s), o **fundo** vai na faixa "por baixo", a **moldura do card** entra por cima com fade em cada tela dividida e o gancho ganha preto e branco + glitch (`vslEditorParts`). Trocar o estilo troca também o fundo e a moldura (arquivos já recoloridos por estilo, `vslAssets`). A prévia é o vídeo final; conferido pelos pixels do vídeo exportado (`server/test/vslEditor.test.js`). A câmera do VSL automático passou a mover o centro do vídeo em linha reta na troca — a mesma conta dos quadros-chave (testada instante a instante). |
 | Marcas de capítulo na barra | Cada tela dividida vira um tracinho claro na barra de progresso, por cima do preenchimento (também ao religar a barra no editor). |
 
+## Ideias para depois — feitas na v1.131
+
+| Ideia | Como ficou |
+|---|---|
+| Prints de prova no VSL do editor | O card **Reel VSL** tem **Prints de prova** (até 8): **Enviar prints** ou **Da biblioteca**; os do assistente de criação já vêm marcados. Entram no painel de cima da tela dividida, primeiro onde a pessoa cita números, com a mesma conta de tamanho e posição do automático (`vslProofMedia`, usada também em `server/src/pipeline/index.js`). |
+| Rosto na posição do card | O VSL do editor usa o rosto achado no vídeo (`/api/jobs/:id/subject`, o mesmo do automático) para enquadrar a pessoa no card e para o ponto do punch; foco arrastado à mão na tela dividida decide. O VSL marcado no assistente espera essa busca (até 8 s) antes de montar. Sem rosto, usa o centro e avisa. |
+
 ## Ideias para depois
 
-- VSL no editor: prints de prova (perfil, resultados) no painel de cima, como no automático.
-- VSL no editor: detectar o rosto do vídeo para a posição do card (hoje usa o foco do Enquadramento).
+- VSL no editor: arrastar o vídeo dentro do card para ajustar só as telas divididas (sem refazer).
+- VSL: escolher qual tela dividida recebe cada print.

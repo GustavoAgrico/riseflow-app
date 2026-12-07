@@ -25,7 +25,7 @@ import { colorAdjFresh, normColorAdj } from '../colorAdj.js';
 import { keyZoomMoments } from '../../../shared/keyMoments.js';
 import { suggestSfx, SFX_STYLES } from '../../../shared/autoMoments.js';
 import { kineticPlan, KINETIC_THEMES, KINETIC_AMOUNT } from '../../../shared/kinetic.js';
-import { VSL_THEMES, vslPlan, vslEditorParts, restyleVslMedia, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
+import { VSL_THEMES, vslPlan, vslEditorParts, vslProofMedia, restyleVslMedia, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
 import { explainerPlan, drawExplainer, EXPLAINER_FONT_FILES, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import PromptMotionStudio from './PromptMotionStudio.jsx';
 import MotionRefsPanel from './MotionRefsPanel.jsx';
@@ -468,16 +468,19 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   // inteiro) não vale ali. Foco ajustado à mão decide o centro.
   const [subject, setSubject] = useState(null);
   const [subjectMissing, setSubjectMissing] = useState(null); // por que o rosto não foi achado
+  const [subjectDone, setSubjectDone] = useState(false); // a busca do rosto terminou (ou desistiu)
   const splitPivotRef = useRef(null); // tela dividida: ponto fixo do zoom dos momentos na metade
   useEffect(() => {
     if (!sourceId) return undefined;
     let alive = true;
+    // o VSL espera o rosto para montar o card no lugar certo, mas no máximo 8 s
+    const giveUp = setTimeout(() => { if (alive) setSubjectDone(true); }, 8000);
     getSubject(sourceId).then((s) => {
       if (!alive) return;
       setSubject(s && Number.isFinite(s.x) ? s : null);
       setSubjectMissing(s?.unavailable || null);
-    }).catch(() => {});
-    return () => { alive = false; };
+    }).catch(() => {}).finally(() => { if (alive) setSubjectDone(true); });
+    return () => { alive = false; clearTimeout(giveUp); };
   }, [sourceId]);
   // Tela dividida: o foco vale como posição do ROSTO só quando a pessoa arrastou a própria
   // metade. O foco do zoom do vídeo inteiro (criação/Enquadramento) é o ponto do ZOOM, não o
@@ -6259,6 +6262,38 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   const vslOn = media.some((m) => m.vslPart) || textLayers.some((l) => l.vsl);
   const vslAr = (FMT_WH[aspectSel]?.[0] || vdim?.w || 1080) / (FMT_WH[aspectSel]?.[1] || vdim?.h || 1920);
   const vslVertical = vslAr < 0.7;
+  // posição do card: o rosto achado no vídeo (como o automático); foco arrastado à mão na tela
+  // dividida decide; o foco do Enquadramento é o ponto do zoom, não o rosto — não serve aqui
+  const srcAr = vdim?.w && vdim?.h ? vdim.w / vdim.h : null;
+  const vslFace = splitManual ? { x: focus.x, y: focus.y } : subject && srcAr && Math.abs(srcAr - vslAr) < 0.03 ? { x: subject.x, y: subject.y } : null;
+  // prints de prova (perfil, resultados): os do assistente de criação + os escolhidos aqui
+  const [vslProofs, setVslProofs] = useState(() => (Array.isArray(options?.vslProofs) ? options.vslProofs.filter((p) => p && p.mediaId).slice(0, 8) : []));
+  const [vslProofPick, setVslProofPick] = useState(false);
+  const [vslProofBusy, setVslProofBusy] = useState(false);
+  const toggleVslProof = (it) => setVslProofs((l) => (l.some((p) => p.mediaId === it.id) ? l.filter((p) => p.mediaId !== it.id) : l.length >= 8 ? l : [...l, { mediaId: it.id, name: it.filename }]));
+  async function addVslProofFiles(files) {
+    setVslProofBusy(true);
+    try {
+      const add = [];
+      for (const f of [...files]) {
+        if (vslProofs.length + add.length >= 8) break;
+        if (!String(f.type || '').startsWith('image/')) continue;
+        const r = await uploadMedia(f);
+        add.push({ mediaId: r.id, name: r.filename || f.name });
+      }
+      if (add.length) { setVslProofs((l) => [...l, ...add].slice(0, 8)); setLibrary(null); }
+    } catch (e) {
+      sayAuto(`Não deu para enviar a imagem: ${e.message || 'erro'}`);
+    } finally {
+      setVslProofBusy(false);
+    }
+  }
+  const imgDims = (id) => new Promise((res) => {
+    const im = new Image();
+    im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight });
+    im.onerror = () => res({ w: 0, h: 0 });
+    im.src = mediaFileUrl(id);
+  });
   function withoutVsl() {
     setTextLayers((l) => l.filter((x) => !x.vsl));
     setMedia((l) => l.filter((m) => !m.vslPart && !m.vslEl));
@@ -6267,11 +6302,14 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     setTransformKeys((k) => (k.some((x) => x.vsl) ? [] : k));
     setSegments((prev) => prev.map((sg) => (sg.words.some((w) => w.vhid) ? { ...sg, words: sg.words.map((w) => (w.vhid ? { ...w, hidden: false, vhid: false } : w)) } : sg)));
   }
-  function placeVsl(theme = vslPick) {
+  async function placeVsl(theme = vslPick) {
     const id = VSL_THEMES[theme] ? theme : 'roxo';
-    const plan = vslPlan({ segments: smartSegments(), dur, aspect: vslAr, available: sfxAvailable(), theme: id });
+    const plan = vslPlan({ segments: smartSegments(), dur, aspect: vslAr, available: sfxAvailable(), theme: id, proofs: vslProofs.length });
     if (!plan.splits.length && !plan.layers.length) { sayAuto('Não achei falas suficientes para o VSL (precisa de pelo menos alguns segundos de fala).'); return; }
-    const parts = vslEditorParts({ splits: plan.splits, punches: plan.punches, hook: plan.hook, theme: id, focus });
+    const parts = vslEditorParts({ splits: plan.splits, punches: plan.punches, hook: plan.hook, theme: id, focus: vslFace });
+    const used = vslProofs.slice(0, plan.proofSlots.length);
+    const dims = await Promise.all(used.map((p) => imgDims(p.mediaId)));
+    const proofs = vslProofMedia(plan.proofSlots, used.map((p, k) => ({ ...dims[k], mediaId: p.mediaId, filename: `VSL: print ${k + 1}${p.name ? ` (${p.name})` : ''}`, previewUrl: mediaFileUrl(p.mediaId), vslProof: true })), vslAr);
     const now = Date.now();
     withoutVsl();
     setTextLayers((l) => [...l.filter((x) => !x.vsl), ...plan.layers.map((x, i) => ({ key: `t${now}_v${i}`, ...x, vsl: true }))]);
@@ -6279,8 +6317,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       const rest = prev.filter((m) => !m.vslPart && !m.vslEl);
       const top = rest.reduce((a, m) => Math.max(a, Number(m.layer) || 0), 0) + 1;
       const label = (e) => (e.vslPart === 'bg' ? 'VSL: fundo' : e.vslPart === 'frame' ? 'VSL: moldura do card' : `VSL: ${e.element}`);
-      const els = [...parts.media, ...plan.elements.map((e) => ({ ...e, vslEl: true }))].map((e, i) => ({
-        key: `v${now}_${i}`, filename: label(e), previewUrl: elementUrl(e.element),
+      const els = [...parts.media, ...plan.elements.map((e) => ({ ...e, vslEl: true })), ...proofs.map((e) => ({ ...e, vslEl: true }))].map((e, i) => ({
+        key: `v${now}_${i}`, filename: e.filename || label(e), previewUrl: e.previewUrl || elementUrl(e.element),
         srcDuration: 600, volume: 0, opacity: 1, blend: 'normal', offset: 0, fadeIn: 0, fadeOut: 0, px: 0.5, py: 0.5,
         ...e, layer: e.under ? 0 : e.above ? top + 1 : top,
       }));
@@ -6298,7 +6336,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     setSegments((prev) => prev.map((sg) => ({ ...sg, words: sg.words.map((w) => (!w.hidden && hid(w) ? { ...w, hidden: true, vhid: true } : w)) })));
     if (laneHide.txt) setLaneHide((h) => ({ ...h, txt: false }));
     setVslPick(id);
-    sayAuto(`Reel VSL montado: ${plan.splits.length} tela(s) dividida(s), ${plan.punches.length} punch(es)${plan.cta ? `, botão "${plan.cta.text}"` : ''} — dê play para ver; tudo é editável`);
+    sayAuto(`Reel VSL montado: ${plan.splits.length} tela(s) dividida(s), ${plan.punches.length} punch(es)${proofs.length ? `, ${proofs.length} print(s) de prova` : ''}${plan.cta ? `, botão "${plan.cta.text}"` : ''}${vslFace ? ', card no rosto' : ''} — dê play para ver; tudo é editável`);
   }
   function clearVsl() {
     withoutVsl();
@@ -6309,10 +6347,20 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   useEffect(() => {
     if (!restored || kinAutoRef.current) return;
     kinAutoRef.current = true;
-    if (options?.vsl === true && freshRef.current && !vslOn) { if (vslVertical) placeVsl(options.vslTheme); return; }
+    if (options?.vsl === true) return; // o VSL monta no efeito abaixo (espera o rosto)
     if (options?.kinetic === true && freshRef.current && !textLayers.some((l) => l.smart)) placeKinetic();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restored]);
+  // "Reel VSL" marcado no começo: monta quando o projeto abriu e a busca do rosto terminou
+  const vslAutoRef = useRef(false);
+  useEffect(() => {
+    if (options?.vsl !== true || !restored || vslAutoRef.current) return;
+    if (sourceId && !subjectDone) return;
+    if (!vdim && !FMT_WH[aspectSel]) return; // ainda não sabe se o vídeo é vertical
+    vslAutoRef.current = true;
+    if (freshRef.current && !vslOn && vslVertical) placeVsl(options.vslTheme);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restored, subjectDone, vdim]);
   const smartSfxN = sfxMoments.filter((m) => m.smart && !m.motion).length;
   const kineticN = new Set(textLayers.filter((l) => l.smart).map((l) => l.scene || l.key)).size + media.filter((m) => m.motionScene && (m.kinetic || m.motionScene.style !== 'prompt')).length;
   // ─── Motion por prompt (como o Prompt Motion): a pessoa descreve a cena e a IA anima ───
@@ -6428,6 +6476,44 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         {vslOn && <button type="button" data-vsl-clear onClick={clearVsl} style={{ ...miniBtn(false, false) }}>Tirar o VSL</button>}
       </div>
       {!vslVertical && <span style={{ fontSize: 11, color: C.faint }}>Mude o formato para Vertical 9:16 para montar o VSL.</span>}
+      <div data-vsl-proofs style={{ display: 'grid', gap: 5 }}>
+        <span style={{ fontSize: 10.5, color: C.faint, fontWeight: 700 }}>Prints de prova (opcional, até 8)</span>
+        <span style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>Perfil, resultados, depoimentos: entram em cima, na tela dividida, primeiro onde você cita números.{vslOn ? ' Mudou os prints? Clique em Refazer o VSL.' : ''}</span>
+        {vslProofs.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {vslProofs.map((p, i) => (
+              <span key={p.mediaId} data-vsl-proof={p.mediaId} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, padding: '2px 4px 2px 3px', borderRadius: 8, border: `1px solid ${C.border}`, maxWidth: 170 }}>
+                <img src={mediaFileUrl(p.mediaId)} alt="" style={{ width: 18, height: 18, objectFit: 'cover', borderRadius: 4 }} />
+                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{i + 1}. {p.name || 'print'}</span>
+                <button type="button" aria-label={`Tirar o print ${i + 1}`} onClick={() => setVslProofs((l) => l.filter((x) => x.mediaId !== p.mediaId))} style={{ border: 'none', background: 'transparent', color: C.muted, cursor: 'pointer', fontSize: 13, padding: '0 2px' }}>×</button>
+              </span>
+            ))}
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <label style={{ ...miniBtn(false, vslProofBusy || vslProofs.length >= 8), display: 'inline-flex', alignItems: 'center' }}>
+            {vslProofBusy ? 'Enviando…' : 'Enviar prints'}
+            <input type="file" accept="image/*" multiple hidden disabled={vslProofBusy || vslProofs.length >= 8} onChange={(e) => { addVslProofFiles(e.target.files); e.target.value = ''; }} />
+          </label>
+          <button type="button" data-vsl-proof-lib onClick={() => { setVslProofPick((o) => !o); if (library == null) loadLibrary(); }} style={{ ...miniBtn(false, false) }}>{vslProofPick ? '▾' : '▸'} Da biblioteca</button>
+        </div>
+        {vslProofPick && (library == null ? <span style={{ fontSize: 11, color: C.faint }}>Carregando…</span> : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(54px, 1fr))', gap: 5, maxHeight: 170, overflowY: 'auto' }}>
+            {library.filter((it) => it.kind === 'image' && it.status === 'ok').map((it) => {
+              const k = vslProofs.findIndex((p) => p.mediaId === it.id);
+              return (
+                <button key={it.id} type="button" data-vsl-proof-item={it.id} onClick={() => toggleVslProof(it)} title={it.filename}
+                  style={{ position: 'relative', aspectRatio: '1', borderRadius: 7, overflow: 'hidden', padding: 0, border: `2px solid ${k >= 0 ? C.orange : C.border}`, background: '#000', cursor: 'pointer' }}>
+                  <img src={mediaFileUrl(it.id)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                  {k >= 0 && <span style={{ position: 'absolute', top: 3, right: 3, width: 16, height: 16, borderRadius: 999, background: C.orange, color: '#fff', fontSize: 10, fontWeight: 800, display: 'grid', placeItems: 'center' }}>{k + 1}</span>}
+                </button>
+              );
+            })}
+            {!library.some((it) => it.kind === 'image' && it.status === 'ok') && <span style={{ fontSize: 11, color: C.faint, gridColumn: '1 / -1' }}>Nenhuma imagem na biblioteca ainda — use "Enviar prints".</span>}
+          </div>
+        ))}
+      </div>
+      {vslOn && <span style={{ fontSize: 10.5, color: C.faint }}>{vslFace ? 'Card posicionado no rosto achado no vídeo.' : subjectMissing ? 'Rosto não achado no vídeo: o card usa o centro (arraste a pessoa na tela dividida para ajustar e refaça).' : ''}</span>}
     </div>
   );
   const autoMotionCard = (

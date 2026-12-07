@@ -347,3 +347,25 @@ test('VSL no editor: o vídeo montado com quadros-chave + fundo + moldura sai ig
   const n = Math.round(mid(splits[0]) * fps); let s2 = 0; for (let i = n * N; i < (n + 1) * N; i++) s2 += Math.abs(a[i] - noFrame[i]);
   assert.ok(s2 / N > 12, `sem moldura: ${(s2 / N).toFixed(2)}`);
 });
+
+test('VSL: prints de prova no painel de cima — a mesma conta no automático e no editor', async () => {
+  const { vslProofMedia } = await import('../../shared/vslPlan.js');
+  const withProofs = vslPlan({ segments: SEGS, dur: 22, available: new Set(Object.keys(SFX_LIBRARY)), proofs: 2 });
+  const slots = withProofs.proofSlots;
+  assert.ok(slots.length >= 1);
+  const m = vslProofMedia(slots, [{ mediaId: 'perfil', w: 1080, h: 1350 }, { mediaId: 'largo', w: 2000, h: 500 }], 9 / 16);
+  assert.equal(m.length, Math.min(2, slots.length));
+  assert.equal(m[0].mediaId, 'perfil');
+  assert.equal(m[0].start, slots[0].start);
+  assert.ok(Math.abs(m[0].start + m[0].duration - slots[0].end) < 0.002);
+  // retrato: limitado pela altura (32 % do quadro) — largura = 0,32 × (16/9) × (1080/1350)
+  assert.ok(Math.abs(m[0].scale - (0.32 * 16 / 9) * (1080 / 1350)) < 1e-3, String(m[0].scale));
+  // altura do print em fração do quadro ≤ 0,32 e dentro do painel de cima (centro 0,31)
+  const hFrac = (img, sc) => sc * (img.h / img.w) * (9 / 16);
+  assert.ok(hFrac({ w: 1080, h: 1350 }, m[0].scale) <= 0.3201);
+  if (m[1]) assert.equal(m[1].scale, 0.86, 'paisagem larga: até 86 % da largura');
+  assert.ok(m.every((x) => x.above && x.cy === 0.31 && x.animIn === 'zoom'));
+  // sem tamanho (arquivo que não abriu): a vaga fica vazia, as outras seguem a ordem
+  const skip = vslProofMedia(slots, [{ mediaId: 'ruim', w: 0, h: 0 }, { mediaId: 'b', w: 100, h: 100 }]);
+  assert.ok(skip.every((x) => x.mediaId !== 'ruim'));
+});
