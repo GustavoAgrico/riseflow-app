@@ -13,6 +13,7 @@ import { FORMATS } from '../formats.js';
 import { listBrands, loadBrand, activeBrandId, setActiveBrand, brandOptions } from '../brandKit.js';
 import { readyProfiles, activeProfileId, setActiveProfile, flowOptions, FLOW_OPTION_KEYS } from '../editFlow.js';
 import { listTemplatesApi, uploadMedia } from '../api.js';
+import { VSL_THEMES } from '../../../shared/vslPlan.js';
 
 const STEPS = [
   { id: 'format', label: 'Formato' },
@@ -438,6 +439,7 @@ export default function CreateWizard({
                           <div style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>O estilo controla cores, fontes e layout do motion. Você pode trocar depois no editor.</div>
                         </div>
                       )}
+                      {t.id === 'vsl' && t.on && !t.off && <VslThemes options={options} set={set} />}
                       {t.id === 'vsl' && t.on && !t.off && <VslProofs options={options} set={set} />}
                       </React.Fragment>
                     ))}
@@ -624,6 +626,26 @@ export default function CreateWizard({
         }
         @media (max-width: 560px){ .rf-step-label{ display: none; } }
       `}</style>
+    </div>
+  );
+}
+
+/** Tema do Reel VSL: cores dos textos, cards e do fundo da tela dividida (premium). */
+function VslThemes({ options, set }) {
+  const cur = VSL_THEMES[options.vslTheme] ? options.vslTheme : 'roxo';
+  return (
+    <div data-vsl-themes style={{ margin: '0 0 6px 49px', display: 'grid', gap: 6 }}>
+      <div style={{ fontSize: 12.5, fontWeight: 700 }}>Estilo do VSL</div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {Object.entries(VSL_THEMES).map(([id, th]) => (
+          <button key={id} type="button" data-vsl-theme={id} aria-pressed={cur === id} onClick={() => set({ vslTheme: id })}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '6px 10px 6px 6px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 650,
+              border: `1px solid ${cur === id ? th.destaque : C.border}`, background: cur === id ? 'rgba(255,255,255,0.06)' : 'transparent', color: C.text }}>
+            <span aria-hidden style={{ width: 30, height: 20, borderRadius: 5, background: th.fundo, border: `1px solid ${th.destaque}`, display: 'grid', placeItems: 'center', fontSize: 10, fontWeight: 900, color: th.apoio, fontFamily: th.accent ? 'Georgia, serif' : 'inherit', fontStyle: th.accent ? 'italic' : 'normal' }}>Aa</span>
+            {th.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

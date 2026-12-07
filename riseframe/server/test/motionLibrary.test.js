@@ -169,3 +169,20 @@ test('teclas fixadas na conta: limpeza, mescla e gravação', async () => {
   assert.deepEqual(saved.pins, { 7: 'animpreset:ap-x' });
   assert.deepEqual(store.getMotionLibrary('u9').pins, { 7: 'animpreset:ap-x' });
 });
+
+test('teclas 1–9: arrastar uma tecla sobre a outra troca e fixa as duas', async () => {
+  const { quickSlots, swapQuickSlots } = await import('../../shared/motionLibrary.js');
+  const it = (uid, uses) => ({ uid, uses });
+  const items = [it('a', 5), it('b', 9), it('c', 1)];
+  let slots = quickSlots(items); // b, a, c
+  let pins = swapQuickSlots({}, slots, 0, 2); // b ↔ c
+  assert.deepEqual(pins, { 3: 'b', 1: 'c' });
+  slots = quickSlots(items, pins);
+  assert.deepEqual(slots.slice(0, 3).map((x) => x.uid), ['c', 'a', 'b']);
+  // para uma tecla livre: só muda de lugar
+  pins = swapQuickSlots(pins, slots, 1, 6);
+  slots = quickSlots(items, pins);
+  assert.equal(slots[6].uid, 'a');
+  assert.equal(slots[6].pinned, true);
+  assert.equal(swapQuickSlots(pins, slots, 4, 1), pins, 'tecla vazia não arrasta');
+});

@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.127)
+# Avaliação de motion e interações do editor (v1.113 → v1.128)
 
 ## O que o editor já tinha
 
@@ -155,7 +155,21 @@ O menu **⋯** reúne Renomear, Duplicar, Etiquetas e Apagar (no lugar dos botõ
 | Teclas fixadas na conta | As fixações das teclas 1–9 vão para a conta junto da biblioteca (`pins` em `/api/motion-library`) e valem em qualquer computador; o navegador guarda uma cópia para quando estiver sem conexão. Na primeira vez, as do navegador sobem para a conta. |
 | Painel das teclas | Botão **Teclas 1–9** na biblioteca (ou tecla **0**): lista as 9 teclas com o nome, o tipo, quantas vezes foi usada e se é fixada ou "mais usada"; **Aplicar** na camada selecionada, **⤢** ver maior e **Soltar**. Esc ou 0 fecha. |
 
+## Ideias para depois — feitas na v1.128
+
+| Ideia | Como ficou |
+|---|---|
+| Arrastar para trocar as teclas | No painel **Teclas 1–9**, arraste uma linha para outra tecla: as duas trocam de lugar e ficam fixadas (`swapQuickSlots`); arrastar para uma tecla livre só muda de lugar. |
+| Teclas no botão direito dos blocos | O menu do bloco de texto/forma e de mídia mostra "Tecla N: nome" (só as que servem para a camada) e aplica direto naquela camada. |
+
+## Reel VSL premium (v1.128)
+
+- **Estilos**: Roxo neon, **Preto e ouro (luxo)**, Azul tech, Verde dinheiro e Rosa vibrante (`VSL_THEMES`), escolhidos no assistente de criação. O tema muda as cores dos textos, do card de vidro e do botão, e **recolore o fundo e a moldura da tela dividida** no FFmpeg (conferido pelos pixels). O luxo usa Garamond itálico dourado na palavra de destaque.
+- **Acabamento**: traço na cor de destaque que se desenha sob o rótulo da tela dividida; sublinhado que se desenha embaixo da palavra forte do letreiro, que "respira" de leve; números a partir de 10 **contam** até o valor.
+- **Chamada no fim**: se a pessoa pede ação nos últimos 6 s ("comenta aqui embaixo", "segue", "link na bio"…), vira um **botão** na cor do tema, pulsando, com "ÚLTIMO PASSO" em cima, a legenda escondida e um "pop".
+- Tudo planejado em `shared/vslPlan.js` (`premium: false` volta ao visual anterior); testes em `server/test/vsl.test.js`.
+
 ## Ideias para depois
 
-- Arrastar no painel para trocar a ordem das teclas fixadas.
-- Mostrar a tecla no menu de botão direito dos blocos de texto/mídia ("Aplicar tecla 3: Pulsar").
+- VSL: barra de progresso fina no topo durante o vídeo (retenção).
+- VSL: escolher o estilo também depois, no editor (refazer só os textos com outro tema).

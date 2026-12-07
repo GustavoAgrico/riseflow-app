@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { VSL_THEMES } from '../../../shared/vslPlan.js';
 import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -653,6 +654,7 @@ export function parseOptions(raw) {
     // motion tipográfico escolhido no começo (o modo automático monta as cenas no servidor)
     kinetic: o.kinetic === true,
     vsl: o.vsl === true, // Reel VSL (interface animada, vídeo vertical)
+    vslTheme: Object.hasOwn(VSL_THEMES, o.vslTheme) ? o.vslTheme : 'roxo', // tema do Reel VSL (cores e fundo)
     // prints de prova do VSL (ids da biblioteca de mídias; viram arquivos ao criar o job)
     vslProofs: Array.isArray(o.vslProofs) ? o.vslProofs.map((p) => (typeof p === 'string' ? p : p?.mediaId)).filter((id) => typeof id === 'string' && id).slice(0, 8) : [],
     // cenas do motion explicativo montadas no editor (desenhadas no render)

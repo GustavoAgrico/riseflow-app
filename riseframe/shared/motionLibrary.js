@@ -144,6 +144,21 @@ export function pinQuickKey(pins, uid, key) {
   return out;
 }
 
+/**
+ * Arrastar a tecla `a` (0–8) para a tecla `b`: os dois itens trocam de lugar e ficam FIXADOS
+ * (a ordem escolhida passa a valer). `slots` = quickSlots(...). Devolve as fixações novas. Puro.
+ */
+export function swapQuickSlots(pins, slots, a, b) {
+  const A = slots?.[a];
+  const B = slots?.[b];
+  if (!A || a === b || b < 0 || b > 8) return pins;
+  const out = {};
+  for (const [k, v] of Object.entries(pins || {})) if (v !== A.uid && v !== B?.uid) out[k] = v;
+  out[String(b + 1)] = A.uid;
+  if (B) out[String(a + 1)] = B.uid;
+  return out;
+}
+
 function motionFields(raw, out) {
   if (raw.motion && Object.hasOwn(ELEMENT_MOTIONS, raw.motion)) out.motion = raw.motion;
   const sp = num(raw.motionSpeed, 0.25, 3);

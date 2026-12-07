@@ -14,7 +14,7 @@ import SnapGuides, { snapCenter, setUserGuides } from './SnapGuides.jsx';
 import MonitorGuides, { GUIDE_TEMPLATES, withIds } from './MonitorGuides.jsx';
 import SpeedCurveEditor from './SpeedCurveEditor.jsx';
 import { copyAnim, pasteAnim, sharedMediaPatch } from '../../../shared/animClip.js';
-import { mergeMotionLibrary, libraryFile, parseLibraryFile, importMotionLibrary, cleanTags, libTags, hasTag, sortLibrary, bumpLibUse, renameLibItem, LIB_SORTS, duplicateLibItem, removeLibItem, restoreLibItem, quickSlots, pinQuickKey } from '../../../shared/motionLibrary.js';
+import { mergeMotionLibrary, libraryFile, parseLibraryFile, importMotionLibrary, cleanTags, libTags, hasTag, sortLibrary, bumpLibUse, renameLibItem, LIB_SORTS, duplicateLibItem, removeLibItem, restoreLibItem, quickSlots, pinQuickKey, swapQuickSlots } from '../../../shared/motionLibrary.js';
 import KeyframeLanes, { layerRows } from './KeyframeLanes.jsx';
 import { v1PiecesOf, pieceKeys } from '../v1Pieces.js';
 import { loadAutosave, saveAutosave, markAutosaveSubmitted, clearAutosave, packState, unpackState } from '../autosave.js';
@@ -5693,6 +5693,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     { label: 'Copiar animação (Ctrl+Alt+C)', act: () => copyAnimOf(kind, key) },
     { label: animClip ? `Colar animação de "${animClip.label}" (Ctrl+Alt+V)` : 'Colar animação (Ctrl+Alt+V)', off: !animClip, act: () => pasteAnimTo(kind, key) },
     { label: 'Salvar animação na biblioteca…', act: () => saveAnimToLib(kind, key) },
+    ...quickMenuItems(kind, key),
   ];
   const [myMotions, setMyMotions] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_my_motions') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } });
   const saveMyMotions = (list, push = true) => { setMyMotions(list); try { localStorage.setItem('rf_my_motions', JSON.stringify(list)); } catch { /* sem armazenamento */ } if (push) pushLib({ motions: list }); };
@@ -5927,7 +5928,22 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     flashNote(`Tecla ${n}: "${item.name || item.label}" aplicada.`);
     return true;
   }
+  /** Aplica um item da biblioteca numa camada específica (menu do bloco, sem trocar a seleção). */
+  function applyItemTo(item, kind, key) {
+    noteFxUse(item);
+    if (item.kind === 'myanim') { pasteAnimTo(kind, key, item.clip); return; }
+    if (item.kind === 'motion') { if (kind === 'text') updateText(key, { motion: item.id }); else patchLayer(key, { motion: item.id }); }
+    else if (kind === 'text') updateText(key, animPatch(item.preset)); // entrada + movimento + saída (só texto)
+    flashNote(`"${item.name || item.label}" aplicada.`);
+  }
+  /** Itens "Tecla N: nome" para o menu de botão direito dos blocos (só os que servem para a camada). */
+  function quickMenuItems(kind, key) {
+    const items = quickSlotsOf(fxLibrary).map((x, i) => (x && (kind === 'text' || (x.kind !== 'mymotion' && x.kind !== 'animpreset'))
+      ? { label: `Tecla ${i + 1}: ${x.name || x.label}`, act: () => applyItemTo(x, kind, key) } : null)).filter(Boolean);
+    return items.length ? [{ sep: true }, ...items] : [];
+  }
   // painel das teclas 1–9 (botão na biblioteca ou tecla 0)
+  const slotDragRef = useRef(null); // arrastar uma tecla sobre a outra no painel
   const [keysPanel, setKeysPanel] = useState(false);
   useEffect(() => {
     if (!keysPanel) return undefined;
@@ -8880,7 +8896,23 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                 {slots.map((x, i) => {
                   const ok = x && (tgtText || (tgtMedia && x.kind !== 'mymotion' && x.kind !== 'animpreset'));
                   return (
-                    <div key={i} data-key-row={i + 1} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 6px', borderRadius: 7, background: 'rgba(255,255,255,0.04)' }}>
+                    <div key={i} data-key-row={i + 1} draggable={!!x}
+                      onDragStart={(e) => { slotDragRef.current = i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i + 1)); }}
+                      onDragOver={(e) => { if (slotDragRef.current != null) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const a = slotDragRef.current;
+                        slotDragRef.current = null;
+                        if (a == null || a === i) return;
+                        const next = swapQuickSlots(quickPins, slots, a, i);
+                        setQuickPinsState(next);
+                        try { localStorage.setItem('rf_quick_pins', JSON.stringify(next)); } catch { /* sem armazenamento */ }
+                        pushLib({ pins: next });
+                        flashNote(`"${slots[a].name || slots[a].label}" agora na tecla ${i + 1}.`);
+                      }}
+                      onDragEnd={() => { slotDragRef.current = null; }}
+                      title={x ? 'Arraste para outra tecla para trocar' : undefined}
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 6px', borderRadius: 7, background: 'rgba(255,255,255,0.04)', cursor: x ? 'grab' : 'default' }}>
                       <span style={{ width: 22, height: 22, borderRadius: 5, display: 'grid', placeItems: 'center', fontWeight: 900, fontSize: 12, color: '#111', background: x?.pinned ? '#A78BFA' : x ? '#E8A020' : 'rgba(255,255,255,0.12)', flex: 'none' }}>{i + 1}</span>
                       {x ? (
                         <>
@@ -8897,7 +8929,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                   );
                 })}
               </div>
-              <div style={{ fontSize: 10.5, color: C.faint, marginTop: 8 }}>Fixar: botão direito num cartão de Movimentos ou Minhas animações → Fixar na tecla. As teclas livres ficam com as mais usadas. Tecla 0 abre/fecha.</div>
+              <div style={{ fontSize: 10.5, color: C.faint, marginTop: 8 }}>Arraste uma linha para outra tecla para trocar. Fixar: botão direito num cartão de Movimentos ou Minhas animações → Fixar na tecla. As teclas livres ficam com as mais usadas. Tecla 0 abre/fecha.</div>
             </div>
           </>
         );

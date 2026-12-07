@@ -646,7 +646,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
       log.warn('Reel VSL é para vídeo vertical 9:16; mantendo a edição normal');
     } else {
       const proofs = Array.isArray(options.vslProofs) ? options.vslProofs : [];
-      vsl = vslPlan({ segments: transcript.segments, dur: meta.duration, aspect: W / H, available: new Set(Object.keys(SFX_LIBRARY)), proofs: proofs.length });
+      vsl = vslPlan({ segments: transcript.segments, dur: meta.duration, aspect: W / H, available: new Set(Object.keys(SFX_LIBRARY)), proofs: proofs.length, theme: options.vslTheme || 'roxo' });
       // prints de prova no painel de cima da tela dividida (cabem entre y 0,15 e 0,47)
       const proofMedia = [];
       for (const [k, slot] of (vsl.proofSlots || []).entries()) {
@@ -668,7 +668,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
       if (options.captionMaxChars == null) options.captionMaxChars = 16;
       const hid = (w) => vsl.hide.some((h) => (w.start + w.end) / 2 >= h.start && (w.start + w.end) / 2 <= h.end);
       transcript = { ...transcript, segments: transcript.segments.map((sg) => (sg.words?.length ? { ...sg, words: sg.words.map((w) => (hid(w) ? { ...w, hidden: true } : w)) } : sg)) };
-      report.vsl = { splits: vsl.splits.length, punches: vsl.punches.length, texts: vsl.layers.length, elements: vsl.elements.length, sounds: vsl.sfx.length, proofs: (vsl.proofSlots || []).length };
+      report.vsl = { theme: vsl.theme, cta: vsl.cta?.text || null, splits: vsl.splits.length, punches: vsl.punches.length, texts: vsl.layers.length, elements: vsl.elements.length, sounds: vsl.sfx.length, proofs: (vsl.proofSlots || []).length };
     }
   }
 

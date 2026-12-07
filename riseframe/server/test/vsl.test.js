@@ -104,3 +104,89 @@ test('VSL com prints de prova: vão primeiro nas telas divididas com número, se
   assert.deepEqual(inSlot.map((l) => l.text), ['OS NÚMEROS'], 'só o rótulo, o print ocupa o painel');
   assert.equal(plan.proofSlots.length, 0, 'sem prints, nada muda');
 });
+
+test('VSL premium: traço sob o rótulo, sublinhado que se desenha e palavra forte respirando', async () => {
+  const { VSL_COLORS } = await import('../../shared/vslPlan.js');
+  const shapes = plan.layers.filter((l) => l.kind === 'shape' && l.reveal === 'left');
+  assert.ok(shapes.length >= plan.splits.length + 1, `traços/sublinhados: ${shapes.length}`);
+  for (const sh of shapes) assert.equal(sh.color, VSL_COLORS.destaque);
+  const star = plan.layers.find((l) => l.motion === 'pulse' && l.kind !== 'shape' && !l.group);
+  assert.ok(star, 'a palavra forte do letreiro pulsa');
+  assert.ok(star.motionAmp < 0.5, 'de leve');
+  // sem premium, nada disso
+  const plain = vslPlan({ segments: SEGS, dur: 22, available: new Set(Object.keys(SFX_LIBRARY)), premium: false });
+  assert.equal(plain.layers.filter((l) => l.reveal || l.motion || l.count).length, 0);
+  assert.equal(plain.cta, null);
+});
+
+test('VSL premium: chamada no fim vira botão pulsando, com a legenda escondida', () => {
+  assert.ok(plan.cta, 'achou "comenta aqui embaixo"');
+  assert.match(plan.cta.text, /COMENTA/);
+  const btn = plan.layers.filter((l) => l.group && l.group.startsWith('vsl-cta'));
+  assert.equal(btn.length, 2, 'botão + texto no mesmo grupo');
+  assert.ok(btn.every((l) => l.motion === 'pulse'));
+  assert.ok(btn.find((l) => l.kind === 'shape').radius === 1);
+  assert.ok(plan.hide.some((h) => h.start <= plan.cta.start && h.end >= plan.cta.end - 0.01), 'legenda some');
+  assert.ok(plan.cta.end <= 22 + 1e-6);
+  const texts = plan.layers.filter((l) => l.kind !== 'shape');
+  for (const l of texts) assert.ok(l.y >= 0.05 && l.y <= 0.8, `${l.text} y=${l.y}`);
+});
+
+test('VSL premium: número grande conta até o valor; pequeno não', () => {
+  const segs = [seg(0.2, 'olha só isso aqui'), seg(1.8, 'faturei 250 mil reais'), seg(4.6, 'em 30 dias com isso'), seg(7.5, 'são 3 passos'), seg(9.5, 'e funciona')];
+  const p = vslPlan({ segments: segs, dur: 12, available: new Set(Object.keys(SFX_LIBRARY)) });
+  const nums = p.layers.filter((l) => l.box === 'box' && /\d/.test(l.text));
+  for (const n of nums) assert.equal(!!n.count, Number(n.text.replace(/\D/g, '')) >= 10, n.text);
+});
+
+test('VSL temas: cores do tema nos textos/cards, luxo com serifa itálica no destaque', async () => {
+  const { VSL_THEMES, vslTheme } = await import('../../shared/vslPlan.js');
+  assert.deepEqual(Object.keys(VSL_THEMES), ['roxo', 'luxo', 'tech', 'dinheiro', 'vibrante']);
+  assert.equal(vslTheme('nao-existe'), VSL_THEMES.roxo);
+  for (const id of Object.keys(VSL_THEMES)) {
+    const p = vslPlan({ segments: SEGS, dur: 22, available: new Set(Object.keys(SFX_LIBRARY)), theme: id });
+    const T = VSL_THEMES[id];
+    assert.equal(p.theme, id);
+    const colors = new Set(p.layers.map((l) => l.color));
+    assert.ok(colors.has(T.destaque) && colors.has(T.apoio), `${id}: ${[...colors]}`);
+    // todas as camadas passam na validação e o render monta
+    assert.equal(cleanTextLayers(p.layers, Object.keys(CAPTION_FONTS), 400).length, p.layers.length, id);
+  }
+  const lux = vslPlan({ segments: SEGS, dur: 22, available: new Set(Object.keys(SFX_LIBRARY)), theme: 'luxo' });
+  assert.ok(lux.layers.some((l) => l.font === 'garamond' && l.fontStyle === '400i'), 'serifa itálica no destaque');
+});
+
+test('VSL temas: o fundo e a moldura são recoloridos pelo FFmpeg (conferido pelos pixels)', () => {
+  const W = 180;
+  const H = 320;
+  const avg = (filter) => {
+    const r = spawnSync(ffmpegPath, ['-v', 'error', '-loop', '1', '-t', '1', '-i', elementFile('backgrounds/vsl'),
+      '-vf', `scale=${W}:${H}${filter ? `,${filter}` : ''},format=rgb24`, '-frames:v', '1', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 24 });
+    assert.equal(r.status, 0, r.stderr.toString());
+    let R = 0; let G = 0; let B = 0;
+    for (let i = 0; i < r.stdout.length; i += 3) { R += r.stdout[i]; G += r.stdout[i + 1]; B += r.stdout[i + 2]; }
+    const n = r.stdout.length / 3;
+    return { R: R / n, G: G / n, B: B / n };
+  };
+  const roxo = avg('');
+  assert.ok(roxo.B > roxo.G && roxo.R > roxo.G, `roxo: ${JSON.stringify(roxo)}`);
+  return import('../../shared/vslPlan.js').then(({ VSL_THEMES }) => {
+    const lux = avg(VSL_THEMES.luxo.bgFilter);
+    assert.ok(Math.abs(lux.R - lux.B) < 6 && Math.abs(lux.G - lux.B) < 6, `luxo cinza/preto: ${JSON.stringify(lux)}`);
+    const tech = avg(VSL_THEMES.tech.bgFilter);
+    assert.ok(tech.B > tech.R + 5, `tech azul: ${JSON.stringify(tech)}`);
+    const din = avg(VSL_THEMES.dinheiro.bgFilter);
+    assert.ok(din.G > din.R && din.G > din.B, `dinheiro verde: ${JSON.stringify(din)}`);
+    const vib = avg(VSL_THEMES.vibrante.bgFilter);
+    assert.ok(vib.R > vib.B && vib.R > vib.G, `vibrante rosa: ${JSON.stringify(vib)}`);
+    // a câmera inteira (com a moldura recolorida, que tem transparência) monta com cada tema
+    for (const id of Object.keys(VSL_THEMES)) {
+      const parts = vslCameraParts({ W: 360, H: 640, splits: plan.splits, punches: plan.punches, hook: plan.hook, focus: { x: 0.5, y: 0.33 }, theme: id });
+      const still = (f) => ['-framerate', '10', '-loop', '1', '-t', '8', '-i', f];
+      const r = spawnSync(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=360x640:d=8:r=10',
+        ...still(elementFile('backgrounds/vsl')), ...still(elementFile('backgrounds/vsl').replace(/backgrounds[\\/]vsl\.jpg$/, 'vsl/frame.png')),
+        '-filter_complex', parts.join(';'), '-map', '[vout]', '-f', 'null', '-']);
+      assert.equal(r.status, 0, `${id}: ${r.stderr.toString().slice(0, 300)}`);
+    }
+  });
+});

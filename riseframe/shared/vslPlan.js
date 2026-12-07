@@ -11,6 +11,20 @@ import { phraseChunks, composeLines, textWidthEm } from './kinetic.js';
 import { conceptsIn } from './sceneElements.js';
 
 export const VSL_COLORS = { fundo: '#1F123D', texto: '#FFFFFF', destaque: '#8B5CF6', apoio: '#B9A3FF', acento2: '#A59CC4' };
+/**
+ * Temas do Reel VSL: cores dos textos/cards e o ajuste do fundo da câmera (`bgFilter`, filtro
+ * do FFmpeg sobre o fundo roxo e a moldura do card). `accent` = fonte da palavra de destaque
+ * (o luxo usa Garamond itálico, como revistas).
+ */
+export const VSL_THEMES = {
+  roxo: { label: 'Roxo neon', ...VSL_COLORS, bgFilter: '' },
+  luxo: { label: 'Preto e ouro (luxo)', fundo: '#0E0C08', texto: '#FFFFFF', destaque: '#D4AF37', apoio: '#F3D98B', acento2: '#BFAF83', bgFilter: 'hue=s=0,eq=brightness=-0.12:contrast=1.08',
+    accent: { font: 'garamond', fontStyle: '400i', widthFont: 'garamond-400i', tracking: 0 } },
+  tech: { label: 'Azul tech', fundo: '#0B1B3A', texto: '#FFFFFF', destaque: '#38BDF8', apoio: '#A5E3FF', acento2: '#8FB3D9', bgFilter: 'hue=h=-60' },
+  dinheiro: { label: 'Verde dinheiro', fundo: '#062A1E', texto: '#FFFFFF', destaque: '#22C55E', apoio: '#A7F3D0', acento2: '#93C7AE', bgFilter: 'hue=h=-130' },
+  vibrante: { label: 'Rosa vibrante', fundo: '#3A0D2E', texto: '#FFFFFF', destaque: '#F472B6', apoio: '#FBCFE8', acento2: '#D7A6C4', bgFilter: 'hue=h=55' },
+};
+export const vslTheme = (id) => VSL_THEMES[id] || VSL_THEMES.roxo;
 export const VSL_SWITCH = 0.45; // troca de layout (s)
 export const VSL_PUNCH = 1.06; // punch-in base da tela cheia
 export const VSL_IMPACT = 1.16; // punch seco na frase de impacto
@@ -18,6 +32,8 @@ export const VSL_IMPACT = 1.16; // punch seco na frase de impacto
 export const VSL_CARD = { x: 44 / 1080, y: 980 / 1920, w: 992 / 1080, h: 896 / 1920 };
 
 const W = (re) => new RegExp(`(?<!\\p{L})(?:${re})(?!\\p{L})`, 'iu');
+// chamada para ação no fim (comenta, segue, link…): vira botão
+const CTA = W('coment[ae]|comenta|segue|siga|me segue|link|clica|clique|salva|salve|compartilha|compartilhe|manda|chama|direct|inscreva|ativa o sininho|baixa|baixe|garanta|garante|acessa|acesse');
 const IMPACT = W('nunca|sempre|tudo|nada|ningu[eé]m|segredo|verdade|erro|pare|agora|imposs[ií]vel|absurdo|simples|exatamente|jamais|todo mundo|ningu[eé]m');
 const KICKER = {
   time: 'TEMPO', clock: 'ROTINA', money: 'DINHEIRO', spend: 'GASTOS', sale: 'VENDAS', brain: 'MENTE', idea: 'A IDEIA', think: 'PENSA COMIGO',
@@ -50,8 +66,10 @@ function leftText(text, { left, y, size, font, fontStyle, widthFont, tracking = 
  * @returns {{splits:Array<{start,end}>, punches:Array<{start,end,scale}>, hook:{end:number}|null,
  *   layers:Array, elements:Array, sfx:Array, hide:Array<{start,end}>}}
  */
-export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proofs = 0 } = {}) {
+export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proofs = 0, theme = 'roxo', premium = true } = {}) {
   const total = Number(dur) || 0;
+  const C = vslTheme(theme);
+  const themeId = VSL_THEMES[theme] ? theme : 'roxo';
   const chunks = phraseChunks(segments, 8).filter((c) => c.length);
   const layers = [];
   const elements = [];
@@ -62,7 +80,7 @@ export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proo
   const has = (id) => !available || available.has(id);
   const snd = (t, ids, volume, why) => { const id = ids.find(has); if (id) sfx.push({ t: r3(Math.max(0, t)), type: id, volume, why }); };
   const proofSlots = [];
-  if (!chunks.length || total < 4) return { splits, punches, hook: null, layers, elements, sfx, hide, proofSlots };
+  if (!chunks.length || total < 4) return { splits, punches, hook: null, layers, elements, sfx, hide, proofSlots, theme: themeId, cta: null };
 
   // 1) gancho: os primeiros ~1,5 s com cara de filmadora, depois glitch + boom
   const hookEnd = Math.min(1.6, Math.max(0.8, chunks[0][chunks[0].length - 1].end));
@@ -102,9 +120,9 @@ export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proo
     if (proofIdx.has(i)) {
       const at0 = sp.start + VSL_SWITCH * 0.6;
       layers.push(leftText(withNum(sp) ? 'OS NÚMEROS' : 'A PROVA', { left: 0.09, y: 0.115, size: 0.021, font: 'inter', fontStyle: '700', widthFont: 'inter-700', tracking: 220, aspect,
-        color: VSL_COLORS.acento2, start: r3(at0), end: r3(sp.end), animIn: 'fade', animOut: 'fade' }));
+        color: C.acento2, start: r3(at0), end: r3(sp.end), animIn: 'fade', animOut: 'fade' }));
       proofSlots.push({ start: r3(at0), end: r3(sp.end), split: i });
-    } else splitLayers({ sp, layers, elements, aspect, index: i });
+    } else splitLayers({ sp, layers, elements, aspect, index: i, C, premium });
     snd(sp.start, ['swoosh', 'whoosh', 'pr-air'], 0.5, 'troca para tela dividida');
     snd(sp.end, ['whoosh', 'swoosh', 'pr-air'], 0.45, 'volta para tela cheia');
     // legenda some na tela dividida e na troca (ela "vazaria" com o quadro encolhendo)
@@ -113,15 +131,17 @@ export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proo
 
   // 4) tela cheia: frase de impacto vira letreiro no peito (com punch seco); número vira pílula
   const inSplit = (a, b) => splits.some((sp) => a < sp.end + VSL_SWITCH + 0.2 && b > sp.start - 0.3);
+  // chamada no fim (últimos 6 s, fora da tela dividida): a última frase com verbo de ação
+  const ctaChunk = premium ? [...chunks].reverse().find((c) => c[0].start >= total - 6 && c[0].start > hookEnd + 0.3 && !inSplit(c[0].start, c[c.length - 1].end) && CTA.test(c.map(clean).join(' '))) : null;
   let lastLetter = -10;
   for (const c of chunks) {
     const s = c[0].start;
     const e = c[c.length - 1].end;
-    if (s < hookEnd + 0.3 || inSplit(s, e)) continue;
+    if (s < hookEnd + 0.3 || inSplit(s, e) || c === ctaChunk) continue;
     const text = c.map(clean).join(' ');
     if (c.length <= 6 && (IMPACT.test(text) || /!$/.test(text)) && s - lastLetter >= 5) {
       lastLetter = s;
-      letteringLayers({ c, layers, aspect, end: Math.min(e + 0.6, total) });
+      letteringLayers({ c, layers, aspect, end: Math.min(e + 0.6, total), C, premium });
       punches.push({ start: r3(s - 0.02), end: r3(e + 0.3), scale: VSL_IMPACT });
       hide.push({ start: r3(s - 0.05), end: r3(e + 0.65) });
       snd(s, ['pr-hit', 'impact', 'thud'], 0.6, 'letreiro de impacto');
@@ -132,11 +152,24 @@ export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proo
       const label = tidy(n.unit ? `${n.text} ${n.unit}` : n.text).toUpperCase();
       const size = 0.04;
       const w = textWidthEm(label, 'inter-900', 40) * size + 2 * 0.5 * size;
-      layers.push({ text: label, x: 0.5, y: 0.74, size, font: 'inter', fontStyle: '900', tracking: 40, color: VSL_COLORS.texto, align: 'center',
-        box: 'box', bg: true, bgColor: VSL_COLORS.fundo, bgOpacity: 0.86, bgMode: 'lines', pad: 0.5, radius: 1, stroke: false,
-        shadow: true, shadowColor: VSL_COLORS.destaque, shadowOpacity: 0.45, shadowDist: 0, shadowBlur: 0.012,
-        start: r3(n.words[0].start), end: r3(Math.min(e + 0.8, total)), animIn: 'pop', animOut: 'fade', _w: w });
+      layers.push({ text: label, x: 0.5, y: 0.74, size, font: 'inter', fontStyle: '900', tracking: 40, color: C.texto, align: 'center',
+        box: 'box', bg: true, bgColor: C.fundo, bgOpacity: 0.86, bgMode: 'lines', pad: 0.5, radius: 1, stroke: false,
+        shadow: true, shadowColor: C.destaque, shadowOpacity: 0.45, shadowDist: 0, shadowBlur: 0.012,
+        start: r3(n.words[0].start), end: r3(Math.min(e + 0.8, total)), animIn: 'pop', animOut: 'fade', _w: w,
+        // premium: o número CONTA até o valor (a partir de 10, para não ficar bobo em "3 passos")
+        ...(premium && Number(String(n.text).replace(/\D/g, '')) >= 10 ? { count: true } : {}) });
       hide.push({ start: r3(n.words[0].start - 0.05), end: r3(Math.min(e + 0.85, total)) });
+    }
+  }
+
+  let cta = null;
+  if (ctaChunk) {
+    const s = ctaChunk[0].start;
+    const e = Math.min(total, Math.max(ctaChunk[ctaChunk.length - 1].end + 1.2, s + 2.2));
+    cta = ctaLayers({ c: ctaChunk, layers, aspect, start: s, end: e, C });
+    if (cta) {
+      hide.push({ start: r3(s - 0.05), end: r3(e) });
+      snd(s, ['pop', 'pr-pop', 'click', 'ding'], 0.55, 'botão da chamada');
     }
   }
 
@@ -146,6 +179,7 @@ export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proo
   for (const s of sfx) if (!lean.length || s.t - lean[lean.length - 1].t >= 0.6) lean.push(s);
   const cap = Math.max(1, Math.floor(total * 0.8));
   return {
+    theme: themeId, cta,
     splits: splits.map(({ start, end }) => ({ start, end })), punches, hook, proofSlots,
     layers: layers.map(({ _w, ...l }) => l), elements, sfx: lean.slice(0, cap), hide,
   };
@@ -176,7 +210,7 @@ function hudLayers(layers, end) {
 }
 
 /** Conteúdo da tela dividida (área de cima: y 0,09–0,48). */
-function splitLayers({ sp, layers, elements, aspect, index }) {
+function splitLayers({ sp, layers, elements, aspect, index, C = VSL_COLORS, premium = false }) {
   const left = 0.09;
   const colW = 0.82 * aspect; // largura útil em frações da altura
   const at0 = sp.start + VSL_SWITCH * 0.6;
@@ -186,7 +220,10 @@ function splitLayers({ sp, layers, elements, aspect, index }) {
   // rótulo (kicker) e título: as palavras-chave da 1ª frase
   const kicker = KICKER[concept?.id] || ['PRESTA ATENÇÃO', 'O PONTO É', 'ENTENDA', 'NA PRÁTICA'][index % 4];
   layers.push(leftText(kicker, { left, y: 0.115, size: 0.021, font: 'inter', fontStyle: '700', widthFont: 'inter-700', tracking: 220, aspect,
-    color: VSL_COLORS.acento2, start: r3(at0), end: r3(end), animIn: 'fade', animOut: 'fade' }));
+    color: C.acento2, start: r3(at0), end: r3(end), animIn: 'fade', animOut: 'fade' }));
+  // premium: um traço na cor de destaque que se desenha da esquerda, embaixo do rótulo
+  if (premium) layers.push({ kind: 'shape', shape: 'rect', x: r3(left + 0.035), y: 0.133, w: 0.07, h: 0.0032, color: C.destaque, opacity: 0.95,
+    start: r3(at0 + 0.05), end: r3(end), animIn: 'fade', animOut: 'fade', reveal: 'left', animInDur: 0.5 });
   const first = composeLines(sp.chunks[0]).filter((l) => l.role !== 'small');
   const titleLines = [];
   let cur = '';
@@ -198,11 +235,15 @@ function splitLayers({ sp, layers, elements, aspect, index }) {
   }
   if (cur) titleLines.push(cur);
   const title = titleLines.slice(0, 2);
-  const longest = Math.max(...title.map((t) => textWidthEm(t, 'inter-900', -30)), 0.1);
+  // tema com fonte de destaque (luxo): a última linha do título em serifa itálica
+  const acc = premium && C.accent && title.length > 1 ? C.accent : null;
+  const fontOf = (k) => (acc && k === title.length - 1 ? acc : { font: 'inter', fontStyle: '900', widthFont: 'inter-900', tracking: -30 });
+  const longest = Math.max(...title.map((t, k) => textWidthEm(t, fontOf(k).widthFont, fontOf(k).tracking)), 0.1);
   const tSize = Math.min(0.064, colW / longest);
   title.forEach((t, k) => {
-    layers.push(leftText(t, { left, y: 0.165 + tSize * 1.05 * k + tSize * 0.5, size: tSize, font: 'inter', fontStyle: '900', widthFont: 'inter-900', tracking: -30, aspect,
-      color: k === title.length - 1 ? VSL_COLORS.apoio : VSL_COLORS.texto, start: r3(Math.max(at0, sp.chunks[0][0].start)), end: r3(end), animIn: 'palavras-desfoque', animOut: 'fade' }));
+    const f = fontOf(k);
+    layers.push(leftText(t, { left, y: 0.165 + tSize * 1.05 * k + tSize * 0.5, size: tSize, font: f.font, fontStyle: f.fontStyle, widthFont: f.widthFont, tracking: f.tracking, aspect,
+      color: k === title.length - 1 ? C.apoio : C.texto, start: r3(Math.max(at0, sp.chunks[0][0].start)), end: r3(end), animIn: 'palavras-desfoque', animOut: 'fade' }));
   });
   // card de vidro com os itens ditos depois (um por palavra-chave, cada um na sua palavra)
   const items = [];
@@ -220,8 +261,8 @@ function splitLayers({ sp, layers, elements, aspect, index }) {
   const fits = items.length > 0 && cardTop + cardH <= 0.49;
   // o card entra junto com o 1º item falado (nunca vazio na tela)
   if (fits) {
-    layers.push({ kind: 'shape', shape: 'rect', x: 0.5, y: r3(cardCy), w: 0.82, h: r3(cardH), color: VSL_COLORS.fundo, opacity: 0.8, radius: 0.18,
-      stroke: true, strokeColor: VSL_COLORS.destaque, strokeW: 0.0012, shadow: true, shadowColor: VSL_COLORS.destaque, shadowOpacity: 0.3, shadowDist: 0, shadowBlur: 0.015,
+    layers.push({ kind: 'shape', shape: 'rect', x: 0.5, y: r3(cardCy), w: 0.82, h: r3(cardH), color: C.fundo, opacity: 0.8, radius: 0.18,
+      stroke: true, strokeColor: C.destaque, strokeW: 0.0012, shadow: true, shadowColor: C.destaque, shadowOpacity: 0.3, shadowDist: 0, shadowBlur: 0.015,
       start: r3(Math.max(at0 + 0.1, items[0].words[0].start - 0.2)), end: r3(end), animIn: 'zoom', animOut: 'fade' });
   }
   if (fits) items.forEach((l, k) => {
@@ -229,7 +270,7 @@ function splitLayers({ sp, layers, elements, aspect, index }) {
     const label = `→  ${t}`;
     const size = Math.min(0.034, (0.56 * aspect) / textWidthEm(label, 'inter-700', 0));
     layers.push(leftText(label, { left: 0.14, y: cardTop + 0.025 + rowH * k + rowH / 2, size, font: 'inter', fontStyle: '700', widthFont: 'inter-700', aspect,
-      color: k === 0 ? VSL_COLORS.texto : '#E8E2FF', start: r3(Math.max(at0 + 0.15, l.words[0].start - 0.03)), end: r3(end), animIn: 'palavras-desfoque', animOut: 'fade' }));
+      color: k === 0 ? C.texto : C.apoio, start: r3(Math.max(at0 + 0.15, l.words[0].start - 0.03)), end: r3(end), animIn: 'palavras-desfoque', animOut: 'fade' }));
   });
   // objeto 3D do assunto, à direita no card (entra na palavra e flutua)
   if (concept) {
@@ -244,20 +285,62 @@ function splitLayers({ sp, layers, elements, aspect, index }) {
 }
 
 /** Letreiro empilhado no peito (tela cheia), uma linha por palavra-chave, em caixa alta. */
-function letteringLayers({ c, layers, aspect, end }) {
+function letteringLayers({ c, layers, aspect, end, C = VSL_COLORS, premium = false }) {
   const lines = composeLines(c).map((l) => ({ ...l, t: tidy(l.role === 'num' && l.unit ? `${l.text} ${l.unit}` : l.text).toUpperCase() }));
   const keys = lines.filter((l) => l.role !== 'small').slice(0, 3);
   if (!keys.length) return;
   const col = 0.8 * aspect;
-  const sized = keys.map((l) => ({ ...l, size: Math.min(0.085, col / textWidthEm(l.t, 'inter-900', -20)) }));
+  const star0 = keys.reduce((a, b) => (IMPACT.test(b.t) || b.t.length > a.t.length ? b : a));
+  // tema com fonte de destaque (luxo): a palavra forte em serifa itálica (em caixa normal)
+  const acc = premium && C.accent ? C.accent : null;
+  const look = (l) => (acc && l === star0 ? { ...acc, t: l.t.charAt(0) + l.t.slice(1).toLowerCase() } : { font: 'inter', fontStyle: '900', widthFont: 'inter-900', tracking: -20, t: l.t });
+  const sized = keys.map((l) => { const f = look(l); return { ...l, f, size: Math.min(0.085, col / textWidthEm(f.t, f.widthFont, f.tracking)) }; });
   const totalH = sized.reduce((a, l) => a + l.size * 1.02, 0);
   let y = Math.min(0.8, 0.7 - totalH / 2 + 0.06) ;
-  const star = sized.reduce((a, b) => (IMPACT.test(b.t) || b.t.length > a.t.length ? b : a));
+  const star = sized[keys.indexOf(star0)];
   for (const l of sized) {
     const h = l.size * 1.02;
-    layers.push({ text: l.t, x: 0.5, y: r3(y + h / 2), size: r3(l.size), font: 'inter', fontStyle: '900', tracking: -20, align: 'center', box: 'none', stroke: false,
-      color: l === star ? VSL_COLORS.apoio : VSL_COLORS.texto, shadow: true, shadowColor: l === star ? VSL_COLORS.destaque : '#000000', shadowOpacity: 0.6, shadowDist: 0, shadowBlur: 0.012,
-      start: r3(Math.max(0, l.words[0].start - 0.03)), end: r3(end), animIn: 'letras-subir', animOut: 'fade' });
+    const isStar = l === star;
+    layers.push({ text: l.f.t, x: 0.5, y: r3(y + h / 2), size: r3(l.size), font: l.f.font, fontStyle: l.f.fontStyle, tracking: l.f.tracking, align: 'center', box: 'none', stroke: false,
+      color: isStar ? C.apoio : C.texto, shadow: true, shadowColor: isStar ? C.destaque : '#000000', shadowOpacity: 0.6, shadowDist: 0, shadowBlur: 0.012,
+      start: r3(Math.max(0, l.words[0].start - 0.03)), end: r3(end), animIn: 'letras-subir', animOut: 'fade',
+      // premium: a palavra forte "respira" de leve enquanto está na tela
+      ...(premium && isStar ? { motion: 'pulse', motionSpeed: 0.8, motionAmp: 0.35 } : {}) });
+    // premium: sublinhado na cor de destaque que se desenha embaixo da palavra forte
+    if (premium && isStar) {
+      const w = Math.min(0.86, (textWidthEm(l.f.t, l.f.widthFont, l.f.tracking) * l.size) / aspect);
+      layers.push({ kind: 'shape', shape: 'rect', x: 0.5, y: r3(Math.min(0.8, y + h * 0.98)), w: r3(w * 0.9), h: r3(Math.max(0.004, l.size * 0.09)), color: C.destaque, opacity: 0.95, radius: 1,
+        start: r3(Math.max(0, l.words[0].start + 0.2)), end: r3(end), animIn: 'fade', animOut: 'fade', reveal: 'left', animInDur: 0.4 });
+    }
     y += h;
   }
+}
+
+/**
+ * Chamada para ação no fim: um rótulo pequeno ("ÚLTIMO PASSO") e um botão na cor de destaque
+ * com a frase de ação, pulsando de leve. Devolve { start, end, text } ou null.
+ */
+function ctaLayers({ c, layers, aspect, start, end, C }) {
+  // a frase de ação inteira (sem o conector do começo: "e", "então", "agora"…), até ~24 letras
+  const words = c.map(clean).map(tidy).filter(Boolean);
+  while (words.length > 1 && /^(e|então|entao|agora|ent[aã]o|a[ií]|bom|tá|ta|ok|só|so)$/i.test(words[0])) words.shift();
+  let label = '';
+  for (const k of words) { const n = (label ? `${label} ${k}` : k).toUpperCase(); if (n.length > 24) break; label = n; }
+  label = tidy(label || String(words[0] || '').toUpperCase().slice(0, 24));
+  if (!label) return null;
+  const size = Math.min(0.042, (0.62 * aspect) / Math.max(0.1, textWidthEm(label, 'inter-900', 20)));
+  const wText = (textWidthEm(label, 'inter-900', 20) * size) / aspect;
+  const bw = Math.min(0.9, wText + 0.14);
+  const bh = size * 2.1;
+  const cy = 0.74;
+  const group = `vsl-cta-${Math.round(start * 1000)}`;
+  const pulse = { motion: 'pulse', motionSpeed: 0.9, motionAmp: 0.6, group };
+  layers.push(leftText('ÚLTIMO PASSO', { left: 0.5 - bw / 2, y: r3(cy - bh / 2 - 0.03), size: 0.019, font: 'inter', fontStyle: '700', widthFont: 'inter-700', tracking: 220, aspect,
+    color: C.acento2, start: r3(start), end: r3(end), animIn: 'fade', animOut: 'fade' }));
+  layers.push({ kind: 'shape', shape: 'rect', x: 0.5, y: cy, w: r3(bw), h: r3(bh), color: C.destaque, opacity: 1, radius: 1,
+    shadow: true, shadowColor: C.destaque, shadowOpacity: 0.5, shadowDist: 0, shadowBlur: 0.02,
+    start: r3(start), end: r3(end), animIn: 'pop', animOut: 'fade', ...pulse });
+  layers.push({ text: label, x: 0.5, y: cy, size: r3(size), font: 'inter', fontStyle: '900', tracking: 20, color: C.fundo === '#0E0C08' ? '#0E0C08' : '#FFFFFF', align: 'center', box: 'none', stroke: false,
+    start: r3(start + 0.05), end: r3(end), animIn: 'pop', animOut: 'fade', ...pulse });
+  return { start: r3(start), end: r3(end), text: label };
 }

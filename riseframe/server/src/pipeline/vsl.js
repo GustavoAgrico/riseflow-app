@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runFfmpeg, x264Fast } from './ffmpeg.js';
 import { elementFile, ELEMENTS_DIR } from './elements.js';
-import { VSL_CARD, VSL_PUNCH, VSL_SWITCH } from '../../../shared/vslPlan.js';
+import { VSL_CARD, VSL_PUNCH, VSL_SWITCH, vslTheme } from '../../../shared/vslPlan.js';
 import { log } from '../logger.js';
 
 const f3 = (n) => Number(n).toFixed(3);
@@ -31,9 +31,12 @@ export function punchExpr(punches) {
 
 /**
  * Filtro da câmera. Entradas: 0 = vídeo, 1 = fundo roxo (imagem em loop), 2 = moldura do card.
+ * `theme` (VSL_THEMES) recolore o fundo e a moldura (ex.: luxo = preto e cinza, tech = azul).
  * @returns {string[]} partes do filter_complex terminando em [vout]
  */
-export function vslCameraParts({ W, H, splits = [], punches = [], hook = null, focus = null }) {
+export function vslCameraParts({ W, H, splits = [], punches = [], hook = null, focus = null, theme = 'roxo' }) {
+  const tf = vslTheme(theme).bgFilter;
+  const recolor = tf ? `,${tf}` : '';
   const fx = clamp(focus?.x ?? 0.5, 0.15, 0.85);
   const fy = clamp(focus?.y ?? 0.36, 0.15, 0.7);
   const K = `(${splitAmountExpr(splits)})`;
@@ -61,11 +64,11 @@ export function vslCameraParts({ W, H, splits = [], punches = [], hook = null, f
   }
   const parts = [
     `[0:v]${look.join(',')},scale=w='2*trunc(${W}*${S}/2)':h='2*trunc(${H}*${S}/2)':eval=frame,setsar=1[cam]`,
-    `[1:v]scale=${W}:${H},setsar=1,format=yuv420p[bg]`,
+    `[1:v]scale=${W}:${H},setsar=1${recolor},format=yuv420p[bg]`,
     `[bg][cam]overlay=x='round(${X})':y='round(${Y})':eval=frame:shortest=1${splits.length ? '[base]' : ',format=yuv420p[vout]'}`,
   ];
   if (splits.length) {
-    parts.push(`[2:v]scale=${W}:${H},format=rgba,split=${splits.length}${splits.map((_, i) => `[f${i}]`).join('')}`);
+    parts.push(`[2:v]scale=${W}:${H},format=rgba${tf ? `,format=yuva444p${recolor},format=rgba` : ''},split=${splits.length}${splits.map((_, i) => `[f${i}]`).join('')}`);
     let last = '[base]';
     splits.forEach((sp, i) => {
       parts.push(`[f${i}]fade=t=in:st=${f3(sp.start)}:d=${f3(VSL_SWITCH)}:alpha=1,fade=t=out:st=${f3(sp.end)}:d=${f3(VSL_SWITCH)}:alpha=1[g${i}]`);
@@ -84,7 +87,7 @@ export async function applyVslCamera(input, work, meta, plan, focus, onProgress)
   const H = meta.height;
   const dur = meta.duration;
   const fps = meta.fps || 30;
-  const parts = vslCameraParts({ W, H, splits: plan.splits, punches: plan.punches, hook: plan.hook, focus });
+  const parts = vslCameraParts({ W, H, splits: plan.splits, punches: plan.punches, hook: plan.hook, focus, theme: plan.theme });
   const script = path.join(work, 'vsl_filter.txt');
   fs.writeFileSync(script, parts.join(';\n'), 'utf8');
   const output = path.join(work, 'vsl.mp4');
@@ -94,7 +97,7 @@ export async function applyVslCamera(input, work, meta, plan, focus, onProgress)
   if (meta.hasAudio) args.push('-map', '0:a', '-c:a', 'copy');
   args.push(...x264Fast(), '-movflags', '+faststart', '-t', f3(dur), '-y', output);
   await runFfmpeg(args, { label: 'vsl', totalDuration: dur, onProgress });
-  log.ok(`Reel VSL: ${plan.splits.length} telas divididas, ${plan.punches.length} punch(es) de impacto`);
+  log.ok(`Reel VSL (${vslTheme(plan.theme).label}): ${plan.splits.length} telas divididas, ${plan.punches.length} punch(es) de impacto${plan.cta ? `, chamada "${plan.cta.text}"` : ''}`);
   return { output };
 }
 
