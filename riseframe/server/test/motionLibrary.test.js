@@ -86,3 +86,28 @@ test('biblioteca: etiquetas limpas, listadas e mantidas na mescla/arquivo', asyn
   // vai no arquivo e volta
   assert.deepEqual(parseLibraryFile(JSON.stringify(libraryFile(lib))).anims[0].tags, ['Entradas', 'Marca X']);
 });
+
+test('biblioteca: ordem (mais usadas, por último, mais novas, A–Z), contagem de uso e renomear', async () => {
+  const { sortLibrary, bumpLibUse, renameLibItem, LIB_SORTS } = await import('../../shared/motionLibrary.js');
+  const list = [anim('ma3000', 'banana'), anim('ma1000', 'Abacaxi'), anim('ma2000', 'caju')];
+  assert.deepEqual(sortLibrary(list, 'novas').map((x) => x.id), ['ma3000', 'ma2000', 'ma1000']);
+  assert.deepEqual(sortLibrary(list, 'az').map((x) => x.name), ['Abacaxi', 'banana', 'caju'], 'sem diferenciar maiúsculas');
+  assert.deepEqual(sortLibrary(list, 'padrao').map((x) => x.id), list.map((x) => x.id));
+  let used = bumpLibUse(list, 'ma1000', 10);
+  used = bumpLibUse(used, 'ma1000', 20);
+  used = bumpLibUse(used, 'ma2000', 30);
+  assert.equal(used.find((x) => x.id === 'ma1000').uses, 2);
+  assert.deepEqual(sortLibrary(used, 'uso').map((x) => x.id), ['ma1000', 'ma2000', 'ma3000']);
+  assert.deepEqual(sortLibrary(used, 'ultimo').map((x) => x.id), ['ma2000', 'ma1000', 'ma3000']);
+  // contagem vai junto na limpeza (conta/arquivo)
+  const c = cleanMotionLibrary({ anims: used });
+  assert.equal(c.anims.find((x) => x.id === 'ma1000').uses, 2);
+  assert.equal(c.anims.find((x) => x.id === 'ma1000').lastUsed, 20);
+  assert.equal(c.anims.find((x) => x.id === 'ma3000').uses, undefined);
+  // renomear: o nome e o rótulo da animação mudam; vazio não muda
+  const r = renameLibItem(used, 'ma2000', '  Caju  maduro ');
+  assert.equal(r.find((x) => x.id === 'ma2000').name, 'Caju maduro');
+  assert.equal(r.find((x) => x.id === 'ma2000').clip.label, 'Caju maduro');
+  assert.equal(renameLibItem(used, 'ma2000', '   '), used);
+  assert.ok(Object.keys(LIB_SORTS).includes('uso'));
+});

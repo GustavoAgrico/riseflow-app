@@ -50,14 +50,35 @@ export function libTags(items) {
 /** O item tem a etiqueta? (sem diferenciar maiúsculas) Puro. */
 export const hasTag = (x, tag) => (x?.tags || []).some((t) => t.toLocaleLowerCase('pt-BR') === String(tag || '').toLocaleLowerCase('pt-BR'));
 
+// ── Ordem, uso e nome dos itens ──────────────────────────────────────────────────────────
+export const LIB_SORTS = { padrao: 'Padrão', uso: 'Mais usadas', ultimo: 'Usadas por último', novas: 'Mais novas', az: 'A–Z' };
+
 /**
- * Novidades da equipe: itens compartilhados por OUTRAS pessoas depois de `seenAt` (a última vez
- * que a pessoa abriu "Da equipe"). Devolve { count, latest } (latest = o mais recente). Puro.
+ * Itens da biblioteca na ordem escolhida. `stat(x)` → { n: vezes usada, last: última vez };
+ * empate fica na ordem original (estável). "Mais novas" usa a hora de criação (no id). Puro.
  */
-export function teamNews(lib, seenAt = 0) {
-  const items = [...(lib?.anims || []), ...(lib?.motions || [])].filter((x) => !x.byMe && Number(x.at) > (Number(seenAt) || 0));
-  items.sort((a, b) => b.at - a.at);
-  return { count: items.length, latest: items[0] || null };
+export function sortLibrary(items, mode = 'padrao', stat = (x) => ({ n: x.uses || 0, last: x.lastUsed || 0 })) {
+  const list = (items || []).map((x, i) => ({ x, i, s: stat(x) || { n: 0, last: 0 } }));
+  const by = {
+    uso: (a, b) => (b.s.n || 0) - (a.s.n || 0),
+    ultimo: (a, b) => (b.s.last || 0) - (a.s.last || 0),
+    novas: (a, b) => libItemTime(b.x.id) - libItemTime(a.x.id),
+    az: (a, b) => String(a.x.name ?? a.x.label ?? '').localeCompare(String(b.x.name ?? b.x.label ?? ''), 'pt-BR', { sensitivity: 'base' }),
+  }[mode];
+  if (by) list.sort((a, b) => by(a, b) || a.i - b.i);
+  return list.map((e) => e.x);
+}
+
+/** Conta mais um uso do item `id` (vezes e quando). Devolve a lista nova. Puro. */
+export function bumpLibUse(list, id, now = Date.now()) {
+  return (list || []).map((x) => (x.id === id ? { ...x, uses: (x.uses || 0) + 1, lastUsed: now } : x));
+}
+
+/** Renomeia o item `id` (a animação leva o nome novo junto). Nome vazio não muda nada. Puro. */
+export function renameLibItem(list, id, name) {
+  const n = cleanLibName(name);
+  if (!n) return list;
+  return (list || []).map((x) => (x.id === id ? { ...x, name: n, ...(x.clip ? { clip: { ...x.clip, label: n } } : {}) } : x));
 }
 
 function motionFields(raw, out) {
@@ -112,7 +133,9 @@ export function cleanMotionLibrary(raw) {
     if (!id || !name || !v || seen.has(id)) return null;
     seen.add(id);
     const tags = cleanTags(x?.tags);
-    return { id, name, [field]: field === 'clip' ? { ...v, label: name } : v, ...(tags.length ? { tags } : {}) };
+    const uses = Math.floor(num(x?.uses, 0, 1e6) || 0);
+    const lastUsed = Math.floor(num(x?.lastUsed, 0, 1e13) || 0);
+    return { id, name, [field]: field === 'clip' ? { ...v, label: name } : v, ...(tags.length ? { tags } : {}), ...(uses ? { uses } : {}), ...(lastUsed ? { lastUsed } : {}) };
   }).filter(Boolean).slice(0, max);
   return { anims: take(raw?.anims, LIB_MAX_ANIMS, cleanAnimClip, 'clip'), motions: take(raw?.motions, LIB_MAX_MOTIONS, cleanMotionAnim, 'anim') };
 }

@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.122)
+# Avaliação de motion e interações do editor (v1.113 → v1.123)
 
 ## O que o editor já tinha
 
@@ -106,17 +106,26 @@ Também: botão direito num bloco da timeline não muda mais a seleção no cliq
 
 | Ideia | Como ficou |
 |---|---|
-| Biblioteca da equipe | Efeitos › **Da equipe**: **Criar biblioteca da equipe** dá um código de convite (XXXXX-XXXXX, sem letras que confundem); quem **Entra com código** vê, usa e adiciona animações e movimentos. Compartilhar: **⇪ equipe** nos cartões de Minhas animações/Movimentos ou botão direito num bloco → Compartilhar animação. Os cartões mostram quem compartilhou; apaga quem adicionou ou quem criou a equipe. Quem criou troca o código (o antigo para de valer); se sair, a equipe passa para quem entrou primeiro. Uma equipe por pessoa, até 50 pessoas; no máximo 20 tentativas de código a cada 10 min. `data/teamlibs.json`, copiado na nuvem. |
-| Prévia na camada selecionada | Passar o mouse num cartão de animação/movimento (Movimentos, Minhas animações, Da equipe) toca a animação no texto/forma ou mídia selecionado, na própria prévia ("Prévia: nome"), sem mudar nada; tirando o mouse, volta ao normal. |
+| ~~Biblioteca da equipe~~ | **Removida na v1.123**: o Riseframe é um editor individual — equipe, membros e convites são coisa do CRM (RiseFlow). Para passar animações a outra pessoa: Exportar/Importar arquivo. |
+| Prévia na camada selecionada | Passar o mouse num cartão de animação/movimento (Movimentos, Minhas animações) toca a animação no texto/forma ou mídia selecionado, na própria prévia ("Prévia: nome"), sem mudar nada; tirando o mouse, volta ao normal. |
 
 ## Ideias para depois — feitas na v1.122
 
 | Ideia | Como ficou |
 |---|---|
-| Aviso de novidades da equipe | De minuto em minuto (com a aba à vista) o editor busca a biblioteca da equipe; quando outra pessoa compartilha algo, aparece o aviso "Fulano compartilhou …" e a categoria **Da equipe** ganha o selo "N novas". Ao abrir a categoria, as novidades viram vistas (guardado no navegador, por equipe) e os cartões novos ficam marcados com **NOVA**. As suas próprias não contam. |
-| Pastas (etiquetas) | Botão **🏷** nos cartões de Minhas animações, Meus movimentos e Da equipe: etiquetas separadas por vírgula (até 8, ex.: "Entradas, Chamadas, Marca X"). A categoria mostra a barra **Pastas** (Todas · Entradas · 3 …) para filtrar, e a busca também procura nas etiquetas. Vão junto ao compartilhar com a equipe e no arquivo exportado. Na equipe, etiqueta quem adicionou ou quem criou a equipe. |
+| ~~Aviso de novidades da equipe~~ | **Removido na v1.123** junto com a biblioteca da equipe. |
+| Pastas (etiquetas) | Botão **🏷** nos cartões de Minhas animações e Meus movimentos: etiquetas separadas por vírgula (até 8, ex.: "Entradas, Chamadas, Marca X"). A categoria mostra a barra **Pastas** (Todas · Entradas · 3 …) para filtrar, e a busca também procura nas etiquetas. Vão junto no arquivo exportado. |
+
+## Ideias para depois — feitas na v1.123
+
+| Ideia | Como ficou |
+|---|---|
+| Ordenar e contar uso | Minhas animações e Movimentos ganharam **Ordem**: Padrão, Mais usadas, Usadas por último, Mais novas, A–Z (guardada no navegador). Cada vez que um efeito é aplicado conta um uso; o cartão mostra "3×". Nas minhas animações/movimentos o uso fica no item (vai para a conta e para o arquivo); nos prontos, no navegador. |
+| Renomear | Botão **✎** nos cartões de Minhas animações e Meus movimentos. |
+
+Também: a biblioteca da equipe saiu do editor (ver acima).
 
 ## Ideias para depois
 
-- Ordenar a biblioteca (mais usadas, mais recentes, A–Z) e contar quantas vezes cada animação foi usada.
-- Renomear itens da biblioteca (hoje é preciso salvar de novo).
+- Duplicar uma animação salva para criar variações.
+- Desfazer ao apagar um item da biblioteca (hoje pede confirmação).
