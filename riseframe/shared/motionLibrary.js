@@ -17,6 +17,49 @@ export function cleanLibName(v) {
   return String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
 }
 
+/**
+ * Etiquetas de um item ("Entradas", "Chamadas", "Marca X"): lista ou texto separado por
+ * vírgula → até 8, cada uma com até 24 letras, sem repetir (maiúsculas não contam). Puro.
+ */
+export const LIB_MAX_TAGS = 8;
+export function cleanTags(raw) {
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : [];
+  const out = [];
+  const seen = new Set();
+  for (const t of list) {
+    const n = cleanLibName(t).replace(/^#+/, '').slice(0, 24).trim();
+    const k = n.toLocaleLowerCase('pt-BR');
+    if (!n || seen.has(k)) continue;
+    seen.add(k);
+    out.push(n);
+    if (out.length >= LIB_MAX_TAGS) break;
+  }
+  return out;
+}
+/** Todas as etiquetas usadas nos itens, com quantos itens cada uma tem (mais usadas primeiro). Puro. */
+export function libTags(items) {
+  const m = new Map();
+  for (const x of items || []) for (const t of x?.tags || []) {
+    const k = t.toLocaleLowerCase('pt-BR');
+    const cur = m.get(k) || { tag: t, n: 0 };
+    cur.n++;
+    m.set(k, cur);
+  }
+  return [...m.values()].sort((a, b) => b.n - a.n || a.tag.localeCompare(b.tag, 'pt-BR'));
+}
+/** O item tem a etiqueta? (sem diferenciar maiúsculas) Puro. */
+export const hasTag = (x, tag) => (x?.tags || []).some((t) => t.toLocaleLowerCase('pt-BR') === String(tag || '').toLocaleLowerCase('pt-BR'));
+
+/**
+ * Novidades da equipe: itens compartilhados por OUTRAS pessoas depois de `seenAt` (a última vez
+ * que a pessoa abriu "Da equipe"). Devolve { count, latest } (latest = o mais recente). Puro.
+ */
+export function teamNews(lib, seenAt = 0) {
+  const items = [...(lib?.anims || []), ...(lib?.motions || [])].filter((x) => !x.byMe && Number(x.at) > (Number(seenAt) || 0));
+  items.sort((a, b) => b.at - a.at);
+  return { count: items.length, latest: items[0] || null };
+}
+
 function motionFields(raw, out) {
   if (raw.motion && Object.hasOwn(ELEMENT_MOTIONS, raw.motion)) out.motion = raw.motion;
   const sp = num(raw.motionSpeed, 0.25, 3);
@@ -68,7 +111,8 @@ export function cleanMotionLibrary(raw) {
     const v = inner(x?.[field]);
     if (!id || !name || !v || seen.has(id)) return null;
     seen.add(id);
-    return { id, name, [field]: field === 'clip' ? { ...v, label: name } : v };
+    const tags = cleanTags(x?.tags);
+    return { id, name, [field]: field === 'clip' ? { ...v, label: name } : v, ...(tags.length ? { tags } : {}) };
   }).filter(Boolean).slice(0, max);
   return { anims: take(raw?.anims, LIB_MAX_ANIMS, cleanAnimClip, 'clip'), motions: take(raw?.motions, LIB_MAX_MOTIONS, cleanMotionAnim, 'anim') };
 }

@@ -65,3 +65,24 @@ test('equipe: uma por vez — criar ou entrar em outra sai da atual', () => {
   assert.equal(T.getTeamLibrary(ana.id).team.members, 1, 'Bia saiu da primeira');
   assert.throws(() => T.createTeam(ana, '   '), /nome/);
 });
+
+test('equipe: etiquetas e novidades (o que outras pessoas compartilharam)', async () => {
+  const { teamNews } = await import('../../shared/motionLibrary.js');
+  const t = T.createTeam(ana, 'Etiquetas');
+  T.joinTeam(bia, t.team.code);
+  const a = T.addTeamItem(ana, 'anim', { name: 'Entrada A', clip, tags: 'Entradas, marca X, entradas' });
+  assert.deepEqual(a.anims[0].tags, ['Entradas', 'marca X'], 'sem repetir, sem diferenciar maiúsculas');
+  assert.equal(a.anims[0].byMe, true);
+  const b = T.addTeamItem(bia, 'motion', { name: 'Chamada', anim: { animIn: 'pop' }, tags: ['Chamadas'] });
+  // Ana vê 1 novidade (a da Bia), não a dela
+  const seen = b.anims[0].at - 1;
+  const forAna = T.getTeamLibrary(ana.id);
+  assert.deepEqual(teamNews(forAna, seen), { count: 1, latest: forAna.motions[0] });
+  assert.equal(teamNews(forAna, Date.now() + 1).count, 0, 'já viu');
+  // etiquetar: quem adicionou ou a dona; a Bia não muda as da Ana
+  assert.throws(() => T.setTeamItemTags(bia.id, forAna.anims[0].id, 'x'), /só quem adicionou/);
+  assert.deepEqual(T.setTeamItemTags(ana.id, forAna.motions[0].id, 'Chamadas, Vendas').motions[0].tags, ['Chamadas', 'Vendas'], 'a dona etiqueta tudo');
+  assert.equal(T.setTeamItemTags(ana.id, forAna.anims[0].id, '').anims[0].tags, undefined, 'vazio tira as etiquetas');
+  T.leaveTeam(bia.id);
+  T.leaveTeam(ana.id);
+});

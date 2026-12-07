@@ -797,6 +797,7 @@ export const joinTeamApi = (code) => jsonReq('POST', `${BASE}/team-library/join`
 export const leaveTeamApi = () => jsonReq('POST', `${BASE}/team-library/leave`, {});
 export const resetTeamCodeApi = () => jsonReq('POST', `${BASE}/team-library/code`, {});
 export const addTeamItemApi = (kind, item) => jsonReq('POST', `${BASE}/team-library/items`, { kind, item });
+export const setTeamItemTagsApi = (id, tags) => jsonReq('PATCH', `${BASE}/team-library/items/${encodeURIComponent(id)}`, { tags });
 export const removeTeamItemApi = (id) => jsonReq('DELETE', `${BASE}/team-library/items/${encodeURIComponent(id)}`);
 export const listTemplatesApi = () => jsonReq('GET', `${BASE}/templates`).then((d) => d.templates || []);
 export const saveTemplateApi = (t) => jsonReq('POST', `${BASE}/templates`, t);

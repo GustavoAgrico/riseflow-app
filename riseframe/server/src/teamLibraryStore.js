@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { config } from './config.js';
 import { cloudSave, onCloudReload } from './cloudSync.js';
-import { cleanAnimClip, cleanMotionAnim, cleanLibName, LIB_MAX_ANIMS, LIB_MAX_MOTIONS } from '../../shared/motionLibrary.js';
+import { cleanAnimClip, cleanMotionAnim, cleanLibName, cleanTags, LIB_MAX_ANIMS, LIB_MAX_MOTIONS } from '../../shared/motionLibrary.js';
 
 /**
  * Biblioteca da EQUIPE: animações e movimentos compartilhados entre várias contas. Quem cria
@@ -51,7 +51,8 @@ function teamOf(userId) {
 export function getTeamLibrary(userId) {
   const t = teamOf(userId);
   if (!t) return { team: null, anims: [], motions: [], updatedAt: 0 };
-  const mark = (x) => ({ id: x.id, name: x.name, ...(x.clip ? { clip: x.clip } : { anim: x.anim }), byName: x.byName, at: x.at, mine: x.by === userId || t.owner === userId });
+  // mine = pode apagar/etiquetar (quem adicionou ou quem criou a equipe); byMe = foi esta pessoa
+  const mark = (x) => ({ id: x.id, name: x.name, ...(x.clip ? { clip: x.clip } : { anim: x.anim }), ...(x.tags?.length ? { tags: x.tags } : {}), byName: x.byName, at: x.at, mine: x.by === userId || t.owner === userId, byMe: x.by === userId });
   return {
     team: { id: t.id, name: t.name, code: `${t.code.slice(0, 5)}-${t.code.slice(5)}`, members: t.members.length, memberNames: t.members.map((m) => m.name), isOwner: t.owner === userId },
     anims: t.anims.map(mark),
@@ -125,11 +126,25 @@ export function addTeamItem(user, kind, raw) {
   if (list.some((x) => JSON.stringify({ name: x.name, ...(isAnim ? { clip: x.clip } : { anim: x.anim }) }) === sig)) return getTeamLibrary(user.id); // já está lá igual
   if (list.length >= (isAnim ? LIB_MAX_ANIMS : LIB_MAX_MOTIONS)) throw err(400, 'a biblioteca da equipe está cheia — apague algum item');
   const now = Date.now();
-  list.unshift({ id: `${isAnim ? 'ta' : 'tv'}${now}${crypto.randomBytes(2).toString('hex')}`, name, ...body, by: user.id, byName: firstName(user.name || user.email), at: now });
+  const tags = cleanTags(raw?.tags);
+  list.unshift({ id: `${isAnim ? 'ta' : 'tv'}${now}${crypto.randomBytes(2).toString('hex')}`, name, ...body, ...(tags.length ? { tags } : {}), by: user.id, byName: firstName(user.name || user.email), at: now });
   if (JSON.stringify(t).length > MAX_BYTES) { list.shift(); throw err(400, 'a biblioteca da equipe ficou grande demais — apague algum item'); }
   t.updatedAt = now;
   persist();
   return getTeamLibrary(user.id);
+}
+
+/** Troca as etiquetas de um item (quem adicionou ou quem criou a equipe). */
+export function setTeamItemTags(userId, itemId, raw) {
+  const t = teamOf(userId);
+  if (!t) throw err(404, 'você não está em uma equipe');
+  const it = [...t.anims, ...t.motions].find((x) => x.id === itemId);
+  if (!it) throw err(404, 'item não encontrado');
+  if (it.by !== userId && t.owner !== userId) throw err(403, 'só quem adicionou (ou quem criou a equipe) muda as etiquetas');
+  const tags = cleanTags(raw);
+  if (tags.length) it.tags = tags; else delete it.tags;
+  persist(); // etiqueta não conta como novidade (updatedAt fica)
+  return getTeamLibrary(userId);
 }
 
 /** Apaga um item (quem adicionou ou quem criou a equipe). */

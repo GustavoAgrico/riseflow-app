@@ -72,3 +72,17 @@ test('biblioteca na conta: cada usuário a sua, limpa e guardada no disco', () =
   const big = { anims: Array.from({ length: 80 }, (_, i) => ({ id: `ma${i}`, name: `a${i}`, clip: { ...clip, kf: { pos: Array.from({ length: 160 }, (__, j) => ({ t: j * 0.05, v: [0.1234 + j / 1000, 0.5678], cb: [0.123, 0.456, 0.789, 0.987], so: [0.1111, -0.2222], si: [-0.1111, 0.2222] })) } } })) };
   assert.throws(() => store.saveMotionLibrary('u1', big), /grande demais/);
 });
+
+test('biblioteca: etiquetas limpas, listadas e mantidas na mescla/arquivo', async () => {
+  const { cleanTags, libTags, hasTag } = await import('../../shared/motionLibrary.js');
+  assert.deepEqual(cleanTags(' #Entradas , chamadas,ENTRADAS,, '), ['Entradas', 'chamadas']);
+  assert.equal(cleanTags(Array.from({ length: 20 }, (_, i) => `t${i}`)).length, 8);
+  assert.equal(cleanTags('x'.repeat(60))[0].length, 24);
+  const lib = cleanMotionLibrary({ anims: [{ ...anim('ma1'), tags: 'Entradas, Marca X' }, { ...anim('ma2', 'B'), tags: ['entradas'] }, anim('ma3', 'C')] });
+  assert.deepEqual(lib.anims[0].tags, ['Entradas', 'Marca X']);
+  assert.equal(lib.anims[2].tags, undefined);
+  assert.deepEqual(libTags(lib.anims), [{ tag: 'Entradas', n: 2 }, { tag: 'Marca X', n: 1 }]);
+  assert.ok(hasTag(lib.anims[1], 'ENTRADAS'));
+  // vai no arquivo e volta
+  assert.deepEqual(parseLibraryFile(JSON.stringify(libraryFile(lib))).anims[0].tags, ['Entradas', 'Marca X']);
+});

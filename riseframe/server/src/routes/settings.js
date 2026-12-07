@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { getSettings, saveSettings } from '../auth/settings.js';
 import { getMotionLibrary, saveMotionLibrary } from '../motionLibraryStore.js';
-import { getTeamLibrary, createTeam, joinTeam, leaveTeam, resetTeamCode, addTeamItem, removeTeamItem } from '../teamLibraryStore.js';
+import { getTeamLibrary, createTeam, joinTeam, leaveTeam, resetTeamCode, addTeamItem, removeTeamItem, setTeamItemTags } from '../teamLibraryStore.js';
 import { requireAuth } from './auth.js';
 import { config, capabilities } from '../config.js';
 import { cloudStatus, cloudSyncNow } from '../cloudSync.js';
@@ -93,6 +93,7 @@ settingsRouter.post('/team-library/join', requireAuth, (req, res) => {
 settingsRouter.post('/team-library/leave', requireAuth, (req, res) => send(res, () => leaveTeam(req.user.id)));
 settingsRouter.post('/team-library/code', requireAuth, (req, res) => send(res, () => resetTeamCode(req.user.id)));
 settingsRouter.post('/team-library/items', requireAuth, (req, res) => send(res, () => addTeamItem(req.user, req.body?.kind === 'motion' ? 'motion' : 'anim', req.body?.item)));
+settingsRouter.patch('/team-library/items/:id', requireAuth, (req, res) => send(res, () => setTeamItemTags(req.user.id, String(req.params.id || ''), req.body?.tags)));
 settingsRouter.delete('/team-library/items/:id', requireAuth, (req, res) => send(res, () => removeTeamItem(req.user.id, String(req.params.id || ''))));
 
 // POST /api/settings/cloud/sync (admin) → sobe tudo para o Supabase agora e mostra o resultado
