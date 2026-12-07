@@ -147,7 +147,7 @@ export function visualLayerParts(vis, { W, H, fps, dur }) {
   let vlast = '[0:v]';
   vis.forEach((m0, i) => {
     // Quadros-chave (Propriedades): posição/escala animadas deixam a camada livre (PiP).
-    const kf = cleanLayerKf(m0.kf);
+    const kf = cleanLayerKf(m0.kf, undefined, { curves: true });
     const m = kf && (kf.pos || kf.scale) && m0.mode !== 'pip'
       ? { ...m0, mode: 'pip', scale: 1, cx: m0.cx ?? 0.5, cy: m0.cy ?? 0.5 } : m0;
     const out = i === vis.length - 1 ? '[vout]' : `[v${i}]`;

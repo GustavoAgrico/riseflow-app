@@ -65,8 +65,22 @@ test('quem fala: tomadas têm duração mínima', () => {
 
 test('expressão em degraus: valor fixo em cada tomada, com trava', () => {
   const e = buildStepExpr([{ t: 0, val: 100 }, { t: 6, val: 2400 }, { t: 12, val: 120 }], 0, 2333);
-  assert.equal(e, 'if(lt(t,6),100,if(lt(t,12),2333,120))');
+  assert.equal(e, '100+(2233)*gte(t,6)+(-2213)*gte(t,12)');
+  const at = (t) => new Function('t', 'gte', `return ${e};`)(t, (a, b) => (a >= b ? 1 : 0)); // eslint-disable-line no-new-func
+  assert.equal(at(0), 100);
+  assert.equal(at(5.9), 100);
+  assert.equal(at(6), 2333, 'troca exatamente no instante da tomada, com trava');
+  assert.equal(at(12), 120);
+  assert.equal(at(99), 120);
   assert.equal(buildStepExpr([{ t: 0, val: 50 }], 0, 10), '10');
+});
+
+test('degraus com muitas tomadas (podcast longo): o FFmpeg aceita a expressão', () => {
+  const steps = Array.from({ length: 400 }, (_, i) => ({ t: +(i * 1.5).toFixed(1), val: i % 2 ? 1330.5 : 249.7 }));
+  const e = buildStepExpr(steps, 0, 1400);
+  assert.ok(!e.includes('if('));
+  const r = spawnSync(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=1920x1080:d=0.2:r=10', '-vf', `crop=608:1080:x='${e}':y=0`, '-f', 'null', '-']);
+  assert.equal(r.status, 0, r.stderr.toString().slice(0, 300));
 });
 
 test('tela dividida: cada metade recortada no rosto da pessoa, dentro do quadro', () => {

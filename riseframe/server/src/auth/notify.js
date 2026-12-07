@@ -11,32 +11,13 @@ export function normalizePhone(phone) {
   return d.length >= 12 && d.length <= 13 ? d : '';
 }
 
-export const whatsappReady = () => Boolean(config.billing.whatsapp.url && config.billing.whatsapp.key);
-
-/** Link wa.me com a mensagem pronta (para o admin mandar na mão quando não há envio automático). */
+/**
+ * Link wa.me com a mensagem pronta (o admin manda na mão pelo próprio WhatsApp). O Riseframe
+ * não envia WhatsApp sozinho: é independente do RiseFlow (CRM) e não usa o servidor dele.
+ */
 export function waLink(phone, text) {
   const n = normalizePhone(phone);
   return n ? `https://wa.me/${n}?text=${encodeURIComponent(text)}` : '';
-}
-
-/** Envia um WhatsApp pelo servidor do RiseFlow (Baileys). Retorna true se enviou. */
-export async function sendWhatsApp(phone, text) {
-  const { url, key, sessionUserId } = config.billing.whatsapp;
-  const number = normalizePhone(phone);
-  if (!url || !key || !number) return false;
-  try {
-    const r = await fetch(`${url}/send/text`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: key },
-      body: JSON.stringify({ userId: sessionUserId || undefined, number, text }),
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!r.ok) throw new Error(`WhatsApp respondeu ${r.status}`);
-    return true;
-  } catch (err) {
-    log.warn(`WhatsApp para ${number.slice(0, 6)}… falhou: ${err.message}`);
-    return false;
-  }
 }
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -52,31 +33,24 @@ export function emailHtml(title, paragraphs, button) {
   </div>`;
 }
 
-/** Avisa o cliente por e-mail e WhatsApp (o que estiver configurado). */
-export async function notifyUser({ email, phone }, { subject, text, html }) {
-  const [mail, wa] = await Promise.all([
-    email ? sendMail({ to: email, subject, text, html }) : false,
-    phone ? sendWhatsApp(phone, text) : false,
-  ]);
-  return { email: mail, whatsapp: wa };
+/** Avisa o cliente por e-mail (se estiver configurado). */
+export async function notifyUser({ email }, { subject, text, html }) {
+  return { email: email ? await sendMail({ to: email, subject, text, html }) : false };
 }
 
 /**
- * Avisa os admins (e-mails de ADMIN_EMAILS e ADMIN_WHATSAPP). Devolve o resultado de cada
- * envio — { email: [{ to, ok, error }], whatsapp } — para o admin ver se o aviso saiu.
+ * Avisa os admins (e-mails de ADMIN_EMAILS). Devolve o resultado de cada envio —
+ * { email: [{ to, ok, error }] } — para o admin ver se o aviso saiu.
  */
 export async function notifyAdmins({ subject, text, html }) {
   const emails = config.billing.adminEmails;
-  const [mail, whatsapp] = await Promise.all([
-    Promise.all(emails.map(async (to) => {
+  const mail = await Promise.all(emails.map(async (to) => {
       try {
         const ok = await sendMail({ to, subject, text, html }, { throwOnError: true });
         return { to, ok };
       } catch (err) {
         return { to, ok: false, error: err.message };
       }
-    })),
-    config.billing.adminWhatsapp ? sendWhatsApp(config.billing.adminWhatsapp, text) : null,
-  ]);
-  return { email: mail, whatsapp };
+    }));
+  return { email: mail };
 }

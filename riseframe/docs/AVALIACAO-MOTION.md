@@ -1,0 +1,203 @@
+# Avaliação de motion e interações do editor (v1.113 → v1.132)
+
+## O que o editor já tinha
+
+| Área | Recursos |
+|---|---|
+| Mídias (imagens, vídeos, stickers) | quadros-chave de posição/escala/rotação/opacidade com Linear, Bezier, Ease In/Out e Manter; 18 movimentos contínuos; entradas animadas; chroma key |
+| Vídeo principal | Transformar com quadros-chave, zooms de câmera nos momentos, velocidade, congelar quadro |
+| Textos e formas | entrada e saída (0,35 s fixos), animações por letra/palavra, máquina de escrever, contador, revelação de forma por um lado |
+| Biblioteca | Títulos, Transições, Componentes gráficos, Fontes animadas, Sons e efeitos de vídeo, com prévia ao passar o mouse, favoritos e arrastar para a timeline |
+| Motion automático | cenas de motion por prompt, motion explicativo, kinetic, texto atrás da pessoa |
+
+## Lacunas encontradas
+
+1. **Textos e formas não tinham quadros-chave.** É onde está quase todo o motion (títulos,
+   componentes, chamadas), mas só as mídias animavam posição/escala/rotação/opacidade.
+2. **Sem movimento contínuo em textos e formas** (flutuar, pulsar, balançar…), que já existia
+   para os stickers.
+3. **Duração da entrada/saída fixa em 0,35 s** para todo texto e forma.
+4. **Modelos de várias camadas soltos:** um título da biblioteca virava 3–4 camadas que
+   precisavam ser movidas uma a uma (na prévia e na timeline).
+5. **Prévia dos textos aos pulos ao tocar:** o tempo dos textos andava ~4 vezes por segundo
+   (as mídias já seguiam o relógio do vídeo a cada quadro).
+
+## O que foi feito
+
+- `shared/textMotion.js`: quadros-chave (mesmas interpolações das mídias, valor absoluto da
+  propriedade), movimento contínuo (os 18 das mídias, com velocidade e intensidade) e duração da
+  entrada/saída — contas únicas para prévia e render.
+- Render (`server/src/pipeline/texts.js`): texto/forma com motion é desenhado em fatias de 1/15 s,
+  cada uma com a pose interpolada (`\move`, `\t`, `\fade`, `\org`). Entrada/saída, letras,
+  palavras, máquina de escrever, sombra, caixa, revelação e câmera das formas continuam funcionando
+  junto. Testes conferem pelos pixels do vídeo final: posição, escala, opacidade, giro e duração.
+- Propriedades do texto e da forma: cronômetro (◆) em Posição/Escala/Rotação/Opacidade — mexer no
+  valor ou arrastar na prévia grava o quadro no playhead; seção **Movimento** (contínuo,
+  velocidade, intensidade, entrada e saída em segundos, desagrupar).
+- Biblioteca: categoria **Movimentos** — aplica no texto/forma/mídia selecionado (ou cria um texto).
+- Modelos da biblioteca entram **agrupados**: arrastar na prévia ou na timeline move o grupo.
+- Timeline: blocos de texto mostram os quadros-chave (◆), o movimento (∿) e o grupo (⧉).
+- Prévia dos textos segue o relógio do vídeo a cada quadro.
+
+## Próximos passos — feitos na v1.114
+
+| # | Passo | Como ficou |
+|---|---|---|
+| 1 | Faixa de quadros-chave dos textos na timeline | Os ◆ do bloco de texto/forma podem ser **arrastados no tempo** (todos os quadros daquele instante andam juntos); clique vai até o quadro; **botão direito** escolhe a suavização (Linear, Bezier, Ease In/Out, Manter) ou apaga. |
+| 2 | Caminho de movimento na prévia | Texto/forma selecionado com 2+ quadros de posição mostra a **trajetória tracejada** (com as curvas de cada trecho) e os pontos dos quadros; arrastar um ponto muda aquele quadro. |
+| 3 | Animações completas + Meus movimentos | Biblioteca → Movimentos ganhou 10 **animações completas** (entrada + movimento + saída com durações) num clique; na seção Movimento, **★ Salvar como meu movimento** guarda a combinação do texto (fica no topo da categoria, com ✕ para apagar). |
+| 4 | Seleção múltipla e alinhamento | **Shift+clique** na prévia ou na timeline põe/tira camadas da seleção; arrastar uma move todas (na tela e no tempo). As Propriedades mostram a barra: mesma coluna, mesma linha, centralizar o conjunto e distribuir (3+). Com quadros-chave de posição, o alinhamento grava um quadro no playhead. |
+| 5 | Sincronizar com a fala/batida | Seção Movimento → **No ritmo**: *Pulsar nas palavras* (quadros de escala no começo de cada palavra falada dentro do texto) e *Pulsar na batida* (nos picos do áudio). Até 160 quadros por texto. |
+| 6 | Aparar a ponta esquerda | Os quadros-chave do texto ficam no mesmo instante do vídeo ao aparar o começo (`shiftKf`), como nas mídias. |
+
+Contas novas em `shared/textMotion.js` (`ANIM_PRESETS`, `animPatch`, `beatTimes`, `pulseScaleKeys`,
+`alignLayers`, `motionPath`), com testes em `server/test/textMotion.test.js`.
+
+## Ideias para depois — feitas na v1.115
+
+| Ideia | Como ficou |
+|---|---|
+| Laço na prévia | Com **Shift apertado, arrastar no vazio da prévia** desenha um retângulo; as camadas tocadas entram na seleção (somam às que já estavam). Sem Shift a prévia continua igual. |
+| Alças de curva no caminho | **Duplo clique** num ponto do caminho liga/desliga a curva (no meio, alças suaves na direção anterior → próximo; na ponta, uma alça inclinada). Arrastar a alça curva o caminho; a do outro lado espelha (com **Alt**, só aquele lado, fazendo quina). O render segue a mesma Bezier (`kfValue`) — conferido pelos pixels. |
+| Editar várias juntas | Com várias selecionadas, mudar cor, fonte, tamanho, estilo ou movimento nas Propriedades vale para todas **do mesmo tipo** (texto ou forma). Posição, texto, tempo e quadros-chave continuam de cada uma (`sharedPatch`). |
+
+Também: um clique numa camada da prévia já a seleciona (antes só arrastando).
+
+## Ideias para depois — feitas na v1.116
+
+| Ideia | Como ficou |
+|---|---|
+| Caminho curvo nas mídias | Imagens e vídeos sobrepostos (PiP) com 2+ quadros de posição mostram o mesmo caminho na prévia, com pontos e alças. O render faz a curva na expressão do FFmpeg (`kfExpr`: Bezier cúbica como polinômio em q, sem aninhar mais) — conferido avaliando a expressão contra a prévia e pelos pixels de um vídeo renderizado. |
+| Laço na timeline | Arrastar no vazio **só dentro da faixa TEXTOS** seleciona os blocos tocados (troca a seleção; com Shift soma). Uma caixa que pega outras faixas continua escolhendo um trecho de tempo, como antes. |
+
+## Ideias para depois — feitas na v1.117
+
+| Ideia | Como ficou |
+|---|---|
+| Gráfico de velocidade | Botão direito num ◆ (blocos de texto na timeline ou faixas de quadros das mídias no Controle de efeitos) → **Gráfico de velocidade…**: curva de valor com duas alças, gráfico da velocidade embaixo, bolinha mostrando o ritmo e curvas prontas (Constante, Suave, Acelera, Freia, Forte, Passa e volta, Recua e vai). Vale para o trecho que sai do quadro. Guardada como `cb` ([x1, y1, x2, y2], como o cubic-bezier do CSS); prévia e render de textos usam `speedCurveAt`; nas mídias, a expressão do FFmpeg soma 16 retas (sem aninhar) — conferido contra a prévia e pelos pixels. |
+| Seleção mista (mídias + textos) | Shift+clique em imagens/vídeos (prévia ou timeline) entra na mesma seleção dos textos/formas; o laço da prévia também pega mídias livres. Arrastar uma move todas na tela (as outras seguem o deslocamento a partir de onde estavam) e no tempo; alinhar/distribuir vale para todas. |
+
+Também: o ◆ no começo de um bloco de texto ficava embaixo da alça de aparar e não dava para clicar — agora fica por cima.
+
+## Ideias para depois — feitas na v1.118
+
+| Ideia | Como ficou |
+|---|---|
+| Editar várias mídias juntas | Com várias imagens/vídeos selecionados, mudar giro, escala, opacidade, mistura, cor, volume, movimento ou entrada/saída nas Propriedades vale para todos (`sharedMediaPatch` deixa de fora posição, tempo, recorte e arquivo). |
+| Copiar e colar animação | Botão direito num bloco de texto/forma ou de mídia (ou os botões **Copiar animação** / **Colar animação** nas Propriedades). Vão os quadros-chave com as curvas de velocidade e as alças do caminho, o movimento contínuo e — entre camadas do mesmo tipo — a entrada/saída. Colar é **relativo**: o caminho fica em volta de onde a camada de destino está parada, a escala vira proporção da dela e o giro soma ao dela; quadros além do fim são cortados com um quadro no fim. Com seleção múltipla, cola em todas. A animação copiada fica guardada no navegador (`shared/animClip.js`). |
+
+Também: botão direito num bloco da timeline não muda mais a seleção no clique (antes, com uma mídia selecionada, a barra dela sumia, a timeline subia e o menu abria para o bloco de baixo).
+
+## Ideias para depois — feitas na v1.119
+
+| Ideia | Como ficou |
+|---|---|
+| Atalhos de animação | **Ctrl+Alt+C** copia e **Ctrl+Alt+V** cola a animação da camada selecionada (texto, forma ou mídia; com seleção múltipla, cola em todas). Usa o código da tecla, então funciona também no teclado ABNT (onde Ctrl+Alt é o AltGr). Aparecem nos menus e na lista de atalhos. |
+| Biblioteca de animações | **◆ Salvar animação** (Propriedades do texto/forma e da mídia, ou botão direito no bloco) guarda a animação inteira com um nome em **Efeitos › Minhas animações**. O cartão mostra o caminho e, ao passar o mouse, um "Aa" fazendo a animação. Clicar/arrastar aplica na camada selecionada (colar relativo) ou cria um texto novo com ela; ✕ apaga. Fica no navegador (`rf_my_anims`). |
+
+## Ideias para depois — feitas na v1.120
+
+| Ideia | Como ficou |
+|---|---|
+| Biblioteca na conta | "Minhas animações" e "Meus movimentos" ficam na conta (`GET/PUT /api/motion-library`, `data/motionlib.json`, copiado na nuvem com as contas). Ao abrir o editor, a biblioteca da conta é mesclada com a do navegador: a conta manda; o que foi criado sem conexão entra; o que foi apagado em outro computador não volta. Cada mudança é gravada na conta (o navegador guarda uma cópia para quando estiver sem conexão). Limpeza igual no navegador e no servidor (`shared/motionLibrary.js`). |
+| Exportar/importar | Em Efeitos › Minhas animações (e Movimentos): **Exportar biblioteca** baixa um `.json` com tudo; **Importar…** junta um arquivo exportado — o que já existe igual não repete, id repetido ganha id novo e arquivo errado dá um aviso claro. |
+
+## Ideias para depois — feitas na v1.121
+
+| Ideia | Como ficou |
+|---|---|
+| ~~Biblioteca da equipe~~ | **Removida na v1.123**: o Riseframe é um editor individual — equipe, membros e convites são coisa do CRM (RiseFlow). Para passar animações a outra pessoa: Exportar/Importar arquivo. |
+| Prévia na camada selecionada | Passar o mouse num cartão de animação/movimento (Movimentos, Minhas animações) toca a animação no texto/forma ou mídia selecionado, na própria prévia ("Prévia: nome"), sem mudar nada; tirando o mouse, volta ao normal. |
+
+## Ideias para depois — feitas na v1.122
+
+| Ideia | Como ficou |
+|---|---|
+| ~~Aviso de novidades da equipe~~ | **Removido na v1.123** junto com a biblioteca da equipe. |
+| Pastas (etiquetas) | Nos cartões de Minhas animações e Meus movimentos (menu **⋯** → Etiquetas): etiquetas separadas por vírgula (até 8, ex.: "Entradas, Chamadas, Marca X"). A categoria mostra a barra **Pastas** (Todas · Entradas · 3 …) para filtrar, e a busca também procura nas etiquetas. Vão junto no arquivo exportado. |
+
+## Ideias para depois — feitas na v1.123
+
+| Ideia | Como ficou |
+|---|---|
+| Ordenar e contar uso | Minhas animações e Movimentos ganharam **Ordem**: Padrão, Mais usadas, Usadas por último, Mais novas, A–Z (guardada no navegador). Cada vez que um efeito é aplicado conta um uso; o cartão mostra "3×". Nas minhas animações/movimentos o uso fica no item (vai para a conta e para o arquivo); nos prontos, no navegador. |
+| Renomear | Nos cartões de Minhas animações e Meus movimentos (hoje pelo menu **⋯**). |
+
+Também: a biblioteca da equipe saiu do editor (ver acima).
+
+## Ideias para depois — feitas na v1.124
+
+| Ideia | Como ficou |
+|---|---|
+| Duplicar | Menu **⋯** (ou botão direito) nos cartões de Minhas animações e Meus movimentos → **Duplicar**: a cópia "… (cópia)" fica logo depois do original, com as mesmas etiquetas e sem a contagem de uso — para renomear, etiquetar ou aplicar e salvar uma variação. |
+| Desfazer ao apagar | Apagar (✕ ou menu) não pede mais confirmação: aparece a barra **"… apagada. Desfazer"** por 10 s, e o item volta no mesmo lugar, com etiquetas e contagem. |
+
+O menu **⋯** reúne Renomear, Duplicar, Etiquetas e Apagar (no lugar dos botões ✎ e 🏷); 🏷 aparece no cartão quando ele tem etiquetas.
+
+## Ideias para depois — feitas na v1.125
+
+| Ideia | Como ficou |
+|---|---|
+| Prévia ampliada | Botão **⤢** nos cartões de Movimentos e Minhas animações (ou menu ⋯ → **Ver maior…**): abre um palco no formato do projeto com "Seu texto aqui" fazendo a animação, desenhado pelo mesmo `StageLayers` da prévia do editor (entrada, letras, quadros-chave, curvas e movimento iguais ao vídeo). Repete sozinho, dá para pausar e arrastar o tempo; **Aplicar na camada selecionada** (ou Colocar no playhead). Esc fecha. |
+| Atalhos 1–9 | Com um texto/forma ou mídia selecionado, as teclas **1–9** aplicam as animações/movimentos mais usados (contagem de uso). O número aparece no canto do cartão; entradas/saídas de texto avisam se a camada for mídia. Também na lista de atalhos. |
+
+## Ideias para depois — feitas na v1.126
+
+| Ideia | Como ficou |
+|---|---|
+| Prévia sobre o vídeo de verdade | A prévia ampliada usa o **quadro atual do vídeo** como fundo (botão **Fundo: vídeo / vazio**) e, com um texto selecionado, mostra a animação **nele mesmo** (visual e lugar), em vez do texto de exemplo. Sem quadro disponível, fica o palco vazio. |
+| Fixar teclas 1–9 | Botão direito em qualquer cartão de animação/movimento (ou menu ⋯ das suas) → **Fixar na tecla (1–9)…** / **Soltar da tecla N**. Fixadas ficam com 📌 e cor roxa no cartão; as teclas livres continuam com as mais usadas. |
+
+## Ideias para depois — feitas na v1.127
+
+| Ideia | Como ficou |
+|---|---|
+| Teclas fixadas na conta | As fixações das teclas 1–9 vão para a conta junto da biblioteca (`pins` em `/api/motion-library`) e valem em qualquer computador; o navegador guarda uma cópia para quando estiver sem conexão. Na primeira vez, as do navegador sobem para a conta. |
+| Painel das teclas | Botão **Teclas 1–9** na biblioteca (ou tecla **0**): lista as 9 teclas com o nome, o tipo, quantas vezes foi usada e se é fixada ou "mais usada"; **Aplicar** na camada selecionada, **⤢** ver maior e **Soltar**. Esc ou 0 fecha. |
+
+## Ideias para depois — feitas na v1.128
+
+| Ideia | Como ficou |
+|---|---|
+| Arrastar para trocar as teclas | No painel **Teclas 1–9**, arraste uma linha para outra tecla: as duas trocam de lugar e ficam fixadas (`swapQuickSlots`); arrastar para uma tecla livre só muda de lugar. |
+| Teclas no botão direito dos blocos | O menu do bloco de texto/forma e de mídia mostra "Tecla N: nome" (só as que servem para a camada) e aplica direto naquela camada. |
+
+## Reel VSL premium (v1.128)
+
+- **Estilos**: Roxo neon, **Preto e ouro (luxo)**, Azul tech, Verde dinheiro e Rosa vibrante (`VSL_THEMES`), escolhidos no assistente de criação. O tema muda as cores dos textos, do card de vidro e do botão, e **recolore o fundo e a moldura da tela dividida** no FFmpeg (conferido pelos pixels). O luxo usa Garamond itálico dourado na palavra de destaque.
+- **Acabamento**: traço na cor de destaque que se desenha sob o rótulo da tela dividida; sublinhado que se desenha embaixo da palavra forte do letreiro, que "respira" de leve; números a partir de 10 **contam** até o valor.
+- **Chamada no fim**: se a pessoa pede ação nos últimos 6 s ("comenta aqui embaixo", "segue", "link na bio"…), vira um **botão** na cor do tema, pulsando, com "ÚLTIMO PASSO" em cima, a legenda escondida e um "pop".
+- Tudo planejado em `shared/vslPlan.js` (`premium: false` volta ao visual anterior); testes em `server/test/vsl.test.js`.
+
+## Ideias para depois — feitas na v1.129
+
+| Ideia | Como ficou |
+|---|---|
+| Barra de progresso no topo | O VSL já sai com uma barra fina no topo: trilho claro e preenchimento na cor de destaque, que cresce sem parar do começo ao fim (pedaços que se desenham da esquerda, um depois do outro, sem passar do fim do vídeo). Conferido pela conta (`progressAt`) e pela prévia (`shapeFrame`). |
+| Trocar o estilo do VSL no editor | Na aba **Texto** aparece **Estilo do VSL** quando o projeto tem um VSL (`detectVslTheme`): um clique recolore textos, formas, botão e barra no novo tema e troca a fonte de destaque (Garamond itálico no luxo) — `restyleVsl`, com desfazer. Ali também se liga/desliga a barra de progresso. O fundo da tela dividida muda ao gerar o vídeo de novo. |
+
+## Ideias para depois — feitas na v1.130
+
+| Ideia | Como ficou |
+|---|---|
+| VSL montado no editor (e o fundo trocado sem gerar de novo) | Antes, ao abrir um VSL pronto na timeline, o editor abria o vídeo original sem nada do VSL — o painel "Estilo do VSL" não aparecia para ninguém. Agora a aba **Gráficos** tem o card **🎬 Reel VSL** (Montar / Refazer / Tirar, com os 5 estilos), e o vídeo criado como VSL já abre montado. A câmera vira **quadros-chave do vídeo principal** (`vslCameraKeys`: punch a partir do rosto, punch seco em "Manter", troca suave de 0,45 s), o **fundo** vai na faixa "por baixo", a **moldura do card** entra por cima com fade em cada tela dividida e o gancho ganha preto e branco + glitch (`vslEditorParts`). Trocar o estilo troca também o fundo e a moldura (arquivos já recoloridos por estilo, `vslAssets`). A prévia é o vídeo final; conferido pelos pixels do vídeo exportado (`server/test/vslEditor.test.js`). A câmera do VSL automático passou a mover o centro do vídeo em linha reta na troca — a mesma conta dos quadros-chave (testada instante a instante). |
+| Marcas de capítulo na barra | Cada tela dividida vira um tracinho claro na barra de progresso, por cima do preenchimento (também ao religar a barra no editor). |
+
+## Ideias para depois — feitas na v1.131
+
+| Ideia | Como ficou |
+|---|---|
+| Prints de prova no VSL do editor | O card **Reel VSL** tem **Prints de prova** (até 8): **Enviar prints** ou **Da biblioteca**; os do assistente de criação já vêm marcados. Entram no painel de cima da tela dividida, primeiro onde a pessoa cita números, com a mesma conta de tamanho e posição do automático (`vslProofMedia`, usada também em `server/src/pipeline/index.js`). |
+| Rosto na posição do card | O VSL do editor usa o rosto achado no vídeo (`/api/jobs/:id/subject`, o mesmo do automático) para enquadrar a pessoa no card e para o ponto do punch; foco arrastado à mão na tela dividida decide. O VSL marcado no assistente espera essa busca (até 8 s) antes de montar. Sem rosto, usa o centro e avisa. |
+
+## Ideias para depois — feitas na v1.132
+
+| Ideia | Como ficou |
+|---|---|
+| Arrastar a pessoa dentro do card | No card **Reel VSL**, **Pessoa no card** mostra o card com o quadro do vídeo: arraste e só as telas divididas mudam (a tela cheia e o punch continuam iguais), sem refazer nada e sem deixar borda no card (`nudgeVslSplit`, `vslSplitBounds`). **Todas as telas divididas** ou **Só esta** (a do playhead; ao arrastar fora de uma, o playhead vai para a 1ª). |
+| Escolher a tela de cada print | Com o VSL montado, cada print ganha um seletor **automático / tela 1 (0:03) / tela 2…**; **Refazer o VSL** coloca cada um onde pediu e os automáticos nas melhores telas que sobraram (`vslPlan({ proofSplits })`; cada vaga leva o número do print, `slot.proof`). |
+
+## Ideias para depois
+
+- VSL no editor: guardar os prints e as escolhas de tela no projeto (hoje ficam na sessão do editor).
+- VSL: a pessoa no card também por tela dividida direto no palco (arrastando no próprio vídeo).

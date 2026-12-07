@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { VSL_THEMES } from '../../../shared/vslPlan.js';
 import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -527,7 +528,7 @@ function sanitizeUserMedia(raw) {
       ...(Math.abs(Number(m.rot) || 0) > 0.05 ? { rot: clampNum(m.rot, -180, 180, 0) } : {}),
       ...(cleanCrop(m.crop) ? { crop: cleanCrop(m.crop) } : {}),
       // Quadros-chave (Propriedades): posição, escala, giro e opacidade ao longo do tempo.
-      ...(cleanLayerKf(m.kf) ? { kf: cleanLayerKf(m.kf) } : {}),
+      ...(cleanLayerKf(m.kf, undefined, { curves: true }) ? { kf: cleanLayerKf(m.kf, undefined, { curves: true }) } : {}),
       // V0: por baixo do vídeo principal (aparece onde ele não cobre: diminuído, recortado, vazio)
       ...(m.under === true && kind !== 'audio' ? { under: true } : {}),
       // por cima das legendas e textos (objetos e rabiscos das cenas de motion)
@@ -653,6 +654,7 @@ export function parseOptions(raw) {
     // motion tipográfico escolhido no começo (o modo automático monta as cenas no servidor)
     kinetic: o.kinetic === true,
     vsl: o.vsl === true, // Reel VSL (interface animada, vídeo vertical)
+    vslTheme: Object.hasOwn(VSL_THEMES, o.vslTheme) ? o.vslTheme : 'roxo', // tema do Reel VSL (cores e fundo)
     // prints de prova do VSL (ids da biblioteca de mídias; viram arquivos ao criar o job)
     vslProofs: Array.isArray(o.vslProofs) ? o.vslProofs.map((p) => (typeof p === 'string' ? p : p?.mediaId)).filter((id) => typeof id === 'string' && id).slice(0, 8) : [],
     // cenas do motion explicativo montadas no editor (desenhadas no render)

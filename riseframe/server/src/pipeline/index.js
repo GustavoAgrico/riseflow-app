@@ -37,7 +37,7 @@ import { kineticPlan } from '../../../shared/kinetic.js';
 import { elementFile } from './elements.js';
 import { explainerPlan, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import { explainerLayers } from './motionRender.js';
-import { vslPlan } from '../../../shared/vslPlan.js';
+import { vslPlan, vslProofMedia } from '../../../shared/vslPlan.js';
 import { applyVslCamera } from './vsl.js';
 import { averageSubjectCenter } from './reframe.js';
 import { cleanTextLayers } from '../../../shared/textLayers.js';
@@ -646,17 +646,14 @@ export async function runPipeline(job, onUpdate = () => {}) {
       log.warn('Reel VSL é para vídeo vertical 9:16; mantendo a edição normal');
     } else {
       const proofs = Array.isArray(options.vslProofs) ? options.vslProofs : [];
-      vsl = vslPlan({ segments: transcript.segments, dur: meta.duration, aspect: W / H, available: new Set(Object.keys(SFX_LIBRARY)), proofs: proofs.length });
+      vsl = vslPlan({ segments: transcript.segments, dur: meta.duration, aspect: W / H, available: new Set(Object.keys(SFX_LIBRARY)), proofs: proofs.length, theme: options.vslTheme || 'roxo' });
       // prints de prova no painel de cima da tela dividida (cabem entre y 0,15 e 0,47)
-      const proofMedia = [];
-      for (const [k, slot] of (vsl.proofSlots || []).entries()) {
-        const file = proofs[k];
-        const dim = file ? await probeSummary(file).catch(() => null) : null;
-        if (!dim?.width || !dim?.height) continue;
-        const px = Math.min(0.86 * W, (0.32 * H * dim.width) / dim.height);
-        proofMedia.push({ kind: 'image', file, start: slot.start, duration: +(slot.end - slot.start).toFixed(3), mode: 'pip', cx: 0.5, cy: 0.31, scale: +(px / W).toFixed(4),
-          px: 0.5, py: 0.1, opacity: 1, volume: 0, above: true, layer: 11, animIn: 'zoom', animOut: 'fade', animDur: 0.4, animEase: 'out', blend: 'normal', motion: 'float', motionSpeed: 0.6, motionAmp: 0.35 });
+      const dims = [];
+      for (const file of proofs.slice(0, 8)) {
+        const dim = await probeSummary(file).catch(() => null);
+        dims.push({ file, w: dim?.width || 0, h: dim?.height || 0 });
       }
+      const proofMedia = vslProofMedia(vsl.proofSlots, dims, W / H);
       if (proofMedia.length) options.userMedia = [...(options.userMedia || []), ...proofMedia];
       options.kinetic = false; // o VSL já é o motion deste vídeo
       options.textLayers = cleanTextLayers([...(options.textLayers || []), ...vsl.layers], Object.keys(CAPTION_FONTS), 400);
@@ -668,7 +665,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
       if (options.captionMaxChars == null) options.captionMaxChars = 16;
       const hid = (w) => vsl.hide.some((h) => (w.start + w.end) / 2 >= h.start && (w.start + w.end) / 2 <= h.end);
       transcript = { ...transcript, segments: transcript.segments.map((sg) => (sg.words?.length ? { ...sg, words: sg.words.map((w) => (hid(w) ? { ...w, hidden: true } : w)) } : sg)) };
-      report.vsl = { splits: vsl.splits.length, punches: vsl.punches.length, texts: vsl.layers.length, elements: vsl.elements.length, sounds: vsl.sfx.length, proofs: (vsl.proofSlots || []).length };
+      report.vsl = { theme: vsl.theme, cta: vsl.cta?.text || null, splits: vsl.splits.length, punches: vsl.punches.length, texts: vsl.layers.length, elements: vsl.elements.length, sounds: vsl.sfx.length, proofs: (vsl.proofSlots || []).length };
     }
   }
 

@@ -68,19 +68,24 @@ export function resampleSmooth(points, key, duration, opts = {}) {
 /**
  * Constrói uma expressão FFmpeg piecewise-linear a partir de keyframes [{t, val}]
  * (val em pixels). Puro/exportado para teste.
+ *
+ * A expressão é uma SOMA "achatada" — valor inicial + cada trecho somando a sua variação,
+ * de 0 a 100% entre os seus keyframes (clip((t-a)/dur,0,1)) — e não um if() dentro do outro:
+ * o FFmpeg limita a profundidade de aninhamento das expressões, e um vídeo longo (muitos
+ * keyframes) dava "Missing ')' or too many args" e o render falhava.
  */
 export function buildPiecewiseExpr(kf, minV, maxV) {
-  if (kf.length === 1) return `${r1(clamp(kf[0].val, minV, maxV))}`;
-  const rec = (i) => {
-    if (i >= kf.length - 1) return `${r1(clamp(kf[i].val, minV, maxV))}`;
+  const v = (x) => r1(clamp(x, minV, maxV));
+  if (kf.length === 1) return `${v(kf[0].val)}`;
+  const terms = [`${v(kf[0].val)}`];
+  for (let i = 0; i < kf.length - 1; i++) {
     const a = kf[i];
     const b = kf[i + 1];
-    const v0 = r1(clamp(a.val, minV, maxV));
-    const v1 = r1(clamp(b.val, minV, maxV));
-    const seg = `(${v0}+(${v1}-${v0})*(t-${a.t})/${(b.t - a.t).toFixed(3)})`;
-    return `if(lt(t,${b.t}),${seg},${rec(i + 1)})`;
-  };
-  return `clip(${rec(0)},${minV},${maxV})`;
+    const d = r1(v(b.val) - v(a.val));
+    if (!d) continue;
+    terms.push(`(${d})*clip((t-${a.t})/${Math.max(0.001, b.t - a.t).toFixed(3)},0,1)`);
+  }
+  return `clip(${terms.join('+')},${minV},${maxV})`;
 }
 
 const median = (arr) => {
@@ -197,12 +202,21 @@ export function speakerShots(people, duration, opts = {}) {
   return shots.map((s, i) => ({ start: s.start, end: i + 1 < shots.length ? shots[i + 1].start : r1(duration), who: s.who }));
 }
 
-/** Expressão FFmpeg em degraus (valor constante por trecho): [{t, val}]. Puro. */
+/**
+ * Expressão FFmpeg em degraus (valor constante por trecho): [{t, val}]. Puro.
+ * Soma "achatada" (valor da 1ª tomada + o salto de cada troca a partir do seu instante, com
+ * gte(t,…)) em vez de if() aninhados: com muitas tomadas o FFmpeg recusava a expressão
+ * ("Missing ')' or too many args") e o vídeo não terminava.
+ */
 export function buildStepExpr(steps, minV, maxV) {
   const v = (x) => r1(clamp(x, minV, maxV));
-  let expr = `${v(steps[steps.length - 1].val)}`;
-  for (let i = steps.length - 2; i >= 0; i--) expr = `if(lt(t,${steps[i + 1].t}),${v(steps[i].val)},${expr})`;
-  return expr;
+  if (steps.length === 1) return `${v(steps[0].val)}`;
+  const terms = [`${v(steps[0].val)}`];
+  for (let i = 1; i < steps.length; i++) {
+    const d = r1(v(steps[i].val) - v(steps[i - 1].val));
+    if (d) terms.push(`(${d})*gte(t,${steps[i].t})`);
+  }
+  return terms.join('+');
 }
 
 /**

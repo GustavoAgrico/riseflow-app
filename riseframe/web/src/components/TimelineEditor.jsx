@@ -5,13 +5,16 @@ import { PrimaryButton, GhostButton } from './ui.jsx';
 import Icon from './Icon.jsx';
 import Processing from './Processing.jsx';
 import { pickExportTarget, setPendingExport } from '../exportTarget.js';
-import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange } from '../api.js';
+import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange } from '../api.js';
 import CostLine, { openPlans } from './CostLine.jsx';
 import { APP_VERSION } from '../version.js';
 import { useAuth } from '../AuthContext.jsx';
 import { CaptionOverlay } from './CaptionPreview.jsx';
 import SnapGuides, { snapCenter, setUserGuides } from './SnapGuides.jsx';
 import MonitorGuides, { GUIDE_TEMPLATES, withIds } from './MonitorGuides.jsx';
+import SpeedCurveEditor from './SpeedCurveEditor.jsx';
+import { copyAnim, pasteAnim, sharedMediaPatch } from '../../../shared/animClip.js';
+import { mergeMotionLibrary, libraryFile, parseLibraryFile, importMotionLibrary, cleanTags, libTags, hasTag, sortLibrary, bumpLibUse, renameLibItem, LIB_SORTS, duplicateLibItem, removeLibItem, restoreLibItem, quickSlots, pinQuickKey, swapQuickSlots } from '../../../shared/motionLibrary.js';
 import KeyframeLanes, { layerRows } from './KeyframeLanes.jsx';
 import { v1PiecesOf, pieceKeys } from '../v1Pieces.js';
 import { loadAutosave, saveAutosave, markAutosaveSubmitted, clearAutosave, packState, unpackState } from '../autosave.js';
@@ -22,13 +25,14 @@ import { colorAdjFresh, normColorAdj } from '../colorAdj.js';
 import { keyZoomMoments } from '../../../shared/keyMoments.js';
 import { suggestSfx, SFX_STYLES } from '../../../shared/autoMoments.js';
 import { kineticPlan, KINETIC_THEMES, KINETIC_AMOUNT } from '../../../shared/kinetic.js';
+import { VSL_THEMES, VSL_CARD, VSL_SPLIT_SCALE, VSL_SWITCH, vslPlan, vslEditorParts, vslProofMedia, vslSplitPoses, nudgeVslSplit, restyleVslMedia, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
 import { explainerPlan, drawExplainer, EXPLAINER_FONT_FILES, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import PromptMotionStudio from './PromptMotionStudio.jsx';
 import MotionRefsPanel from './MotionRefsPanel.jsx';
 import { promptMotionSfx } from '../../../shared/promptMotion.js';
 import { keyAt, cleanKeys, keysChangeAnything, NEUTRAL_KEY, MOMENT_EFFECTS, defaultMomentEffect } from '../../../shared/transform.js';
 import { AUDIOGRAM_STYLES, AUDIOGRAM_POSITIONS, cleanAudiogram } from '../../../shared/audiogram.js';
-import { textOutFrame, textInFrame, VIDEO_FX, VIDEO_FX_CSS, TEXT_TEMPLATES, TEXT_ANIMS_IN, TEXT_ANIMS_OUT, TEXT_BOXES, TEXT_LINE_H, TEXT_PAD_DEFAULT, textBoxMetrics, textLook, textEm, textShown, lineAlign, SHAPES, revealPlan, letterPlan, letterTiming, letterFrame, LETTER_ANIMS, wordPlan, wordFrame, WORD_ANIMS, countText, countTarget } from '../../../shared/textLayers.js';
+import { textOutFrame, textInFrame, VIDEO_FX, VIDEO_FX_CSS, TEXT_TEMPLATES, TEXT_ANIMS_IN, TEXT_ANIMS_OUT, TEXT_BOXES, TEXT_LINE_H, TEXT_PAD_DEFAULT, textBoxMetrics, textLook, textEm, textShown, lineAlign, SHAPES, revealPlan, letterPlan, letterTiming, letterFrame, LETTER_ANIMS, wordPlan, wordFrame, WORD_ANIMS, countText, countTarget, shapeFrame, SHAPE_REVEALS } from '../../../shared/textLayers.js';
 import { mergeExtraCaptions } from '../../../shared/extraCaptions.js';
 import EditorTour, { tourSeen } from './EditorTour.jsx';
 import ProjectPanel, { MediaThumb } from './ProjectPanel.jsx';
@@ -41,7 +45,9 @@ import { faceFocus, brollRegionAspect } from '../../../shared/brollFocus.js';
 import { splitPersonCrop, splitFaceInWindow, fullFaceCrop } from '../../../shared/splitFrame.js';
 import { layoutCaption } from '../../../shared/captionKeyword.js';
 import { captionCues, toSrt, toVtt, toTxt, skipMapper } from '../../../shared/captionExport.js';
-import { layerAt, upsertKey, shiftKf, KF_INTERPS, kfInterpOf, withInterp, cleanVolKeys, volDbAt, VOL_DB_MIN, VOL_DB_MAX } from '../../../shared/layerKeys.js';
+import { layerAt, upsertKey, shiftKf, kfValue, KF_INTERPS, KF_INTERP_LABEL, kfInterpOf, withInterp, cleanVolKeys, volDbAt, VOL_DB_MIN, VOL_DB_MAX } from '../../../shared/layerKeys.js';
+import { PACK_ITEMS, buildPackLayers, fontPackLook, textWidth } from '../../../shared/libraryPacks.js';
+import { textMotionPose, textLayerAt, textAnimDur, hasTextMotion, TEXT_MOTIONS, MOTION_PRESETS, ANIM_PRESETS, animOf, animPatch, beatTimes, pulseScaleKeys, alignLayers, ALIGN_MODES, motionPath, toggleCurveKey, setCurveHandle, sharedPatch } from '../../../shared/textMotion.js';
 import { ELEMENT_ANIMS, ELEMENT_MOTIONS, elemAnimFrame, elemMotionAt, DECORATIVE_STICKERS, STICKER_CATEGORIES, ELEMENT_PRESETS } from '../../../shared/elementMotion.js';
 
 // Tempo no formato do player: 00:12
@@ -197,6 +203,19 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   // Textos livres (modelos de texto) e efeitos de vídeo nos momentos — tempo original.
   const [textLayers, setTextLayers] = useState([]);
   const [selText, setSelText] = useState(null);
+  // seleção múltipla de textos/formas (Shift+clique na prévia ou na timeline): movem juntas e
+  // podem ser alinhadas/distribuídas
+  const [selTexts, setSelTexts] = useState([]);
+  // gráfico de velocidade aberto: { kind: 'text'|'media', key, t, prop? }
+  const [speedEdit, setSpeedEdit] = useState(null);
+  const selTextsRef = useRef(selTexts);
+  selTextsRef.current = selTexts;
+  // mídias (imagens/vídeos sobrepostos) na mesma seleção múltipla
+  const [selMedias, setSelMedias] = useState([]);
+  const selMediasRef = useRef(selMedias);
+  selMediasRef.current = selMedias;
+  // arrastar uma da seleção mista na prévia: posições de todas no começo do arrasto
+  const groupSnapRef = useRef(null);
   // Legendas adicionadas à mão (+ Legenda): não dependem da fala nem mexem nos cortes.
   const [extraCaps, setExtraCaps] = useState([]);
   const [selXcap, setSelXcap] = useState(null);
@@ -449,16 +468,19 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   // inteiro) não vale ali. Foco ajustado à mão decide o centro.
   const [subject, setSubject] = useState(null);
   const [subjectMissing, setSubjectMissing] = useState(null); // por que o rosto não foi achado
+  const [subjectDone, setSubjectDone] = useState(false); // a busca do rosto terminou (ou desistiu)
   const splitPivotRef = useRef(null); // tela dividida: ponto fixo do zoom dos momentos na metade
   useEffect(() => {
     if (!sourceId) return undefined;
     let alive = true;
+    // o VSL espera o rosto para montar o card no lugar certo, mas no máximo 8 s
+    const giveUp = setTimeout(() => { if (alive) setSubjectDone(true); }, 8000);
     getSubject(sourceId).then((s) => {
       if (!alive) return;
       setSubject(s && Number.isFinite(s.x) ? s : null);
       setSubjectMissing(s?.unavailable || null);
-    }).catch(() => {});
-    return () => { alive = false; };
+    }).catch(() => {}).finally(() => { if (alive) setSubjectDone(true); });
+    return () => { alive = false; clearTimeout(giveUp); };
   }, [sourceId]);
   // Tela dividida: o foco vale como posição do ROSTO só quando a pessoa arrastou a própria
   // metade. O foco do zoom do vídeo inteiro (criação/Enquadramento) é o ponto do ZOOM, não o
@@ -1478,11 +1500,18 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         // pode ir para a direita mesmo ocupando o vídeo todo: o fim que passaria do vídeo é
         // aparado (como no Premiere); voltando no mesmo arrasto, a duração volta
         // pode passar do fim do vídeo (a sequência cresce) e ir para o espaço antes dele
-        const lo = d.lo ?? 0;
+        let lo = d.lo ?? 0;
+        // seleção mista: ninguém do grupo passa do começo da sequência
+        if (d.gT || d.gM) lo = Math.max(lo, d.start0 + (d.lo ?? 0) - Math.min(d.start0, ...Object.values(d.gT || {}).map((v) => v[0]), ...Object.values(d.gM || {})));
         let start = Math.max(lo, d.start0 + dt);
         const sn = snapSpan(snapRef.current, start, d.dur0, d.key);
         start = Math.max(lo, sn.start);
         setSnapLine(sn.line);
+        if (d.gT || d.gM) {
+          const delta = start - d.start0;
+          if (d.gT && Object.keys(d.gT).length) setTextLayers((all) => all.map((x) => (d.gT[x.key] ? { ...x, start: +(d.gT[x.key][0] + delta).toFixed(2), end: +(d.gT[x.key][1] + delta).toFixed(2) } : x)));
+          if (d.gM && Object.keys(d.gM).length) setMedia((all) => all.map((x) => (d.gM[x.key] != null ? { ...x, start: +(d.gM[x.key] + delta).toFixed(2) } : x)));
+        }
         const duration = d.dur0;
         // Arrastar para cima/baixo troca de camada (cima = por cima no vídeo).
         // (áudio: as faixas A2, A3… crescem para BAIXO)
@@ -1542,6 +1571,23 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       const d = rangeDragRef.current;
       if (!d) return;
       const dt = (e.clientX - d.x0) / pps;
+      // grupo: o mesmo deslocamento nas outras camadas (sem passar do começo da sequência)
+      if (d.mode === 'move' && d.g0) {
+        const lo = d.lo ?? 0;
+        const len = d.end0 - d.start0;
+        const sn = snapSpan(snapRef.current, Math.max(lo, d.start0 + dt), len, d.key);
+        d.line = sn.line;
+        const minStart = Math.min(d.start0, ...Object.values(d.g0).map((v) => v[0]), ...Object.values(d.m0 || {}));
+        const delta = Math.max(lo - minStart, Math.max(lo, sn.start) - d.start0);
+        if (d.m0) setMedia((all) => all.map((x) => (d.m0[x.key] != null ? { ...x, start: +(d.m0[x.key] + delta).toFixed(2) } : x)));
+        d.setList((list) => list.map((r) => {
+          if (r.key === d.key) return { ...r, start: +(d.start0 + delta).toFixed(2), end: +(d.end0 + delta).toFixed(2) };
+          const g = d.g0[r.key];
+          return g ? { ...r, start: +(g[0] + delta).toFixed(2), end: +(g[1] + delta).toFixed(2) } : r;
+        }));
+        setSnapLine(d.line ?? null);
+        return;
+      }
       d.setList((list) => list.map((r) => {
         if (r.key !== d.key) return r;
         const lo = d.lo ?? 0;
@@ -1556,7 +1602,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         const sn = snapPoint(snapRef.current, (d.mode === 'right' ? d.end0 : d.start0) + dt, d.key);
         d.line = sn.line;
         if (d.mode === 'right') return { ...r, end: +Math.min(hi, Math.max(d.start0 + 0.4, sn.t)).toFixed(2) };
-        return { ...r, start: +Math.max(lo, Math.min(d.end0 - 0.4, sn.t)).toFixed(2) };
+        const start = +Math.max(lo, Math.min(d.end0 - 0.4, sn.t)).toFixed(2);
+        // aparar a esquerda de um texto/forma com quadros-chave: eles ficam no mesmo ponto do vídeo
+        return { ...r, start, ...(d.kf0 ? { kf: shiftKf(d.kf0, start - d.start0) || undefined } : {}) };
       }));
       setSnapLine(d.line ?? null);
     }
@@ -1615,7 +1663,13 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     e.preventDefault();
     // textos podem ir para o espaço antes do vídeo e passar do fim (a sequência cresce)
     const free = setList === setTextLayers;
-    rangeDragRef.current = { setList, key: r.key, mode, x0: e.clientX, start0: r.start, end0: r.end, lo: free ? -lead : 0, hi: free ? Infinity : null };
+    // camada de um grupo (modelo da biblioteca): mover no tempo leva o grupo inteiro junto
+    // grupo do modelo ou seleção múltipla (Shift+clique): andam juntos no tempo
+    const nMulti = selTextsRef.current.length + selMediasRef.current.length;
+    const multi = free && nMulti > 1 && selTextsRef.current.includes(r.key) ? selTextsRef.current : null;
+    const m0 = multi && mode === 'move' && selMediasRef.current.length ? Object.fromEntries(media.filter((x) => selMediasRef.current.includes(x.key)).map((x) => [x.key, x.start])) : null;
+    const g0 = free && mode === 'move' && (r.group || multi) ? Object.fromEntries(textLayers.filter((x) => x.key !== r.key && ((r.group && x.group === r.group) || (multi && multi.includes(x.key)))).map((x) => [x.key, [x.start, x.end]])) : null;
+    rangeDragRef.current = { setList, key: r.key, mode, x0: e.clientX, start0: r.start, end0: r.end, lo: free ? -lead : 0, hi: free ? Infinity : null, g0, m0, kf0: free ? r.kf || null : null };
     document.body.style.userSelect = 'none';
   }
 
@@ -1624,7 +1678,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     e.preventDefault();
     setSelMedia(m.key);
     setSelKind('media');
+    // seleção mista: mover no tempo leva as outras camadas selecionadas junto
+    const inMulti = mode === 'move' && selMediasRef.current.includes(m.key) && selTextsRef.current.length + selMediasRef.current.length > 1;
     mediaDragRef.current = {
+      gT: inMulti ? Object.fromEntries(textLayers.filter((x) => selTextsRef.current.includes(x.key)).map((x) => [x.key, [x.start, x.end]])) : null,
+      gM: inMulti ? Object.fromEntries(media.filter((x) => x.key !== m.key && selMediasRef.current.includes(x.key)).map((x) => [x.key, x.start])) : null,
       key: m.key, mode, x0: e.clientX, y0: e.clientY, start0: m.start, dur0: m.duration, kind: m.kind,
       srcDuration: m.srcDuration, off0: Number(m.offset) || 0, layer0: m.layer || 0, kf0: m.kf || null, under: m.under === true,
       maxLayer: media.reduce((mx, x) => (x.under ? mx : Math.max(mx, x.layer || 0)), 0),
@@ -1835,6 +1893,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   // caixa azul; ao soltar, o trecho que ela cobre fica selecionado em todas as faixas.
   const contentRef = useRef(null);
   const [marq, setMarq] = useState(null); // { x0, y0, x1, y1 } em px dentro da timeline
+  const txtMarqRef = useRef(null); // caixa na faixa TEXTOS → seleção múltipla (definida mais abaixo)
   function startMarquee(e) {
     if (e.button !== 0 || isMobile || !contentRef.current) return;
     const r = contentRef.current.getBoundingClientRect();
@@ -1871,6 +1930,18 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           const lr = el.getBoundingClientRect();
           if (lr.bottom > y0 && lr.top < y1 && el.dataset.lane !== 'capitulos') { lanes.push(el.dataset.lane); boxes.push({ top: lr.top - r.top, height: lr.height }); }
         });
+        // só dentro da faixa TEXTOS: a caixa seleciona os blocos de texto tocados (seleção
+        // múltipla, como o laço da prévia), em vez de um trecho de tempo
+        if (lanes.length === 1 && lanes[0] === 'txt') {
+          const xa = Math.min(d.x0, e.clientX);
+          const xb = Math.max(d.x0, e.clientX);
+          d.txtKeys = [...(contentRef.current?.querySelectorAll('[data-lane="txt"] [data-tblock]') || [])]
+            .filter((el) => { const b = el.getBoundingClientRect(); return b.right > xa && b.left < xb && b.bottom > y0 && b.top < y1; })
+            .map((el) => el.getAttribute('data-tblock'));
+          d.shift = e.shiftKey;
+          return;
+        }
+        d.txtKeys = null;
         if (tb - ta > 0.02 && lanes.length) { setRange({ a: +ta.toFixed(2), b: +tb.toFixed(2), lanes, boxes }); setSelKind('range'); }
         return;
       }
@@ -1892,6 +1963,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       selRangeDragRef.current = null;
       document.body.style.userSelect = '';
       if (d.marq) setMarq(null);
+      if (d.marq && d.moved && d.txtKeys) txtMarqRef.current?.(d.txtKeys, d.shift);
       if (d.moved) { rangeClickBlockRef.current = true; setTimeout(() => { rangeClickBlockRef.current = false; }, 0); }
     }
     window.addEventListener('mousemove', move);
@@ -2573,12 +2645,12 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     const left = X(m.start);
     const w = Math.max(16, W(m.start, m.start + m.duration) - 1);
     const col = m.kind === 'audio' ? C.purple : m.kind === 'video' ? C.orange : '#22D3EE';
-    const isSelM = selKind === 'media' && selMedia === m.key;
+    const isSelM = (selKind === 'media' && selMedia === m.key) || selMedias.includes(m.key);
     return (
       <div
         key={m.key}
-        onMouseDown={(e) => startMediaDrag(m, 'move', e)}
-        onClick={(e) => { e.stopPropagation(); setSelMedia(m.key); setSelKind('media'); seek(m.start); }}
+        onMouseDown={(e) => { if (e.button !== 0) { e.stopPropagation(); return; } if (e.shiftKey && m.kind !== 'audio') { e.stopPropagation(); e.preventDefault(); toggleMulti('media', m.key); return; } startMediaDrag(m, 'move', e); }}
+        onClick={(e) => { e.stopPropagation(); if (e.shiftKey) return; setSelMedia(m.key); setSelKind('media'); seek(m.start); }}
         onContextMenu={(e) => {
           setSelMedia(m.key); setSelKind('media');
           // vídeo: até onde o arquivo vai; imagem: o que quiser
@@ -2588,6 +2660,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
             { label: 'Esticar até o fim do vídeo', off: Math.abs(toEnd - m.duration) < 0.05, act: () => updateMedia(m.key, { duration: toEnd }) },
             { label: 'Do começo ao fim do vídeo', off: m.start < 0.05 && Math.abs(toEnd - m.duration) < 0.05, act: () => updateMedia(m.key, { start: 0, duration: +Math.max(0.3, Math.min(room, dur)).toFixed(2) }) },
             { sep: true },
+            ...(m.kind !== 'audio' ? [...animMenu('media', m.key), { sep: true }] : []),
             { label: 'Excluir', danger: true, act: () => setMedia((l) => normalizeLayers(l.filter((x) => x.key !== m.key))) },
           ]);
         }}
@@ -3087,6 +3160,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
    * ligado) ganha/atualiza um quadro no playhead; as outras mudam o valor fixo.
    */
   function patchLayer(key, patch) {
+    if ('cx' in patch || 'cy' in patch) groupFollow('media', key, patch.cx, patch.cy);
     setMedia((prev) => prev.map((m) => {
       if (m.key !== key) return m;
       const kf = m.kf;
@@ -3608,14 +3682,261 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   );
 
   // ── Textos livres (aba Texto) ──
-  const updateText = (key, patch) => setTextLayers((l) => l.map((x) => {
-    if (x.key !== key) return x;
-    const n = { ...x, ...patch };
-    // "Fundo" da aba Texto (contorno/caixa/sem fundo) manda de novo no contorno e na caixa
-    if ('box' in patch && !('stroke' in patch) && !('bg' in patch)) { delete n.stroke; delete n.bg; }
-    if ('boxColor' in patch && !('strokeColor' in patch) && !('bgColor' in patch)) { delete n.strokeColor; delete n.bgColor; }
-    return n;
-  }));
+  const updateText = (key, patch) => {
+    const snap = ('x' in patch || 'y' in patch) && groupFollow('text', key, patch.x, patch.y);
+    return setTextLayers((list) => {
+    const me = list.find((x) => x.key === key);
+    if (!me) return list;
+    // grupo (modelo da biblioteca): mudar a posição de uma camada leva as outras junto
+    const multi = !snap && selTextsRef.current.length > 1 && selTextsRef.current.includes(key) ? selTextsRef.current : null;
+    const together = (x) => !(snap && groupSnapRef.current?.texts[x.key]) && ((me.group && x.group === me.group) || (multi && multi.includes(x.key)));
+    const moveGroup = (me.group || multi) && !me.kf?.pos && ('x' in patch || 'y' in patch);
+    const gdx = moveGroup && 'x' in patch ? Number(patch.x) - Number(me.x ?? 0.5) : 0;
+    const gdy = moveGroup && 'y' in patch ? Number(patch.y) - Number(me.y ?? 0.5) : 0;
+    return list.map((x) => {
+      if (x.key !== key) {
+        if (moveGroup && together(x) && !x.kf?.pos) return { ...x, x: +(Number(x.x ?? 0.5) + gdx).toFixed(4), y: +(Number(x.y ?? 0.5) + gdy).toFixed(4) };
+        return x;
+      }
+      const n = { ...x, ...patch };
+      // quadros-chave: com o cronômetro ligado, mexer na propriedade grava um quadro no playhead
+      if (x.kf) {
+        const rel = +Math.max(0, Math.min(x.end - x.start, curRef.current - x.start)).toFixed(3);
+        const now = textLayerAt(x, curRef.current);
+        const nk = { ...x.kf };
+        if (x.kf.pos?.length && ('x' in patch || 'y' in patch)) {
+          nk.pos = upsertKey(x.kf.pos, rel, [+Number(patch.x ?? now.x).toFixed(4), +Number(patch.y ?? now.y).toFixed(4)]);
+          n.x = x.x; n.y = x.y;
+        }
+        for (const p of ['scale', 'rot', 'opacity']) {
+          if (x.kf[p]?.length && p in patch) { nk[p] = upsertKey(x.kf[p], rel, +Number(patch[p]).toFixed(4)); n[p] = x[p]; }
+        }
+        n.kf = nk;
+      }
+      // "Fundo" da aba Texto (contorno/caixa/sem fundo) manda de novo no contorno e na caixa
+      if ('box' in patch && !('stroke' in patch) && !('bg' in patch)) { delete n.stroke; delete n.bg; }
+      if ('boxColor' in patch && !('strokeColor' in patch) && !('bgColor' in patch)) { delete n.strokeColor; delete n.bgColor; }
+      return n;
+    });
+    });
+  };
+  /** Gráfico de velocidade: a curva vale para o trecho que sai do quadro (texto: todas as
+   * propriedades naquele instante; mídia: a propriedade escolhida). */
+  function applySpeedCurve(se, cbv) {
+    const put = (k) => (Math.abs(k.t - se.t) < 0.002 ? { ...withInterp(k, 'custom'), cb: cbv } : k);
+    if (se.kind === 'text') { setTextKfAt(se.key, se.t, (k) => ({ ...withInterp(k, 'custom'), cb: cbv })); return; }
+    setMedia((all) => all.map((x) => (x.key !== se.key || !x.kf?.[se.prop] ? x : { ...x, kf: { ...x.kf, [se.prop]: x.kf[se.prop].map(put) } })));
+  }
+  function speedEditInfo(se) {
+    const owner = se.kind === 'text' ? textLayers.find((x) => x.key === se.key) : media.find((x) => x.key === se.key);
+    const tracks = se.kind === 'text' ? Object.values(owner?.kf || {}) : [owner?.kf?.[se.prop] || []];
+    const k = tracks.flat().find((x) => Math.abs(x.t - se.t) < 0.002 && x.cb);
+    const hasNext = tracks.some((tr) => tr.some((x) => x.t > se.t + 0.002));
+    return { cb: k?.cb || null, hasNext };
+  }
+  /** Shift+clique: põe/tira a camada da seleção múltipla (a atual entra junto). */
+  function toggleMultiText(k) { toggleMulti('text', k); }
+  /** Shift+clique numa mídia ou num texto: a seleção múltipla mistura os dois tipos. */
+  function toggleMulti(kind, k) {
+    let T = selTextsRef.current;
+    let M = selMediasRef.current;
+    if (!T.length && !M.length) {
+      if (selKind === 'text' && selText && !(kind === 'text' && selText === k)) T = [selText];
+      if (selKind === 'media' && selMedia && !(kind === 'media' && selMedia === k)) M = [selMedia];
+    }
+    if (kind === 'text') T = T.includes(k) ? T.filter((x) => x !== k) : [...T, k];
+    else M = M.includes(k) ? M.filter((x) => x !== k) : [...M, k];
+    selTextsRef.current = T;
+    selMediasRef.current = M;
+    setSelTexts(T);
+    setSelMedias(M);
+    const kept = kind === 'text' ? T.includes(k) : M.includes(k);
+    if (kept && kind === 'text') { setSelText(k); setSelKind('text'); }
+    else if (kept) { setSelMedia(k); setSelKind('media'); }
+    else if (T.length) { setSelText(T[T.length - 1]); setSelKind('text'); }
+    else if (M.length) { setSelMedia(M[M.length - 1]); setSelKind('media'); }
+  }
+  function clearMulti() { setSelTexts([]); setSelMedias([]); }
+  /** Começo do arrasto na prévia de uma camada da seleção mista: guarda onde todas estavam. */
+  function groupStart(kind, key, ox, oy) {
+    const T = selTextsRef.current;
+    const M = selMediasRef.current;
+    const inSel = kind === 'text' ? T.includes(key) : M.includes(key);
+    if (!M.length || T.length + M.length < 2 || !inSel) { groupSnapRef.current = null; return; }
+    groupSnapRef.current = {
+      kind, key, ox, oy,
+      texts: Object.fromEntries(textLayers.filter((l) => T.includes(l.key) && l.key !== key && !l.kf?.pos).map((l) => [l.key, [Number(l.x ?? 0.5), Number(l.y ?? 0.5)]])),
+      media: Object.fromEntries(media.filter((m) => M.includes(m.key) && m.key !== key && m.mode === 'pip' && !m.kf?.pos).map((m) => [m.key, [Number(m.cx ?? 0.5), Number(m.cy ?? 0.5)]])),
+    };
+  }
+  /** Leva as outras da seleção mista pelo mesmo deslocamento (a partir de onde estavam). */
+  function groupFollow(kind, key, nx, ny) {
+    const g = groupSnapRef.current;
+    if (!g || g.kind !== kind || g.key !== key) return false;
+    const dx = (nx ?? g.ox) - g.ox;
+    const dy = (ny ?? g.oy) - g.oy;
+    const r4 = (v) => +v.toFixed(4);
+    if (Object.keys(g.texts).length) setTextLayers((all) => all.map((l) => (g.texts[l.key] ? { ...l, x: r4(g.texts[l.key][0] + dx), y: r4(g.texts[l.key][1] + dy) } : l)));
+    if (Object.keys(g.media).length) setMedia((all) => all.map((m) => (g.media[m.key] ? { ...m, cx: r4(Math.max(-1, Math.min(2, g.media[m.key][0] + dx))), cy: r4(Math.max(-1, Math.min(2, g.media[m.key][1] + dy))) } : m)));
+    return true;
+  }
+  /** Alinha/distribui as camadas selecionadas (pela posição no playhead; com quadros-chave de posição, grava um quadro). */
+  function alignSelected(mode) {
+    const t = curRef.current;
+    // textos e mídias livres (PiP) juntos: as contas usam os centros no playhead
+    const tItems = textLayers.filter((x) => selTextsRef.current.includes(x.key)).map((x) => { const n = textLayerAt(x, t); return { key: x.key, x: n.x, y: n.y }; });
+    const mItems = media.filter((m) => selMediasRef.current.includes(m.key) && m.kind !== 'audio').map((m) => { const n = layerAt(m, t); return { key: `m:${m.key}`, x: n.cx ?? 0.5, y: n.cy ?? 0.5 }; });
+    const pos = alignLayers([...tItems, ...mItems], mode);
+    if (mItems.length) {
+      setMedia((all) => all.map((m) => {
+        const p = pos[`m:${m.key}`];
+        if (!p) return m;
+        if (m.kf?.pos?.length) {
+          const rel = +Math.max(0, Math.min(m.duration, t - m.start)).toFixed(3);
+          return { ...m, kf: { ...m.kf, pos: upsertKey(m.kf.pos, rel, [p.x, p.y]) } };
+        }
+        return { ...m, ...(m.mode === 'pip' ? {} : { mode: 'pip', scale: 1 }), cx: p.x, cy: p.y };
+      }));
+    }
+    setTextLayers((all) => {
+      return all.map((x) => {
+        const p = pos[x.key];
+        if (!p) return x;
+        if (x.kf?.pos?.length) {
+          const rel = +Math.max(0, Math.min(x.end - x.start, t - x.start)).toFixed(3);
+          return { ...x, kf: { ...x.kf, pos: upsertKey(x.kf.pos, rel, [p.x, p.y]) } };
+        }
+        return { ...x, x: p.x, y: p.y };
+      });
+    });
+  }
+  /** Alças de curva do caminho: duplo clique liga/desliga; arrastar muda (espelhada, ou livre com Alt). */
+  // (textos/formas e também imagens/vídeos sobrepostos: o render das mídias faz a mesma curva)
+  function editPath(kind, key, fn) {
+    const upd = (l) => (l.key === key && l.kf?.pos ? { ...l, kf: { ...l.kf, pos: fn(l.kf.pos) } } : l);
+    if (kind === 'media') setMedia((all) => all.map(upd)); else setTextLayers((all) => all.map(upd));
+  }
+  const pathOps = {
+    pos: (kind, key, i, x, y) => editPath(kind, key, (tr) => tr.map((k, j) => (j === i ? { ...k, v: [+x.toFixed(4), +y.toFixed(4)] } : k))),
+    curve: (kind, key, i) => editPath(kind, key, (tr) => toggleCurveKey(tr, i)),
+    handle: (kind, key, i, side, d, free) => editPath(kind, key, (tr) => setCurveHandle(tr, i, side, d, free)),
+  };
+  /** Clique numa camada da prévia: seleciona (dentro da seleção múltipla, mantém o grupo). */
+  function pickText(k) {
+    if (!selTexts.includes(k)) setSelText(k);
+    setSelKind('text');
+  }
+  /** Laço na prévia (Shift+arrastar no vazio) ou caixa na faixa TEXTOS: seleciona as camadas
+   * tocadas (somando às que já estavam com `add`; a caixa da timeline sem Shift troca a seleção). */
+  function marqueeTexts(keys, add = true, mediaKeys = []) {
+    if (!keys.length && !mediaKeys.length) return;
+    const none = !selTexts.length && !selMedias.length;
+    const baseT = !add ? [] : none ? (selKind === 'text' && selText ? [selText] : []) : selTexts;
+    const baseM = !add ? [] : none ? (selKind === 'media' && selMedia ? [selMedia] : []) : selMedias;
+    const T = [...new Set([...baseT, ...keys])];
+    const M = [...new Set([...baseM, ...mediaKeys])];
+    selTextsRef.current = T;
+    selMediasRef.current = M;
+    setSelTexts(T);
+    setSelMedias(M);
+    if (T.length) { setSelText(T[T.length - 1]); setSelKind('text'); } else { setSelMedia(M[M.length - 1]); setSelKind('media'); }
+    setTab('propriedades');
+  }
+  txtMarqRef.current = marqueeTexts;
+  /** Propriedades com várias selecionadas: o estilo vale para todas do mesmo tipo (texto ou forma). */
+  function updateTextAll(l, patch) {
+    updateText(l.key, patch);
+    const sp = sharedPatch(patch);
+    if (selTexts.length < 2 || !selTexts.includes(l.key) || !Object.keys(sp).length) return;
+    for (const k of selTexts) {
+      const o = k !== l.key && textLayers.find((x) => x.key === k);
+      if (o && (o.kind === 'shape') === (l.kind === 'shape')) updateText(k, sp);
+    }
+  }
+  /** Muda (fn → quadro novo) ou apaga (fn → null) os quadros do texto no tempo t, em todas as propriedades. */
+  function setTextKfAt(key, t, fn) {
+    setTextLayers((all) => all.map((x) => {
+      if (x.key !== key || !x.kf) return x;
+      const kf = {};
+      for (const [p, tr] of Object.entries(x.kf)) {
+        const list = (tr || []).map((k) => (Math.abs(k.t - t) < 0.002 ? fn(k) : k)).filter(Boolean);
+        if (list.length) kf[p] = list;
+      }
+      return { ...x, kf: Object.keys(kf).length ? kf : undefined };
+    }));
+  }
+  // arrastar um ◆ do texto na timeline: os quadros daquele instante andam juntos no tempo
+  const txtKfDragRef = useRef(null);
+  useEffect(() => {
+    function move(e) {
+      const d = txtKfDragRef.current;
+      if (!d) return;
+      const dx = e.clientX - d.x0;
+      if (!d.moved && Math.abs(dx) < 3) return;
+      d.moved = true;
+      const t = +Math.max(0, Math.min(d.len, d.t0 + dx / pps)).toFixed(3);
+      if (Math.abs(t - d.cur) < 0.001) return;
+      const from = d.cur;
+      d.cur = t;
+      setTextLayers((all) => all.map((x) => {
+        if (x.key !== d.key || !x.kf) return x;
+        const kf = {};
+        for (const [p, tr] of Object.entries(x.kf)) {
+          // não passa por cima de outro quadro da mesma propriedade
+          const others = tr.filter((k) => Math.abs(k.t - from) >= 0.002);
+          const mine = tr.find((k) => Math.abs(k.t - from) < 0.002);
+          kf[p] = mine && !others.some((k) => Math.abs(k.t - t) < 0.02) ? [...others, { ...mine, t }].sort((a, b) => a.t - b.t) : tr;
+        }
+        return { ...x, kf };
+      }));
+    }
+    function up() {
+      const d = txtKfDragRef.current;
+      if (!d) return;
+      txtKfDragRef.current = null;
+      const l = textLayers.find((x) => x.key === d.key);
+      if (!d.moved && l) { setSelText(l.key); setSelKind('text'); seek(l.start + d.t0 + 0.001); }
+    }
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+    return () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
+  }, [pps, textLayers]); // eslint-disable-line react-hooks/exhaustive-deps
+  /**
+   * Cronômetro (quadros-chave) de uma propriedade do texto/forma — como o das mídias: liga com
+   * um quadro no playhead; ◆ põe/tira o quadro; ◀ ▶ vão ao anterior/próximo.
+   */
+  const textKfFor = (l) => (prop) => {
+    const tr = l.kf?.[prop] || [];
+    const rel = Math.max(0, Math.min(l.end - l.start, cur - l.start));
+    const now = textLayerAt(l, cur);
+    const N = textLook(now);
+    const valOf = { pos: [Number(now.x ?? 0.5), Number(now.y ?? 0.5)], scale: N.scale, rot: N.rot, opacity: N.opacity };
+    const on = tr.length > 0;
+    const here = tr.some((k) => Math.abs(k.t - rel) < 0.04);
+    const prev = [...tr].reverse().find((k) => k.t < rel - 0.04);
+    const next = tr.find((k) => k.t > rel + 0.04);
+    const setTrack = (list, extra = null) => setTextLayers((all) => all.map((x) => {
+      if (x.key !== l.key) return x;
+      const k = { ...(x.kf || {}) };
+      if (list?.length) k[prop] = list; else delete k[prop];
+      return { ...x, ...(extra || {}), kf: Object.keys(k).length ? k : undefined };
+    }));
+    return {
+      on,
+      here,
+      onToggle: () => {
+        if (!on) { setTrack([{ t: +rel.toFixed(3), v: valOf[prop] }]); return; }
+        if (tr.length > 1 && !window.confirm('Desligar a animação apaga os quadros-chave desta propriedade. Ela fica parada no valor de agora. Continuar?')) return;
+        const v = valOf[prop];
+        setTrack(null, prop === 'pos' ? { x: +v[0].toFixed(4), y: +v[1].toFixed(4) } : { [prop]: +Number(v).toFixed(4) });
+      },
+      onKey: () => setTrack(here ? tr.filter((k) => Math.abs(k.t - rel) >= 0.04) : upsertKey(tr, rel, valOf[prop])),
+      onPrev: prev ? () => seek(l.start + prev.t) : null,
+      onNext: next ? () => seek(l.start + next.t) : null,
+      // valor fixo animável (escala da forma): um quadro só no começo
+      setOne: (v) => setTrack(on ? upsertKey(tr, rel, v) : [{ t: 0, v }]),
+    };
+  };
   /** Ordem das camadas de texto/forma (como "Trazer para frente / Enviar para trás"). */
   function moveTextLayer(key, dir) {
     setTextLayers((l) => {
@@ -3649,6 +3970,34 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     setSelKind('text');
   }
   const selTextItem = textLayers.find((l) => l.key === selText) || null;
+  // prévia na camada selecionada ao passar o mouse num cartão de animação/movimento da
+  // biblioteca: a prévia toca a animação nela, sem mudar nada (sai ao tirar o mouse)
+  const [fxHoverPv, setFxHoverPv] = useState(null); // { id, label, clip?, textPatch?, mediaPatch? }
+  const stagePreview = (() => {
+    const h = fxHoverPv;
+    if (!h) return null;
+    if (selKind === 'text' && selTextItem) {
+      const l = selTextItem;
+      const patch = h.clip ? pasteAnim(h.clip, l, 'text') : h.textPatch;
+      const len = l.end - l.start;
+      return patch ? { id: h.id, label: h.label, kind: 'text', key: l.key, patch, dur: Math.max(0.3, Math.min(len, h.clip ? Math.max(1, h.clip.dur) : Math.min(len, 4))) } : null;
+    }
+    if (selKind === 'media' && selMediaItem && selMediaItem.kind !== 'audio') {
+      const m = selMediaItem;
+      const patch = h.clip ? pasteAnim(h.clip, m, 'media') : h.mediaPatch;
+      return patch ? { id: h.id, label: h.label, kind: 'media', key: m.key, patch, dur: Math.max(0.3, Math.min(m.duration, h.clip ? Math.max(1, h.clip.dur) : Math.min(m.duration, 4))) } : null;
+    }
+    return null;
+  })();
+  useEffect(() => {
+    const n = selTexts.length + selMedias.length;
+    const focusIn = (selKind === 'text' && selTexts.includes(selText)) || (selKind === 'media' && selMedias.includes(selMedia));
+    if (n && !focusIn) clearMulti();
+    else {
+      if (selTexts.some((k) => !textLayers.some((l) => l.key === k))) setSelTexts((s0) => s0.filter((k) => textLayers.some((l) => l.key === k)));
+      if (selMedias.some((k) => !media.some((m) => m.key === k))) setSelMedias((s0) => s0.filter((k) => media.some((m) => m.key === k)));
+    }
+  }, [selText, selMedia, selKind, textLayers, media]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Legendas adicionadas à mão (+ Legenda) ──
   const updateXcap = (key, patch) => setExtraCaps((l) => l.map((x) => (x.key === key ? { ...x, ...patch } : x)).sort((a, b) => a.start - b.start));
@@ -4113,10 +4462,32 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         <span style={{ fontSize: 11.5, color: C.faint, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sub}</span>
       </div>
     );
+    // seleção múltipla (textos, formas e mídias): barra de alinhamento/distribuição no topo
+    const nSel = selTexts.length + selMedias.length;
+    const multiBarEl = nSel > 1 ? (
+      <div data-multibar style={{ margin: '0 0 10px', padding: 8, border: '1px solid #E8A020', borderRadius: 8, background: 'rgba(232,160,32,0.08)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, fontSize: 11, fontWeight: 700, color: C.text }}>
+          <span>{nSel} camadas selecionadas{selMedias.length && selTexts.length ? ` (${selTexts.length} ${selTexts.length === 1 ? 'texto/forma' : 'textos/formas'} + ${selMedias.length} ${selMedias.length === 1 ? 'mídia' : 'mídias'})` : ''}</span>
+          <span style={{ flex: 1 }} />
+          <button onClick={clearMulti} style={miniBtn(false, false)}>Limpar seleção</button>
+        </div>
+        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+          {Object.entries(ALIGN_MODES).filter(([id]) => nSel > 2 || !id.startsWith('dist')).map(([id, label]) => (
+            <button key={id} data-align={id} onClick={() => alignSelected(id)} title={label} style={miniBtn(false, false)}>{label}</button>
+          ))}
+        </div>
+        <div style={{ fontSize: 10, color: C.muted, marginTop: 6 }}>Arraste uma delas na prévia ou na timeline para mover todas (na tela e no tempo). Estilo e movimento mudados abaixo valem para todas do mesmo tipo (textos, formas ou mídias). Shift+clique tira ou põe camadas; Shift+arrastar no vazio da prévia faz um laço.</div>
+      </div>
+    ) : null;
     if (propTarget === 'media') {
       const m = selMediaItem;
       const visual = m.kind !== 'audio';
-      const up = (patch) => patchLayer(m.key, patch);
+      const up = (patch) => {
+        patchLayer(m.key, patch);
+        // várias mídias selecionadas: opacidade, mistura, cor, movimento… valem para todas
+        const sp = sharedMediaPatch(patch);
+        if (selMedias.length > 1 && selMedias.includes(m.key) && Object.keys(sp).length) for (const k of selMedias) if (k !== m.key) patchLayer(k, sp);
+      };
       // mexer na posição/tamanho de uma camada em tela cheia a deixa livre (como arrastar na prévia)
       const free = (patch) => up(m.mode === 'pip' || m.kf?.pos || m.kf?.scale ? patch : { mode: 'pip', scale: 1, cx: 0.5, cy: 0.5, ...patch });
       const now = layerAt(m, cur); // valores deste instante (com os quadros-chave)
@@ -4160,6 +4531,14 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       return (
         <div style={{ display: 'grid', gap: 10 }}>
           {head('Propriedades', `${m.kind === 'video' ? 'Vídeo' : m.kind === 'image' ? 'Imagem' : 'Áudio'} · ${m.filename}`)}
+          {multiBarEl}
+          {visual && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+              <button data-anim-save onClick={() => saveAnimToLib('media', m.key)} title="Guarda a animação desta mídia em Efeitos › Minhas animações" style={miniBtn(false, false)}>◆ Salvar animação</button>
+              <button data-anim-copy onClick={() => copyAnimOf('media', m.key)} title="Copia os quadros-chave (com as curvas), o movimento e a entrada/saída para colar em outra camada" style={miniBtn(false, false)}>Copiar animação</button>
+              {animClip && <button data-anim-paste onClick={() => pasteAnimTo('media', m.key)} title={`Cola a animação de "${animClip.label}" nesta mídia (ou em todas as selecionadas)`} style={miniBtn(false, false)}>Colar animação</button>}
+            </div>
+          )}
           {visual && (
             <PropSection title="Transformar" onReset={() => up({ mode: 'cover', scale: 0.4, cx: undefined, cy: undefined, rot: 0, opacity: 1 })}>
               <div style={{ display: 'flex', gap: 6 }}>
@@ -4184,10 +4563,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               {m.kf && (
                 <>
                   {/* quadros-chave numa mini-timeline (como o Controle de efeitos do Premiere) */}
-                  <KeyframeLanes start={m.start} duration={m.duration} rows={layerRows(m, (prop, list) => setTrack(prop, list))} cur={cur} onSeek={seek} />
+                  <KeyframeLanes start={m.start} duration={m.duration} rows={layerRows(m, (prop, list) => setTrack(prop, list))} cur={cur} onSeek={seek}
+                    onCurve={(prop, t) => setSpeedEdit({ kind: 'media', key: m.key, prop, t })} />
                   <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: C.muted }}>
                     Interpolação de todos os quadros
-                    <select value={(() => { const ids = [...new Set(Object.values(m.kf).flatMap((tr) => tr.map(kfInterpOf)))]; return ids.length === 1 ? ids[0] : ''; })()}
+                    <select value={(() => { const ids = [...new Set(Object.values(m.kf).flatMap((tr) => tr.map(kfInterpOf)))]; return ids.length === 1 && ids[0] !== 'custom' ? ids[0] : ''; })()}
                       onChange={(e) => { const id = e.target.value; if (!id) return; setMedia((all) => all.map((x) => (x.key !== m.key || !x.kf ? x : { ...x, kf: Object.fromEntries(Object.entries(x.kf).map(([pp, tr]) => [pp, tr.map((k) => withInterp(k, id))])) }))); }}
                       style={{ height: 28, borderRadius: 7, border: `1px solid ${C.border}`, background: '#101016', color: C.text, fontSize: 12, fontFamily: 'inherit' }}>
                       <option value="">— misturada —</option>
@@ -4230,8 +4610,12 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           ))}
         </div>
       );
-      if (l.kind === 'shape') return <ShapeProps l={l} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateText(l.key, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} />;
-      return <TextProps l={l} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateText(l.key, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} />;
+      // seleção múltipla: barra de alinhamento/distribuição acima das propriedades
+      const multiBar = multiBarEl;
+      const motionUi = <TextMotionSection l={l} up={(patch) => updateTextAll(l, patch)} onSave={() => saveAsMyMotion(l)}
+        onCopy={() => copyAnimOf('text', l.key)} onSaveAnim={() => saveAnimToLib('text', l.key)} onPaste={animClip ? () => pasteAnimTo('text', l.key) : null} pasteLabel={animClip ? `a animação de "${animClip.label}"` : ''} onPulse={(src) => pulseTextOn(l, src)} onUngroup={l.group ? () => setTextLayers((all) => all.map((x) => (x.group === l.group ? { ...x, group: undefined } : x))) : null} />;
+      if (l.kind === 'shape') return <>{multiBar}<ShapeProps l={l} now={textLayerAt(l, cur)} kf={textKfFor(l)} motionUi={motionUi} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateTextAll(l, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} /></>;
+      return <>{multiBar}<TextProps l={l} now={textLayerAt(l, cur)} kf={textKfFor(l)} motionUi={motionUi} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateTextAll(l, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} /></>;
     }
     // vídeo principal (V1). Como no Premiere, o Transformar é do CLIPE: com o vídeo dividido
     // (navalha ou montagem), vale só no pedaço selecionado (ou o do ponteiro). Por baixo são
@@ -4445,8 +4829,48 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       </div>
     );
   }
+  // VSL: trocar o estilo depois (recolore só os textos/formas do VSL) e ligar/desligar a barra
+  // de progresso no topo
+  const vslCur = detectVslTheme(textLayers);
+  const vslBar = hasVslProgress(textLayers);
+  const setVslTheme = (id) => {
+    if (vslCur && id !== vslCur) setTextLayers((all) => restyleVsl(all, vslCur, id));
+    // fundo e moldura da tela dividida (VSL montado no editor): troca o arquivo, sem gerar de novo
+    if (media.some((m) => m.vslPart)) setMedia((all) => restyleVslMedia(all, id).map((m) => (m.vslPart ? { ...m, previewUrl: elementUrl(m.element) } : m)));
+    if (VSL_THEMES[id]) setVslPick(id);
+  };
+  const toggleVslBar = (on) => {
+    if (!on) { setTextLayers((all) => withoutVslProgress(all)); return; }
+    const now = Date.now();
+    const chapters = media.filter((m) => m.vslPart === 'frame').map((m) => Number(m.start));
+    const bar = vslProgressLayers(dur, vslCur || 'roxo', chapters).map((l, i) => ({ key: `t${now}_p${i}`, ...l, vsl: true }));
+    // por cima de tudo: a barra vai no fim da lista (a ordem do desenho é a da lista)
+    if (bar.length) setTextLayers((all) => [...withoutVslProgress(all), ...bar]);
+  };
+  const vslStyleBox = (vslCur || vslBar) ? (
+    <div data-vsl-style style={{ border: `1px solid ${C.border}`, borderRadius: 10, padding: 10, display: 'grid', gap: 8 }}>
+      <div style={{ fontSize: 12.5, fontWeight: 700 }}>Estilo do VSL</div>
+      {vslCur && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {Object.entries(VSL_THEMES).map(([id, th]) => (
+            <button key={id} type="button" data-vsl-theme={id} aria-pressed={vslCur === id} onClick={() => setVslTheme(id)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 8px 4px 4px', borderRadius: 9, cursor: 'pointer', fontFamily: 'inherit', fontSize: 11.5, fontWeight: 650,
+                border: `1px solid ${vslCur === id ? th.destaque : C.border}`, background: vslCur === id ? 'rgba(255,255,255,0.06)' : 'transparent', color: C.text }}>
+              <span aria-hidden style={{ width: 26, height: 18, borderRadius: 5, background: th.fundo, border: `1px solid ${th.destaque}`, display: 'grid', placeItems: 'center', fontSize: 9.5, fontWeight: 900, color: th.apoio, fontFamily: th.accent ? 'Georgia, serif' : 'inherit', fontStyle: th.accent ? 'italic' : 'normal' }}>Aa</span>
+              {th.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+        <input type="checkbox" data-vsl-progress checked={vslBar} onChange={(e) => toggleVslBar(e.target.checked)} />Barra de progresso no topo (segura a atenção até o fim)
+      </label>
+      {vslCur && <div style={{ fontSize: 11, color: C.faint }}>{media.some((m) => m.vslPart) ? 'Troca as cores e a fonte de destaque dos textos, formas e da barra, e o fundo e a moldura da tela dividida.' : 'Troca as cores e a fonte de destaque dos textos, formas e da barra. O fundo da tela dividida muda ao gerar o vídeo de novo.'}</div>}
+    </div>
+  ) : null;
   const textBlock = (
     <div style={{ display: 'grid', gap: 12, background: 'rgba(0,0,0,0.28)', border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }}>
+      {vslStyleBox}
       <CapRow label={`Modelos de texto — entram no playhead (${fmtDuration(cur)})`}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
           {Object.entries(TEXT_TEMPLATES).map(([id, t]) => (
@@ -4472,7 +4896,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           {/* o mesmo painel das Propriedades (como o Essential Graphics do Premiere): texto,
               transformar e Aparência (preenchimento, contorno, fundo com opacidade/tamanho/
               cantos e sombra) */}
-          <TextProps l={selTextItem} FW={FW} FH={FH} head={() => null} up={(patch) => updateText(selTextItem.key, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} />
+          <TextProps l={selTextItem} now={textLayerAt(selTextItem, cur)} kf={textKfFor(selTextItem)} FW={FW} FH={FH} head={() => null} up={(patch) => updateText(selTextItem.key, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')}
+            motionUi={<TextMotionSection l={selTextItem} up={(patch) => updateText(selTextItem.key, patch)} onSave={() => saveAsMyMotion(selTextItem)} onPulse={(src) => pulseTextOn(selTextItem, src)} onUngroup={selTextItem.group ? () => setTextLayers((all) => all.map((x) => (x.group === selTextItem.group ? { ...x, group: undefined } : x))) : null} />} />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
             <CapRow label="Entrada"><Sel value={selTextItem.animIn} opts={Object.entries(TEXT_ANIMS_IN).map(([id, label]) => ({ id, label }))} onChange={(v) => updateText(selTextItem.key, { animIn: v })} /></CapRow>
             <CapRow label="Saída"><Sel value={selTextItem.animOut} opts={Object.entries(TEXT_ANIMS_OUT).map(([id, label]) => ({ id, label }))} onChange={(v) => updateText(selTextItem.key, { animOut: v })} /></CapRow>
@@ -4713,7 +5138,12 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     const all = selCaptions.every((i) => segments[i] && segHidden(segments[i]));
     setCaptionsHidden(!all);
   }
-  keysRef.current = { razorCut, pickTool, rippleTrim, zoomTl, fitAll: () => fitAll(), rangeOn: rangeTool, toggleKeys: () => setShowKeys((v) => !v), pause: () => videoRef.current?.pause(), play: () => videoRef.current?.play()?.catch?.(() => {}), togglePlay, seek, cur, dur, goCaption, splitSelected, deleteSelected, undo, redo, hidden, copySel, pasteAtPlayhead, duplicateSel, toggleMarker, toggleSnap, markRange, selectAllRange, clearRange, toggleCapHidden, toggleRangeTool: () => setRangeTool((v) => !v), openExport: () => openExportRef.current() };
+  keysRef.current = { keysPanel: () => setKeysPanel((v) => !v), quickAnim: (n) => applyQuickAnim(n), animKey: (what) => {
+    const tgt = selKind === 'text' && selText ? ['text', selText] : selKind === 'media' && selMedia && media.find((m) => m.key === selMedia)?.kind !== 'audio' ? ['media', selMedia] : null;
+    if (!tgt) return false;
+    if (what === 'copy') copyAnimOf(...tgt); else if (animClip) pasteAnimTo(...tgt); else flashNote('Copie a animação de uma camada antes (Ctrl+Alt+C).');
+    return true;
+  }, razorCut, pickTool, rippleTrim, zoomTl, fitAll: () => fitAll(), rangeOn: rangeTool, toggleKeys: () => setShowKeys((v) => !v), pause: () => videoRef.current?.pause(), play: () => videoRef.current?.play()?.catch?.(() => {}), togglePlay, seek, cur, dur, goCaption, splitSelected, deleteSelected, undo, redo, hidden, copySel, pasteAtPlayhead, duplicateSel, toggleMarker, toggleSnap, markRange, selectAllRange, clearRange, toggleCapHidden, toggleRangeTool: () => setRangeTool((v) => !v), openExport: () => openExportRef.current() };
   useEffect(() => {
     function onKey(e) {
       if (keysRef.current.hidden) return; // escondido durante o render
@@ -4726,6 +5156,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); if (e.shiftKey) k.redo(); else k.undo(); return; }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); k.redo(); return; }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); k.splitSelected(); return; }
+      // Ctrl+Alt+C / Ctrl+Alt+V: copiar / colar a animação da camada selecionada (pelo código da
+      // tecla: no teclado ABNT o Ctrl+Alt é o AltGr e muda o caractere)
+      if ((e.metaKey || e.ctrlKey) && e.altKey && (e.code === 'KeyC' || e.code === 'KeyV')) { if (k.animKey(e.code === 'KeyC' ? 'copy' : 'paste')) e.preventDefault(); return; }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'c' || e.key === 'C')) { if (k.copySel()) e.preventDefault(); return; }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'v' || e.key === 'V')) { if (k.pasteAtPlayhead()) e.preventDefault(); return; }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); k.duplicateSel(); return; }
@@ -4758,6 +5191,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       else if (e.key === '-' || e.key === '_') { k.zoomTl(-1); }
       else if (e.key === '\\') { k.fitAll(); }
       else if (e.key === '?') { k.toggleKeys(); }
+      else if (/^[1-9]$/.test(e.key)) { if (k.quickAnim(Number(e.key))) e.preventDefault(); } // aplica a N-ésima animação mais usada
+      else if (e.key === '0') { e.preventDefault(); k.keysPanel(); } // painel das teclas 1–9
       else if (e.key === 'Home') { e.preventDefault(); k.seek(-1e9); } // começo da sequência
       else if (e.key === 'End') { e.preventDefault(); k.seek(1e9); }
     }
@@ -4974,10 +5409,14 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       {cbox && inBlankNow && !underBlank && <div aria-hidden="true" style={{ position: 'absolute', left: cbox.x, top: cbox.y, width: cbox.w, height: cbox.h, background: '#000', zIndex: 1, pointerEvents: 'none' }} />}
       {cbox && !isMobile && <MonitorGuides box={cbox} frameW={FW} frameH={FH} cfg={guidesCfg} onLines={(lines) => patchGuides({ lines })} />}
       {cbox && <StageLayers part="media" z={2} videoRef={clockRef} box={cbox} cur={cur} media={visTop} texts={visTexts} editable={tab === 'midias' || tab === 'texto' || tab === 'graficos' || tab === 'propriedades'} selMedia={selMedia} selText={selText}
-        onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }} />}
+        onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }}
+        selTexts={selTexts} onTextShift={toggleMultiText} onPickText={pickText} pathOps={pathOps} onMarquee={marqueeTexts} selKind={selKind}
+        selMedias={selMedias} onMediaShift={(k) => toggleMulti('media', k)} onGroupStart={groupStart} onGroupEnd={() => { groupSnapRef.current = null; }} preview={stagePreview} />}
       {cap.captions && !outVideo && cbox && <CaptionOverlay videoRef={videoRef} segments={overlaySegs} options={cap} box={cbox} sample={tab === 'legenda'} editable={tab === 'legenda'} onDragPos={onCapDrag} centerWindows={capCenterWins} />}
       {cbox && <StageLayers part="texts" z={3} videoRef={clockRef} box={cbox} cur={cur} media={visMedia} texts={visTexts} editable={tab === 'midias' || tab === 'texto' || tab === 'graficos' || tab === 'propriedades'} selMedia={selMedia} selText={selText}
-        onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }} />}
+        onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }}
+        selTexts={selTexts} onTextShift={toggleMultiText} onPickText={pickText} pathOps={pathOps} onMarquee={marqueeTexts} selKind={selKind}
+        selMedias={selMedias} onMediaShift={(k) => toggleMulti('media', k)} onGroupStart={groupStart} onGroupEnd={() => { groupSnapRef.current = null; }} preview={stagePreview} />}
     </div>
   );
 
@@ -5227,7 +5666,13 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   // no ponto onde soltar) ou para o vídeo (entra no playhead). Clique duplo = no playhead.
   const FX_CATS = [
     { id: 'fav', label: 'Favoritos', icon: '★' },
+    { id: 'titulos', label: 'Títulos', icon: 'T' },
     { id: 'trans', label: 'Transições', icon: '⧓' },
+    { id: 'componentes', label: 'Componentes gráficos', icon: '▭' },
+    { id: 'fontes', label: 'Fontes animadas', icon: 'Aa' },
+    { id: 'movimentos', label: 'Movimentos', icon: '∿' },
+    { id: 'animacoes', label: 'Minhas animações', icon: '◆' },
+    { id: 'som', label: 'Sons', icon: '♪' },
     { id: 'camera', label: 'Câmera', icon: '⤢' },
     // efeitos de vídeo nas categorias do Premiere (como o painel do Film Impact)
     { id: 'nitidez', label: 'Desfoque e nitidez', icon: '◌' },
@@ -5243,11 +5688,160 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     { id: 'utilitario', label: 'Utilitário', icon: '⚙' },
     { id: 'texto', label: 'Texto', icon: 'T' },
     { id: 'tempo', label: 'Tempo', icon: '⏱' },
-    { id: 'som', label: 'Sons', icon: '♪' },
   ];
   const VFX_GROUP = { bw: 'cor', nostalgic: 'cor', cold: 'cor', warm: 'cor', saturated: 'cor', negative: 'imagem', retro: 'estilo', vhs: 'distorcao', glitch: 'distorcao', shake: 'transformar', pixel: 'distorcao', mirror: 'distorcao', strobe: 'luz', glow: 'luz', grain: 'ruido', vignette: 'gerar', film: 'gerar', blur: 'nitidez', blursoft: 'nitidez', bokeh: 'nitidez', chblur: 'nitidez', motionblur: 'nitidez', sharpen: 'nitidez', faded: 'cor', contrast: 'cor', tealorange: 'cor', cinematic: 'cor', desat: 'cor', tint: 'cor', brighten: 'imagem', darken: 'imagem', exposure: 'imagem', vflip: 'distorcao', fisheye: 'distorcao', tilt: 'perspectiva', posterize: 'estilo', edges: 'estilo', sketch: 'estilo', emboss: 'estilo', noisehard: 'ruido', goldlight: 'luz', zoomfix: 'transformar', zoomfix2: 'transformar', sway: 'transformar', handheld: 'transformar', shakehard: 'transformar', persp3d: 'perspectiva', tiltr: 'perspectiva', wideangle: 'distorcao', rgbsplit: 'distorcao', pixelbig: 'distorcao', grid3: 'gerar', frame: 'gerar', black: 'utilitario', white: 'utilitario', letterbox: 'utilitario', pillarbox: 'utilitario', pulse: 'luz', coolglow: 'luz', scanlines: 'ruido', static: 'ruido', summer: 'cor', winter: 'cor', matrix: 'cor', noir: 'estilo', popart: 'estilo', echo: 'tempo', trails: 'tempo', ghost: 'tempo', motionpop: 'tempo' };
   const shortLabel = (l) => String(l).replace(/\s*\(.*\)\s*$/, '');
+  // "Meus movimentos": animações salvas pela pessoa (neste navegador/computador)
+  // animação copiada (Copiar/Colar animação): fica guardada no navegador
+  const [animClipState, setAnimClip] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_anim_clip') || 'null'); return v && v.kind ? v : null; } catch { return null; } });
+  const animClip = animClipState;
+  function copyAnimOf(kind, key) {
+    const l = kind === 'text' ? textLayers.find((x) => x.key === key) : media.find((x) => x.key === key);
+    const clip = copyAnim(l, kind);
+    if (!clip) { flashNote('Essa camada não tem animação para copiar (quadros-chave, movimento ou entrada/saída).'); return; }
+    const label = kind === 'text' ? (l.kind === 'shape' ? 'forma' : String(l.text || '').split('\n')[0].slice(0, 24)) : (l.filename || 'mídia');
+    const c = { ...clip, label };
+    setAnimClip(c);
+    try { localStorage.setItem('rf_anim_clip', JSON.stringify(c)); } catch { /* sem espaço: fica só nesta sessão */ }
+    flashNote(`Animação copiada de "${label}". Botão direito em outra camada → Colar animação.`);
+  }
+  /** Cola na camada clicada — ou em todas as selecionadas, se ela faz parte da seleção múltipla. */
+  function pasteAnimTo(kind, key, clipArg = null) {
+    const animClip = clipArg || animClipState;
+    if (!animClip) return;
+    const inMulti = (kind === 'text' ? selTexts : selMedias).includes(key) && selTexts.length + selMedias.length > 1;
+    const T = inMulti ? selTexts : kind === 'text' ? [key] : [];
+    const M = inMulti ? selMedias : kind === 'media' ? [key] : [];
+    if (T.length) setTextLayers((all) => all.map((l) => (T.includes(l.key) ? { ...l, ...pasteAnim(animClip, l, 'text') } : l)));
+    if (M.length) setMedia((all) => all.map((m) => (M.includes(m.key) && m.kind !== 'audio' ? { ...m, ...pasteAnim(animClip, m, 'media') } : m)));
+    const n = T.length + M.length;
+    flashNote(`Animação de "${animClip.label}" colada${n > 1 ? ` em ${n} camadas` : ''}.${animClip.kind !== kind || (inMulti && T.length && M.length) ? ' Entre texto e mídia vão os quadros-chave e o movimento (a entrada/saída só entre camadas do mesmo tipo).' : ''}`);
+  }
+  // biblioteca "Minhas animações" (Efeitos › Minhas animações): fica no navegador
+  const [myAnims, setMyAnims] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_my_anims') || '[]'); return Array.isArray(v) ? v.filter((a) => a && a.clip) : []; } catch { return []; } });
+  function saveMyAnims(list, push = true) {
+    setMyAnims(list);
+    try { localStorage.setItem('rf_my_anims', JSON.stringify(list)); } catch { /* sem espaço: fica na conta */ }
+    if (push) pushLib({ anims: list });
+  }
+  function saveAnimToLib(kind, key) {
+    const l = kind === 'text' ? textLayers.find((x) => x.key === key) : media.find((x) => x.key === key);
+    const clip = copyAnim(l, kind);
+    if (!clip) { flashNote('Essa camada não tem animação para salvar (quadros-chave, movimento ou entrada/saída).'); return; }
+    const name = (window.prompt('Nome da animação (aparece em Efeitos › Minhas animações):', 'Minha animação') || '').trim().slice(0, 40);
+    if (!name) return;
+    saveMyAnims([{ id: `ma${Date.now()}`, name, clip: { ...clip, label: name } }, ...myAnims].slice(0, 80));
+    flashNote(`"${name}" salva em Efeitos › Minhas animações — clique para aplicar na camada selecionada.`);
+  }
+  const animMenu = (kind, key) => [
+    { label: 'Copiar animação (Ctrl+Alt+C)', act: () => copyAnimOf(kind, key) },
+    { label: animClip ? `Colar animação de "${animClip.label}" (Ctrl+Alt+V)` : 'Colar animação (Ctrl+Alt+V)', off: !animClip, act: () => pasteAnimTo(kind, key) },
+    { label: 'Salvar animação na biblioteca…', act: () => saveAnimToLib(kind, key) },
+    ...quickMenuItems(kind, key),
+  ];
+  const [myMotions, setMyMotions] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_my_motions') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } });
+  const saveMyMotions = (list, push = true) => { setMyMotions(list); try { localStorage.setItem('rf_my_motions', JSON.stringify(list)); } catch { /* sem armazenamento */ } if (push) pushLib({ motions: list }); };
+  // ── a biblioteca na conta: carrega ao abrir (mescla com a do navegador) e grava a cada mudança
+  const libRef = useRef({ anims: [], motions: [] });
+  libRef.current = { anims: libRef.current.pending?.anims ?? myAnims, motions: libRef.current.pending?.motions ?? myMotions };
+  const pinsRef = useRef({}); // teclas 1–9 fixadas (vão para a conta junto da biblioteca)
+  const [libCloud, setLibCloud] = useState('loading'); // loading | ok | off (sem conta/conexão) | error
+  const libCloudRef = useRef('loading');
+  const libTimer = useRef(null);
+  function pushLib(next) {
+    if (next.pins) pinsRef.current = next.pins;
+    const lib = { anims: next.anims ?? libRef.current.anims, motions: next.motions ?? libRef.current.motions, pins: pinsRef.current };
+    libRef.current = { ...lib, pending: lib };
+    if (libCloudRef.current === 'off' || libCloudRef.current === 'loading') return; // ao carregar, a mescla leva o que é novo
+    clearTimeout(libTimer.current);
+    libTimer.current = setTimeout(() => {
+      saveMotionLibraryApi({ anims: lib.anims, motions: lib.motions, pins: lib.pins })
+        .then(() => { libCloudRef.current = 'ok'; setLibCloud('ok'); })
+        .catch(() => { libCloudRef.current = 'error'; setLibCloud('error'); });
+    }, 700);
+  }
+  useEffect(() => {
+    let alive = true;
+    getMotionLibraryApi().then((srv) => {
+      if (!alive || !srv || !Array.isArray(srv.anims)) throw new Error('sem biblioteca');
+      const m = mergeMotionLibrary({ ...libRef.current, pins: pinsRef.current }, srv, srv.updatedAt);
+      libCloudRef.current = 'ok';
+      setLibCloud('ok');
+      saveMyAnims(m.anims, false);
+      saveMyMotions(m.motions, false);
+      libRef.current = { anims: m.anims, motions: m.motions };
+      pinsRef.current = m.pins;
+      setQuickPinsState(m.pins);
+      try { localStorage.setItem('rf_quick_pins', JSON.stringify(m.pins)); } catch { /* sem armazenamento */ }
+      if (m.changed || !srv.updatedAt) pushLib({ anims: m.anims, motions: m.motions, pins: m.pins });
+    }).catch(() => { if (alive) { libCloudRef.current = 'off'; setLibCloud('off'); } });
+    return () => { alive = false; clearTimeout(libTimer.current); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // exportar/importar a biblioteca como arquivo (para levar para outro lugar ou passar adiante)
+  const libFileRef = useRef(null);
+  function exportLibrary() {
+    const lib = libRef.current;
+    if (!lib.anims.length && !lib.motions.length) { flashNote('A biblioteca está vazia: salve uma animação ou um movimento antes.'); return; }
+    const blob = new Blob([JSON.stringify(libraryFile(lib), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `riseframe-animacoes-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    flashNote(`Biblioteca exportada: ${lib.anims.length} animações e ${lib.motions.length} movimentos.`);
+  }
+  async function importLibraryFile(file) {
+    if (!file) return;
+    try {
+      if (file.size > 2 * 1024 * 1024) throw new Error('arquivo grande demais');
+      const inc = parseLibraryFile(await file.text());
+      const r = importMotionLibrary(libRef.current, inc);
+      saveMyAnims(r.lib.anims, false);
+      saveMyMotions(r.lib.motions, false);
+      pushLib(r.lib);
+      flashNote(r.added.anims + r.added.motions ? `Importado: ${r.added.anims} animações e ${r.added.motions} movimentos.` : 'Nada novo: tudo do arquivo já estava na sua biblioteca.');
+    } catch (err) {
+      flashNote(`Não deu para importar: ${err.message}.`);
+    }
+  }
+  /** Etiquetas de um cartão (Minhas animações ou Meus movimentos). */
+  function editTags(x) {
+    const typed = window.prompt('Etiquetas (separe por vírgula — ex.: Entradas, Chamadas, Marca X):', (x.tags || []).join(', '));
+    if (typed == null) return;
+    const tags = cleanTags(typed);
+    const put = (it) => { const { tags: _t, ...rest } = it; return tags.length ? { ...rest, tags } : rest; };
+    if (x.kind === 'myanim') saveMyAnims(myAnims.map((a) => (a.id === x.id ? put(a) : a)));
+    else if (x.kind === 'mymotion') saveMyMotions(myMotions.map((m) => (m.id === x.id ? put(m) : m)));
+  }
+  function saveAsMyMotion(l) {
+    const anim = animOf(l);
+    if (!Object.keys(anim).length) { flashNote('Esse texto ainda não tem animação para salvar (escolha entrada, movimento ou saída).'); return; }
+    const name = (window.prompt('Nome do movimento (aparece em Efeitos › Movimentos):', 'Meu movimento') || '').trim().slice(0, 40);
+    if (!name) return;
+    saveMyMotions([{ id: `mm${Date.now()}`, name, anim }, ...myMotions].slice(0, 60));
+    flashNote(`"${name}" salvo em Efeitos › Movimentos.`);
+  }
+  // no ritmo: pulsos de escala nas palavras faladas ou nas batidas do áudio (dentro do texto)
+  function pulseTextOn(l, src) {
+    const times = src === 'words'
+      ? segments.flatMap((sg) => sg.words || []).filter((w) => !w.removed && w.start >= l.start && w.start < l.end).map((w) => Number(w.start))
+      : beatTimes(peaks, dur, { from: l.start, to: l.end });
+    if (!times.length) { flashNote(src === 'words' ? 'Não há palavras faladas no tempo desse texto.' : 'Não achei batidas no áudio no tempo desse texto.'); return; }
+    const base = textLook(textLayerAt(l, l.start)).scale;
+    const tr = pulseScaleKeys(l, times, { base, amount: l.kind === 'shape' ? 1.08 : 1.12 });
+    setTextLayers((all) => all.map((x) => (x.key === l.key ? { ...x, kf: { ...(x.kf || {}), scale: tr } } : x)));
+    flashNote(`${Math.floor((tr.length - 1) / 3)} pulsos ${src === 'words' ? 'nas palavras' : 'nas batidas'} (quadros-chave de escala — dá para ajustar na timeline).`);
+  }
   const fxLibrary = [
+    // modelos prontos (títulos, componentes gráficos, fontes animadas): várias camadas de texto/forma
+    ...PACK_ITEMS.map((p) => ({ cat: p.cat, kind: 'pack', id: p.id, label: p.label, anim: 'pack' })),
+    // "Meus movimentos" (salvos pela pessoa) e animações completas (entrada + movimento + saída)
+    // animações salvas (quadros-chave + curvas + movimento + entrada/saída), com prévia
+    ...myAnims.map((a) => ({ cat: 'animacoes', kind: 'myanim', id: a.id, label: a.name, name: a.name, anim: 'motion', clip: a.clip, tags: a.tags, uses: a.uses || 0, lastUsed: a.lastUsed || 0 })),
+    ...myMotions.map((m) => ({ cat: 'movimentos', kind: 'mymotion', id: m.id, label: `★ ${m.name}`, name: m.name, anim: 'motion', preset: m.anim, tags: m.tags, uses: m.uses || 0, lastUsed: m.lastUsed || 0 })),
+    ...ANIM_PRESETS.map((a) => ({ cat: 'movimentos', kind: 'animpreset', id: a.id, label: a.label, anim: 'motion', preset: a.patch })),
+    // movimento contínuo: vale no texto/forma/mídia selecionado (ou num texto novo)
+    ...MOTION_PRESETS.map((m) => ({ cat: 'movimentos', kind: 'motion', id: m.id, label: shortLabel(m.label), anim: 'motion' })),
     ...transOpts.map((o) => ({ cat: 'trans', kind: 'trans', id: o.id, label: shortLabel(o.label), anim: `tr-${o.id}` })),
     ...Object.entries(MOMENT_EFFECTS).map(([id, label]) => ({ cat: 'camera', kind: 'zoom', id, label: shortLabel(label), anim: `cam-${id}` })),
     ...Object.entries(VIDEO_FX).map(([id, label]) => ({ cat: VFX_GROUP[id] || 'luz', kind: 'vfx', id, label: shortLabel(label), anim: `fx-${id}` })),
@@ -5260,6 +5854,155 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     ...(catalog?.sfxTypes || []).filter((o) => o.id !== 'none').map((o) => ({ cat: 'som', kind: 'sfx', id: o.id, label: shortLabel(o.label), anim: 'sfx', scat: o.cat || 'clima', sdur: o.dur || 0.5 })),
   ].map((x) => ({ ...x, uid: `${x.kind}:${x.id}` }));
   const [fxCat, setFxCat] = useState('trans');
+  const [fxTag, setFxTag] = useState(null); // etiqueta escolhida (Minhas animações, Movimentos)
+  // ordem da biblioteca (Minhas animações e Movimentos) e quantas vezes cada efeito foi usado
+  const [fxSort, setFxSortState] = useState(() => { try { const v = localStorage.getItem('rf_fx_sort'); return v && LIB_SORTS[v] ? v : 'padrao'; } catch { return 'padrao'; } });
+  const setFxSort = (v) => { setFxSortState(v); try { localStorage.setItem('rf_fx_sort', v); } catch { /* sem armazenamento */ } };
+  const [fxUses, setFxUses] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_fx_uses') || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } });
+  const useStat = (x) => (x.kind === 'myanim' || x.kind === 'mymotion' ? { n: x.uses || 0, last: x.lastUsed || 0 } : fxUses[x.uid] || { n: 0, last: 0 });
+  /** Conta um uso: das minhas (vai para a conta, junto do item) ou dos prontos (no navegador). */
+  function noteFxUse(x) {
+    if (x.kind === 'myanim') { saveMyAnims(bumpLibUse(myAnims, x.id)); return; }
+    if (x.kind === 'mymotion') { saveMyMotions(bumpLibUse(myMotions, x.id)); return; }
+    if (!x.uid) return;
+    setFxUses((m) => {
+      const n = { ...m, [x.uid]: { n: (m[x.uid]?.n || 0) + 1, last: Date.now() } };
+      try { localStorage.setItem('rf_fx_uses', JSON.stringify(n)); } catch { /* sem armazenamento */ }
+      return n;
+    });
+  }
+  // apagar sem pedir confirmação: a barra "Desfazer" fica alguns segundos (volta no mesmo lugar)
+  const [libUndo, setLibUndo] = useState(null); // { kind: 'myanim'|'mymotion', item, index, name }
+  const libUndoTimer = useRef(null);
+  function deleteLibItem(x) {
+    const isAnim = x.kind === 'myanim';
+    const r = removeLibItem(isAnim ? myAnims : myMotions, x.id);
+    if (!r.item) return;
+    if (isAnim) saveMyAnims(r.list); else saveMyMotions(r.list);
+    clearTimeout(libUndoTimer.current);
+    setLibUndo({ kind: x.kind, item: r.item, index: r.index, name: r.item.name });
+    libUndoTimer.current = setTimeout(() => setLibUndo(null), 10_000);
+  }
+  function undoLibDelete() {
+    const u = libUndo;
+    if (!u) return;
+    if (u.kind === 'myanim') saveMyAnims(restoreLibItem(myAnims, u.item, u.index));
+    else saveMyMotions(restoreLibItem(myMotions, u.item, u.index));
+    clearTimeout(libUndoTimer.current);
+    setLibUndo(null);
+    flashNote(`"${u.name}" voltou para a biblioteca.`);
+  }
+  /** Cópia logo depois do original (para criar variações: aplique, ajuste e salve por cima). */
+  function duplicateItem(x) {
+    const isAnim = x.kind === 'myanim';
+    const r = duplicateLibItem(isAnim ? myAnims : myMotions, x.id);
+    if (!r.item) return;
+    if (isAnim) saveMyAnims(r.list); else saveMyMotions(r.list);
+    flashNote(`"${r.item.name}" criada — renomeie, etiquete ou aplique numa camada para variar.`);
+  }
+  /** Menu do cartão das minhas animações/movimentos (botão ⋯ ou botão direito). */
+  const libItemMenu = (e, x) => openCtx(e, x.name || x.label, [
+    { label: 'Ver maior…', act: () => openBig(x) },
+    { label: pinnedKeyOf(x) ? `Fixada na tecla ${pinnedKeyOf(x)} — mudar…` : 'Fixar na tecla (1–9)…', act: () => askPin(x) },
+    ...(pinnedKeyOf(x) ? [{ label: `Soltar da tecla ${pinnedKeyOf(x)}`, act: () => pinToKey(x, 0) }] : []),
+    { label: 'Renomear…', act: () => renameItem(x) },
+    { label: 'Duplicar', act: () => duplicateItem(x) },
+    { label: x.tags?.length ? `Etiquetas (${x.tags.join(', ')})…` : 'Etiquetas (pastas)…', act: () => editTags(x) },
+    { sep: true },
+    { label: 'Apagar', danger: true, act: () => deleteLibItem(x) },
+  ]);
+  // prévia ampliada de um cartão (botão ⤢ ou menu ⋯)
+  const [bigPv, setBigPv] = useState(null); // { item, bg, baseKey }
+  /** O quadro atual do vídeo (para a prévia ampliada sobre o vídeo de verdade). null se não der. */
+  function grabFrame() {
+    try {
+      const v = videoRef.current;
+      if (!v || !v.videoWidth) return null;
+      const sc = Math.min(1, 960 / Math.max(v.videoWidth, v.videoHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(v.videoWidth * sc);
+      c.height = Math.round(v.videoHeight * sc);
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.85);
+    } catch { return null; } // vídeo de outra origem: fica o palco vazio
+  }
+  function openBig(x) {
+    setBigPv({ item: x, bg: grabFrame(), baseKey: selKind === 'text' && selTextItem ? selTextItem.key : null });
+  }
+  const ANIM_KINDS = ['myanim', 'mymotion', 'animpreset', 'motion'];
+  function bigPreviewLayer(x, baseKey = null) {
+    const { label: _l, ...tpl } = TEXT_TEMPLATES.simples;
+    const len = x.clip ? Math.max(2, Math.min(12, (x.clip.dur || 2) + 0.8)) : 3;
+    // com um texto selecionado, a prévia usa ele mesmo (visual e lugar); senão, um texto de exemplo
+    const sel = baseKey ? textLayers.find((l) => l.key === baseKey) : null;
+    const base = sel ? { ...sel, key: 'pv-big', start: 0, end: Math.max(len, Math.min(12, sel.end - sel.start)) } : { key: 'pv-big', ...tpl, text: 'Seu texto aqui', x: 0.5, y: 0.5, start: 0, end: len };
+    const patch = x.clip ? pasteAnim(x.clip, base, 'text') : x.kind === 'motion' ? { motion: x.id } : animPatch(x.preset);
+    return { ...base, ...patch };
+  }
+  // teclas 1–9: as fixadas pela pessoa e, nas livres, as mais usadas (fixações na conta, com
+  // cópia no navegador para quando estiver sem conexão)
+  const [quickPins, setQuickPinsState] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_quick_pins') || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } });
+  if (!libRef.current.pending?.pins) pinsRef.current = quickPins;
+  function pinToKey(x, key) {
+    const next = pinQuickKey(quickPins, x.uid, key);
+    setQuickPinsState(next);
+    try { localStorage.setItem('rf_quick_pins', JSON.stringify(next)); } catch { /* sem armazenamento */ }
+    pushLib({ pins: next });
+    flashNote(Number(key) >= 1 ? `"${x.name || x.label}" fixada na tecla ${key}.` : `"${x.name || x.label}" solta da tecla.`);
+  }
+  function askPin(x) {
+    const cur0 = Object.entries(quickPins).find(([, v]) => v === x.uid)?.[0];
+    const typed = window.prompt(`Fixar "${x.name || x.label}" em qual tecla (1 a 9)? 0 solta.`, cur0 || '1');
+    if (typed == null) return;
+    const n = Number(String(typed).trim());
+    if (!(n >= 0 && n <= 9)) { flashNote('Use um número de 1 a 9 (ou 0 para soltar).'); return; }
+    pinToKey(x, n);
+  }
+  const pinnedKeyOf = (x) => Number(Object.entries(quickPins).find(([, v]) => v === x.uid)?.[0]) || 0;
+  /** Atalhos 1–9 (fixadas + mais usadas). Lista de 9 posições (item ou null). */
+  const quickSlotsOf = (lib) => quickSlots(lib.filter((x) => ANIM_KINDS.includes(x.kind)), quickPins, useStat);
+  function applyQuickAnim(n) {
+    const tgtText = selKind === 'text' && selTextItem;
+    const tgtMedia = selKind === 'media' && selMediaItem && selMediaItem.kind !== 'audio';
+    if (!tgtText && !tgtMedia) return false; // sem camada selecionada, a tecla não faz nada
+    const item = quickSlotsOf(fxLibrary)[n - 1];
+    if (!item) { flashNote(`Atalho ${n} livre: as animações mais usadas ganham as teclas 1–9 (ou fixe uma: botão direito no cartão → Fixar na tecla).`); return true; }
+    if (tgtMedia && (item.kind === 'mymotion' || item.kind === 'animpreset')) { flashNote(`"${item.name || item.label}" é de texto (entrada/saída) — selecione um texto.`); return true; }
+    addEffectAt(item, cur);
+    flashNote(`Tecla ${n}: "${item.name || item.label}" aplicada.`);
+    return true;
+  }
+  /** Aplica um item da biblioteca numa camada específica (menu do bloco, sem trocar a seleção). */
+  function applyItemTo(item, kind, key) {
+    noteFxUse(item);
+    if (item.kind === 'myanim') { pasteAnimTo(kind, key, item.clip); return; }
+    if (item.kind === 'motion') { if (kind === 'text') updateText(key, { motion: item.id }); else patchLayer(key, { motion: item.id }); }
+    else if (kind === 'text') updateText(key, animPatch(item.preset)); // entrada + movimento + saída (só texto)
+    flashNote(`"${item.name || item.label}" aplicada.`);
+  }
+  /** Itens "Tecla N: nome" para o menu de botão direito dos blocos (só os que servem para a camada). */
+  function quickMenuItems(kind, key) {
+    const items = quickSlotsOf(fxLibrary).map((x, i) => (x && (kind === 'text' || (x.kind !== 'mymotion' && x.kind !== 'animpreset'))
+      ? { label: `Tecla ${i + 1}: ${x.name || x.label}`, act: () => applyItemTo(x, kind, key) } : null)).filter(Boolean);
+    return items.length ? [{ sep: true }, ...items] : [];
+  }
+  // painel das teclas 1–9 (botão na biblioteca ou tecla 0)
+  const slotDragRef = useRef(null); // arrastar uma tecla sobre a outra no painel
+  const [keysPanel, setKeysPanel] = useState(false);
+  useEffect(() => {
+    if (!keysPanel) return undefined;
+    const k = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setKeysPanel(false); } };
+    window.addEventListener('keydown', k, true);
+    return () => window.removeEventListener('keydown', k, true);
+  }, [keysPanel]);
+  const KIND_NAME = { myanim: 'animação salva', mymotion: 'meu movimento', animpreset: 'animação pronta', motion: 'movimento contínuo' };
+  function renameItem(x) {
+    const typed = window.prompt('Novo nome:', x.name || x.label);
+    if (typed == null) return;
+    if (x.kind === 'myanim') saveMyAnims(renameLibItem(myAnims, x.id, typed));
+    else if (x.kind === 'mymotion') saveMyMotions(renameLibItem(myMotions, x.id, typed));
+  }
+  useEffect(() => { setFxTag(null); }, [fxCat]);
   const [fxQuery, setFxQuery] = useState('');
   const [fxFavs, setFxFavs] = useState(() => { try { return JSON.parse(localStorage.getItem('rf_fx_favs') || '[]'); } catch { return []; } });
   const toggleFav = (uid) => setFxFavs((l) => {
@@ -5512,14 +6255,129 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     setSegments((prev) => prev.map((sg) => (sg.words.some((w) => w.khid) ? { ...sg, words: sg.words.map((w) => (w.khid ? { ...w, hidden: false, khid: false } : w)) } : sg)));
     sayAuto(n ? `${n} cenas de motion tiradas (a legenda voltou)` : 'Não havia motion tipográfico.');
   }
-  // "Motion tipográfico" marcado no começo: o vídeo novo já abre com as cenas montadas
+  // ─── Reel VSL no editor: a câmera vira quadros-chave do vídeo, o fundo vai na faixa "por
+  // baixo" e a moldura do card por cima (shared/vslPlan.js → vslEditorParts) — a prévia é o
+  // vídeo final e tudo fica editável; trocar o estilo troca também o fundo, sem gerar de novo
+  const [vslPick, setVslPick] = useState(() => (VSL_THEMES[options?.vslTheme] ? options.vslTheme : 'roxo'));
+  const vslOn = media.some((m) => m.vslPart) || textLayers.some((l) => l.vsl);
+  const vslAr = (FMT_WH[aspectSel]?.[0] || vdim?.w || 1080) / (FMT_WH[aspectSel]?.[1] || vdim?.h || 1920);
+  const vslVertical = vslAr < 0.7;
+  // posição do card: o rosto achado no vídeo (como o automático); foco arrastado à mão na tela
+  // dividida decide; o foco do Enquadramento é o ponto do zoom, não o rosto — não serve aqui
+  const srcAr = vdim?.w && vdim?.h ? vdim.w / vdim.h : null;
+  const vslFace = splitManual ? { x: focus.x, y: focus.y } : subject && srcAr && Math.abs(srcAr - vslAr) < 0.03 ? { x: subject.x, y: subject.y } : null;
+  // prints de prova (perfil, resultados): os do assistente de criação + os escolhidos aqui
+  const [vslProofs, setVslProofs] = useState(() => (Array.isArray(options?.vslProofs) ? options.vslProofs.filter((p) => p && p.mediaId).slice(0, 8) : []));
+  const [vslProofPick, setVslProofPick] = useState(false);
+  const [vslProofBusy, setVslProofBusy] = useState(false);
+  // "Pessoa no card": arrastar o vídeo dentro do card só nas telas divididas (sem refazer)
+  const vslPoses = vslSplitPoses(transformKeys);
+  const [vslPadAll, setVslPadAll] = useState(true);
+  const vslPadCanvas = useRef(null);
+  const vslPadDrag = useRef(null);
+  const vslHere = vslPoses.find((p) => cur >= p.a - VSL_SWITCH - 0.05 && cur <= p.b + VSL_SWITCH + 0.05) || null;
+  const vslPose = vslHere || vslPoses[0] || null;
+  const vslFrames = media.filter((m) => m.vslPart === 'frame').sort((a, b) => a.start - b.start);
+  function snapVslPad() {
+    const c = vslPadCanvas.current;
+    const v = videoRef.current;
+    if (!c || !v || !v.videoWidth) return;
+    try {
+      c.width = 160; c.height = Math.round(160 * (v.videoHeight / v.videoWidth));
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    } catch { /* quadro ainda não carregou */ }
+  }
+  useEffect(() => { if (vslPoses.length) snapVslPad(); }, [vslPoses.length, vslPose?.a, tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleVslProof = (it) => setVslProofs((l) => (l.some((p) => p.mediaId === it.id) ? l.filter((p) => p.mediaId !== it.id) : l.length >= 8 ? l : [...l, { mediaId: it.id, name: it.filename }]));
+  async function addVslProofFiles(files) {
+    setVslProofBusy(true);
+    try {
+      const add = [];
+      for (const f of [...files]) {
+        if (vslProofs.length + add.length >= 8) break;
+        if (!String(f.type || '').startsWith('image/')) continue;
+        const r = await uploadMedia(f);
+        add.push({ mediaId: r.id, name: r.filename || f.name });
+      }
+      if (add.length) { setVslProofs((l) => [...l, ...add].slice(0, 8)); setLibrary(null); }
+    } catch (e) {
+      sayAuto(`Não deu para enviar a imagem: ${e.message || 'erro'}`);
+    } finally {
+      setVslProofBusy(false);
+    }
+  }
+  const imgDims = (id) => new Promise((res) => {
+    const im = new Image();
+    im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight });
+    im.onerror = () => res({ w: 0, h: 0 });
+    im.src = mediaFileUrl(id);
+  });
+  function withoutVsl() {
+    setTextLayers((l) => l.filter((x) => !x.vsl));
+    setMedia((l) => l.filter((m) => !m.vslPart && !m.vslEl));
+    setSfxMoments((l) => l.filter((m) => !m.vsl));
+    setFxMoments((l) => l.filter((f) => !f.vsl));
+    setTransformKeys((k) => (k.some((x) => x.vsl) ? [] : k));
+    setSegments((prev) => prev.map((sg) => (sg.words.some((w) => w.vhid) ? { ...sg, words: sg.words.map((w) => (w.vhid ? { ...w, hidden: false, vhid: false } : w)) } : sg)));
+  }
+  async function placeVsl(theme = vslPick) {
+    const id = VSL_THEMES[theme] ? theme : 'roxo';
+    const plan = vslPlan({ segments: smartSegments(), dur, aspect: vslAr, available: sfxAvailable(), theme: id, proofs: vslProofs.length, proofSplits: vslProofs.map((p) => (Number.isInteger(p.split) ? p.split : null)) });
+    if (!plan.splits.length && !plan.layers.length) { sayAuto('Não achei falas suficientes para o VSL (precisa de pelo menos alguns segundos de fala).'); return; }
+    const parts = vslEditorParts({ splits: plan.splits, punches: plan.punches, hook: plan.hook, theme: id, focus: vslFace });
+    const dims = await Promise.all(vslProofs.map((p) => imgDims(p.mediaId)));
+    const proofs = vslProofMedia(plan.proofSlots, vslProofs.map((p, k) => ({ ...dims[k], mediaId: p.mediaId, filename: `VSL: print ${k + 1}${p.name ? ` (${p.name})` : ''}`, previewUrl: mediaFileUrl(p.mediaId), vslProof: true })), vslAr);
+    const now = Date.now();
+    withoutVsl();
+    setTextLayers((l) => [...l.filter((x) => !x.vsl), ...plan.layers.map((x, i) => ({ key: `t${now}_v${i}`, ...x, vsl: true }))]);
+    setMedia((prev) => {
+      const rest = prev.filter((m) => !m.vslPart && !m.vslEl);
+      const top = rest.reduce((a, m) => Math.max(a, Number(m.layer) || 0), 0) + 1;
+      const label = (e) => (e.vslPart === 'bg' ? 'VSL: fundo' : e.vslPart === 'frame' ? 'VSL: moldura do card' : `VSL: ${e.element}`);
+      const els = [...parts.media, ...plan.elements.map((e) => ({ ...e, vslEl: true })), ...proofs.map((e) => ({ ...e, vslEl: true }))].map((e, i) => ({
+        key: `v${now}_${i}`, filename: e.filename || label(e), previewUrl: e.previewUrl || elementUrl(e.element),
+        srcDuration: 600, volume: 0, opacity: 1, blend: 'normal', offset: 0, fadeIn: 0, fadeOut: 0, px: 0.5, py: 0.5,
+        ...e, layer: e.under ? 0 : e.above ? top + 1 : top,
+      }));
+      return [...rest, ...els];
+    });
+    setTransformKeys(parts.keys.map((k) => ({ ...k, vsl: true })));
+    setFxMoments((l) => [...l.filter((f) => !f.vsl), ...parts.fx.map((f, i) => ({ key: `f${now}_v${i}`, ...f, vsl: true }))].sort((a, b) => a.start - b.start));
+    setSfxMoments((l) => {
+      const keepS = l.filter((m) => !m.vsl);
+      const add = plan.sfx.filter((m) => !keepS.some((x) => Math.abs(x.t - m.t) < 0.12)).map((m, i) => ({ key: `s${now}_v${i}`, t: m.t, type: m.type, volume: m.volume, vsl: true, why: m.why }));
+      return [...keepS, ...add].sort((a, b) => a.t - b.t);
+    });
+    // a legenda some nas telas divididas e nos letreiros (o texto já está na tela) e volta ao tirar
+    const hid = (w) => plan.hide.some((h) => (w.start + w.end) / 2 >= h.start && (w.start + w.end) / 2 <= h.end);
+    setSegments((prev) => prev.map((sg) => ({ ...sg, words: sg.words.map((w) => (!w.hidden && hid(w) ? { ...w, hidden: true, vhid: true } : w)) })));
+    if (laneHide.txt) setLaneHide((h) => ({ ...h, txt: false }));
+    setVslPick(id);
+    sayAuto(`Reel VSL montado: ${plan.splits.length} tela(s) dividida(s), ${plan.punches.length} punch(es)${proofs.length ? `, ${proofs.length} print(s) de prova` : ''}${plan.cta ? `, botão "${plan.cta.text}"` : ''}${vslFace ? ', card no rosto' : ''} — dê play para ver; tudo é editável`);
+  }
+  function clearVsl() {
+    withoutVsl();
+    sayAuto('VSL tirado (a legenda e o enquadramento voltaram).');
+  }
+  // "Motion tipográfico" ou "Reel VSL" marcado no começo: o vídeo novo já abre com tudo montado
   const kinAutoRef = useRef(false);
   useEffect(() => {
     if (!restored || kinAutoRef.current) return;
     kinAutoRef.current = true;
+    if (options?.vsl === true) return; // o VSL monta no efeito abaixo (espera o rosto)
     if (options?.kinetic === true && freshRef.current && !textLayers.some((l) => l.smart)) placeKinetic();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restored]);
+  // "Reel VSL" marcado no começo: monta quando o projeto abriu e a busca do rosto terminou
+  const vslAutoRef = useRef(false);
+  useEffect(() => {
+    if (options?.vsl !== true || !restored || vslAutoRef.current) return;
+    if (sourceId && !subjectDone) return;
+    if (!vdim && !FMT_WH[aspectSel]) return; // ainda não sabe se o vídeo é vertical
+    vslAutoRef.current = true;
+    if (freshRef.current && !vslOn && vslVertical) placeVsl(options.vslTheme);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restored, subjectDone, vdim]);
   const smartSfxN = sfxMoments.filter((m) => m.smart && !m.motion).length;
   const kineticN = new Set(textLayers.filter((l) => l.smart).map((l) => l.scene || l.key)).size + media.filter((m) => m.motionScene && (m.kinetic || m.motionScene.style !== 'prompt')).length;
   // ─── Motion por prompt (como o Prompt Motion): a pessoa descreve a cena e a IA anima ───
@@ -5622,6 +6480,110 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       )}
     </div>
   );
+  const vslCard = (
+    <div data-vsl-card style={{ ...autoCardStyle, marginBottom: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+        <b style={{ fontSize: 13.5 }}>🎬 Reel VSL</b>
+        <span style={{ fontSize: 11.5, color: C.faint }}>tela cheia ↔ tela dividida com card, letreiros, barra de progresso e botão no fim</span>
+      </div>
+      <span style={{ fontSize: 11, color: C.muted, lineHeight: 1.4 }}>Monta o VSL aqui mesmo: o vídeo ganha os movimentos de câmera (quadros-chave), o fundo e a moldura do card viram mídias, e os textos, sons e efeitos ficam todos editáveis. Só para vídeo vertical (9:16). Substitui os quadros-chave do vídeo principal.</span>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{Object.entries(VSL_THEMES).map(([id, th]) => chip(vslPick === id, () => { if (vslOn && id !== vslPick) setVslTheme(id); else setVslPick(id); }, th.label, `vsl-${id}`))}</div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <button type="button" data-vsl-place onClick={() => placeVsl(vslPick)} disabled={!vslVertical} style={{ ...miniBtn(true, !vslVertical) }}>{vslOn ? 'Refazer o VSL' : 'Montar o VSL'}</button>
+        {vslOn && <button type="button" data-vsl-clear onClick={clearVsl} style={{ ...miniBtn(false, false) }}>Tirar o VSL</button>}
+      </div>
+      {!vslVertical && <span style={{ fontSize: 11, color: C.faint }}>Mude o formato para Vertical 9:16 para montar o VSL.</span>}
+      <div data-vsl-proofs style={{ display: 'grid', gap: 5 }}>
+        <span style={{ fontSize: 10.5, color: C.faint, fontWeight: 700 }}>Prints de prova (opcional, até 8)</span>
+        <span style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>Perfil, resultados, depoimentos: entram em cima, na tela dividida, primeiro onde você cita números.{vslOn ? ' Mudou os prints? Clique em Refazer o VSL.' : ''}</span>
+        {vslProofs.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {vslProofs.map((p, i) => (
+              <span key={p.mediaId} data-vsl-proof={p.mediaId} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, padding: '2px 4px 2px 3px', borderRadius: 8, border: `1px solid ${C.border}`, maxWidth: 170 }}>
+                <img src={mediaFileUrl(p.mediaId)} alt="" style={{ width: 18, height: 18, objectFit: 'cover', borderRadius: 4 }} />
+                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{i + 1}. {p.name || 'print'}</span>
+                {vslFrames.length > 1 && (
+                  <select data-vsl-proof-split value={Number.isInteger(p.split) ? String(p.split) : ''} title="Em qual tela dividida o print entra"
+                    onChange={(e) => { const v = e.target.value === '' ? null : Number(e.target.value); setVslProofs((l) => l.map((x) => (x.mediaId === p.mediaId ? { ...x, split: v } : Number.isInteger(v) && x.split === v ? { ...x, split: null } : x))); }}
+                    style={{ fontSize: 10.5, background: '#101016', color: C.text, border: `1px solid ${C.border}`, borderRadius: 5, padding: '1px 2px', fontFamily: 'inherit' }}>
+                    <option value="">automático</option>
+                    {vslFrames.map((f, j) => <option key={f.key} value={String(j)}>tela {j + 1} ({fmtDuration(f.start)})</option>)}
+                  </select>
+                )}
+                <button type="button" aria-label={`Tirar o print ${i + 1}`} onClick={() => setVslProofs((l) => l.filter((x) => x.mediaId !== p.mediaId))} style={{ border: 'none', background: 'transparent', color: C.muted, cursor: 'pointer', fontSize: 13, padding: '0 2px' }}>×</button>
+              </span>
+            ))}
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <label style={{ ...miniBtn(false, vslProofBusy || vslProofs.length >= 8), display: 'inline-flex', alignItems: 'center' }}>
+            {vslProofBusy ? 'Enviando…' : 'Enviar prints'}
+            <input type="file" accept="image/*" multiple hidden disabled={vslProofBusy || vslProofs.length >= 8} onChange={(e) => { addVslProofFiles(e.target.files); e.target.value = ''; }} />
+          </label>
+          <button type="button" data-vsl-proof-lib onClick={() => { setVslProofPick((o) => !o); if (library == null) loadLibrary(); }} style={{ ...miniBtn(false, false) }}>{vslProofPick ? '▾' : '▸'} Da biblioteca</button>
+        </div>
+        {vslProofPick && (library == null ? <span style={{ fontSize: 11, color: C.faint }}>Carregando…</span> : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(54px, 1fr))', gap: 5, maxHeight: 170, overflowY: 'auto' }}>
+            {library.filter((it) => it.kind === 'image' && it.status === 'ok').map((it) => {
+              const k = vslProofs.findIndex((p) => p.mediaId === it.id);
+              return (
+                <button key={it.id} type="button" data-vsl-proof-item={it.id} onClick={() => toggleVslProof(it)} title={it.filename}
+                  style={{ position: 'relative', aspectRatio: '1', borderRadius: 7, overflow: 'hidden', padding: 0, border: `2px solid ${k >= 0 ? C.orange : C.border}`, background: '#000', cursor: 'pointer' }}>
+                  <img src={mediaFileUrl(it.id)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                  {k >= 0 && <span style={{ position: 'absolute', top: 3, right: 3, width: 16, height: 16, borderRadius: 999, background: C.orange, color: '#fff', fontSize: 10, fontWeight: 800, display: 'grid', placeItems: 'center' }}>{k + 1}</span>}
+                </button>
+              );
+            })}
+            {!library.some((it) => it.kind === 'image' && it.status === 'ok') && <span style={{ fontSize: 11, color: C.faint, gridColumn: '1 / -1' }}>Nenhuma imagem na biblioteca ainda — use "Enviar prints".</span>}
+          </div>
+        ))}
+      </div>
+      {vslOn && vslPose && (() => {
+        const PW = 190;
+        const PH = Math.round(PW * (VSL_CARD.h / VSL_CARD.w) / vslAr);
+        const S = VSL_SPLIT_SCALE;
+        const vw = (S / VSL_CARD.w) * PW;
+        const vh = (S / VSL_CARD.h) * PH;
+        const left = ((0.5 + vslPose.x - S / 2 - VSL_CARD.x) / VSL_CARD.w) * PW;
+        const top = ((0.5 + vslPose.y - S / 2 - VSL_CARD.y) / VSL_CARD.h) * PH;
+        const at = vslHere ? (vslHere.a + vslHere.b) / 2 : (vslPose.a + vslPose.b) / 2;
+        return (
+          <div data-vsl-pad-box style={{ display: 'grid', gap: 5 }}>
+            <span style={{ fontSize: 10.5, color: C.faint, fontWeight: 700 }}>Pessoa no card</span>
+            <span style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>Arraste o vídeo dentro do card: muda só as telas divididas (a tela cheia continua igual).</span>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+              <div data-vsl-pad style={{ position: 'relative', width: PW, height: PH, borderRadius: 10, overflow: 'hidden', background: 'linear-gradient(160deg,#2a2236,#121018)', border: `1px solid ${C.border}`, cursor: 'grab', touchAction: 'none', flex: 'none' }}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture?.(e.pointerId);
+                  if (!vslHere) seek(at);
+                  vslPadDrag.current = { x: e.clientX, y: e.clientY, at };
+                  snapVslPad();
+                }}
+                onPointerMove={(e) => {
+                  const d = vslPadDrag.current;
+                  if (!d) return;
+                  const dx = ((e.clientX - d.x) / PW) * VSL_CARD.w;
+                  const dy = ((e.clientY - d.y) / PH) * VSL_CARD.h;
+                  d.x = e.clientX; d.y = e.clientY;
+                  if (dx || dy) setTransformKeys((k) => nudgeVslSplit(k, dx, dy, vslPadAll ? null : d.at));
+                }}
+                onPointerUp={() => { vslPadDrag.current = null; snapVslPad(); }} onPointerCancel={() => { vslPadDrag.current = null; }}>
+                <canvas ref={vslPadCanvas} style={{ position: 'absolute', left, top, width: vw, height: vh, pointerEvents: 'none' }} />
+                <span style={{ position: 'absolute', inset: 0, border: '2px solid rgba(255,255,255,0.55)', borderRadius: 10, pointerEvents: 'none' }} />
+              </div>
+              <div style={{ display: 'grid', gap: 6, fontSize: 11.5 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 5 }}><input type="radio" checked={vslPadAll} onChange={() => setVslPadAll(true)} />Todas as telas divididas</label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 5 }}><input type="radio" data-vsl-pad-one checked={!vslPadAll} onChange={() => setVslPadAll(false)} />Só {vslHere ? 'esta' : 'a 1ª'} tela dividida</label>
+                <span style={{ fontSize: 10.5, color: C.faint }}>{vslPoses.length} tela(s) dividida(s)</span>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+      {vslOn && <span style={{ fontSize: 10.5, color: C.faint }}>{vslFace ? 'Card posicionado no rosto achado no vídeo.' : subjectMissing ? 'Rosto não achado no vídeo: o card usa o centro (arraste a pessoa na tela dividida para ajustar e refaça).' : ''}</span>}
+    </div>
+  );
   const autoMotionCard = (
     <div style={{ ...autoCardStyle, marginBottom: 0 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
@@ -5695,7 +6657,13 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       <span style={{ fontSize: 10.5, color: C.muted, lineHeight: 1.35 }}>Palavra-chave gigante aparece atrás de você — a IA recorta a pessoa quadro a quadro e compõe o texto no fundo, como nos Reels de VSL profissionais. Funciona melhor com talking-head frontal.</span>
     </div>
   );
-  const fxShown = sfxOnline ? sfxOnItems : sfxMine ? mySoundItems : fxLibrary.filter((x) => (fxQ ? norm(x.label).includes(fxQ) : fxCat === 'fav' ? fxFavs.includes(x.uid) : x.cat === fxCat && (fxCat !== 'som' || !sfxCat || x.scat === sfxCat) && (fxCat !== 'trans' || !transCat || TRANS_GROUP_OF[x.id] === transCat)));
+  const fxShown = sfxOnline ? sfxOnItems : sfxMine ? mySoundItems : fxLibrary.filter((x) => (fxQ ? norm(x.label).includes(fxQ) || (x.tags || []).some((t) => norm(t).includes(fxQ)) : fxCat === 'fav' ? fxFavs.includes(x.uid) : x.cat === fxCat && (fxCat !== 'som' || !sfxCat || x.scat === sfxCat) && (fxCat !== 'trans' || !transCat || TRANS_GROUP_OF[x.id] === transCat) && (!fxTag || hasTag(x, fxTag))));
+  const quickArr = quickSlotsOf(fxLibrary);
+  const quickIdx = new Map(quickArr.map((x, i) => (x ? [x.uid, i + 1] : null)).filter(Boolean));
+  const quickPinned = new Set(quickArr.filter((x) => x?.pinned).map((x) => x.uid));
+  const fxShownSorted = ['animacoes', 'movimentos'].includes(fxCat) && !fxQ && fxSort !== 'padrao' ? sortLibrary(fxShown, fxSort, useStat) : fxShown;
+  // etiquetas da categoria aberta (para o filtro)
+  const catTags = ['animacoes', 'movimentos'].includes(fxCat) && !fxQ ? libTags(fxLibrary.filter((x) => x.cat === fxCat)) : [];
   /** Efeito de vídeo no clipe inteiro: clicar de novo tira (um efeito por vez, empilhável). */
   function toggleClipFx(item) {
     const whole = (m) => m.effect === item.id && m.start <= 0.01 && m.end >= dur - 0.05;
@@ -5705,6 +6673,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   }
   /** Coloca o efeito na timeline no instante t (tempo original do vídeo). */
   function addEffectAt(item, t0) {
+    noteFxUse(item);
     if (item.kind === 'vfx' && fxWhere === 'clip') { toggleClipFx(item); setFxNote(`${item.label} no vídeo inteiro`); setTimeout(() => setFxNote(''), 2200); return; }
     const t = Math.max(0, Math.min(dur - 0.2, Number(t0) || 0));
     const end = (len) => +Math.min(dur, t + len).toFixed(2);
@@ -5745,6 +6714,60 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         setTextLayers((l) => [...l, nt].sort((a, b) => a.start - b.start));
         setSelText(nt.key);
         setSelKind('text');
+      }
+    } else if (item.kind === 'myanim') {
+      // animação salva: cola (relativa) na camada selecionada — ou num texto novo no ponto
+      if (selKind === 'text' && selTextItem) pasteAnimTo('text', selTextItem.key, item.clip);
+      else if (selKind === 'media' && selMediaItem && selMediaItem.kind !== 'audio') pasteAnimTo('media', selMediaItem.key, item.clip);
+      else {
+        const { label: _l, ...tpl } = TEXT_TEMPLATES.simples;
+        const base = { key: `t${Date.now()}`, ...tpl, text: 'Seu texto aqui', start: +t.toFixed(2), end: +Math.min(dur, t + Math.max(3, item.clip.dur || 0)).toFixed(2) };
+        const nt = { ...base, ...pasteAnim(item.clip, base, 'text') };
+        setTextLayers((l) => [...l, nt].sort((a, b) => a.start - b.start));
+        setSelText(nt.key);
+        setSelKind('text');
+      }
+    } else if (item.kind === 'animpreset' || item.kind === 'mymotion') {
+      // animação completa (entrada + movimento + saída): no texto/forma selecionado ou num texto novo
+      const patch = animPatch(item.preset);
+      if (selKind === 'text' && selTextItem) updateText(selTextItem.key, patch);
+      else {
+        const { label: _l, ...tpl } = TEXT_TEMPLATES.simples;
+        const nt = { key: `t${Date.now()}`, ...tpl, text: 'Seu texto aqui', ...patch, start: +t.toFixed(2), end: +Math.min(dur, t + 3).toFixed(2) };
+        setTextLayers((l) => [...l, nt].sort((a, b) => a.start - b.start));
+        setSelText(nt.key);
+        setSelKind('text');
+      }
+    } else if (item.kind === 'motion') {
+      if (selKind === 'text' && selTextItem) {
+        updateText(selTextItem.key, { motion: item.id });
+      } else if (selKind === 'media' && selMediaItem && selMediaItem.kind !== 'audio') {
+        patchLayer(selMediaItem.key, { motion: item.id });
+      } else {
+        const { label: _l, ...tpl } = TEXT_TEMPLATES.simples;
+        const nt = { key: `t${Date.now()}`, ...tpl, text: 'Seu texto aqui', motion: item.id, start: +t.toFixed(2), end: +Math.min(dur, t + 3).toFixed(2) };
+        setTextLayers((l) => [...l, nt].sort((a, b) => a.start - b.start));
+        setSelText(nt.key);
+        setSelKind('text');
+      }
+    } else if (item.kind === 'pack') {
+      const look = item.cat === 'fontes' ? fontPackLook(item.id) : null;
+      if (look && selTextItem && selTextItem.kind !== 'shape') {
+        // fonte animada com um texto selecionado: troca a fonte, a animação e o visual dele
+        updateText(selTextItem.key, look);
+      } else {
+        const now = Date.now();
+        const built = buildPackLayers(item.id, { t, ar: FW / FH, maxEnd: dur });
+        // modelo com várias camadas: um grupo (move junto na prévia e na timeline)
+        const group = built.length > 1 ? `g${now}` : undefined;
+        const add = built.map((l, i) => ({ key: `t${now}_${i}`, ...l, ...(group ? { group } : {}) }));
+        if (!add.length) return;
+        // ordem estável: a forma de fundo fica atrás do texto que entra junto
+        setTextLayers((l) => [...l, ...add].sort((a, b) => a.start - b.start));
+        const first = add.find((l) => l.kind !== 'shape') || add[0];
+        setSelText(first.key);
+        setSelKind('text');
+        if (laneHide.txt) setLaneHide((h) => ({ ...h, txt: false }));
       }
     } else if (item.kind === 'mysound') {
       addMediaItem(item.lib, { start: t }); // som importado: camada de áudio (dá para cortar, volume, fade)
@@ -6093,12 +7116,14 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     if (v1Busy || !list.length) return;
     let total = 0;
     let failed = '';
+    let noAudio = false;
     try {
       for (let i = 0; i < list.length; i++) {
         const [a, b] = list[i];
         setV1Busy(list.length > 1 ? `Transcrevendo ${i + 1} de ${list.length}…` : 'Transcrevendo…');
         try {
           const r = await transcribeRange(sourceId, +a.toFixed(2), +b.toFixed(2), language);
+          if (r.noAudio) noAudio = true;
           const fresh = (r.segments || []).map((sg) => ({ ...sg, words: (sg.words || []).map((w) => ({ ...w, removed: !!w.removed })) })).filter((sg) => sg.words.length);
           setSegments((prev) => [
             ...prev.map((sg) => ({ ...sg, words: sg.words.filter((w) => !(w.start >= a - 0.05 && w.end <= b + 0.05)) })).filter((sg) => sg.words.length),
@@ -6114,6 +7139,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       if (captions && total) setCap((c) => (c.captions === false ? { ...c, captions: true } : c));
       flashNote(failed && !total ? `Não deu para transcrever: ${failed}`
         : total ? `Transcrição pronta: ${total} palavras${failed ? ` (um trecho falhou: ${failed})` : ''}. ${captions ? 'A legenda já aparece na faixa C1' : 'A legenda está desligada (aba Legenda)'}; ${pausesAutoCut ? 'as pausas e respirações saem do vídeo' : 'o vídeo continua original (para tirar silêncios e erros: Edição automática)'} e dá para clicar nas palavras para cortar erros.`
+          : noAudio ? 'Esse trecho do vídeo não tem áudio — não há fala para transcrever. Coloque um clipe com som na V1 (ou um áudio) e tente de novo.'
           : 'Não achei fala para transcrever.');
     } finally {
       setV1Busy('');
@@ -6226,11 +7252,13 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       if (regions.length) {
         let words = 0;
         let failed = '';
+        let noAudio = false;
         for (let i = 0; i < regions.length; i++) {
           const [a, b] = regions[i];
           step('transcribe', i / regions.length, regions.length > 1 ? `Transcrevendo a fala (${i + 1} de ${regions.length})` : null);
           try {
             const r = await transcribeRange(sourceId, +a.toFixed(2), +b.toFixed(2), txLang);
+            if (r.noAudio) noAudio = true;
             const fresh = (r.segments || []).map((sg) => ({ ...sg, words: (sg.words || []).map((w) => ({ ...w, removed: !!w.removed })) })).filter((sg) => sg.words.length);
             segs = [
               ...segs.map((sg) => ({ ...sg, words: sg.words.filter((w) => !(w.start >= a - 0.05 && w.end <= b + 0.05)) })).filter((sg) => sg.words.length),
@@ -6243,7 +7271,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         }
         setSegments(segs);
         if (!words && failed) throw new Error(`não deu para transcrever: ${failed}`);
-        notes.push(words ? `${words} palavras transcritas` : 'nenhuma fala encontrada');
+        notes.push(words ? `${words} palavras transcritas` : noAudio ? 'o vídeo não tem áudio, então não há fala para transcrever' : 'nenhuma fala encontrada');
       }
       const hasWords = segs.some((sg) => sg.words.length);
       if (cfg.clean && hasWords) {
@@ -6792,24 +7820,78 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               {mediaErr && <span style={{ fontSize: 11.5, color: C.red }}>{mediaErr}</span>}
             </div>
           )}
-          {fxShown.length === 0 && !(sfxOnline && (sfxOn.busy || sfxOn.err)) && <div style={{ fontSize: 11.5, color: C.faint, padding: 16, textAlign: 'center' }}>{fxCat === 'fav' && !fxQ ? 'Clique na ★ de um efeito para guardar aqui.' : sfxOnline ? 'Nenhum som encontrado — tente outra palavra (em inglês acha mais).' : sfxMine ? (library == null ? 'Carregando…' : 'Você ainda não importou sons. Clique em “+ Importar sons”.') : 'Nenhum efeito encontrado.'}</div>}
-          <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${['trans', 'camera', 'tempo', 'som', 'fav'].includes(fxCat) || fxQ ? 104 : 132}px, 1fr))`, gap: 8 }}>
-            {fxShown.map((x) => {
+          {(fxCat === 'animacoes' || fxCat === 'movimentos') && !fxQ && (
+            <div data-lib-bar style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', margin: '0 0 8px' }}>
+              <span data-lib-cloud={libCloud} style={{ fontSize: 10.5, color: libCloud === 'ok' ? C.green || '#4ADE80' : C.faint, flex: 1, minWidth: 140 }}>
+                {libCloud === 'ok' ? '☁ Suas animações e movimentos ficam na sua conta (qualquer computador).' : libCloud === 'loading' ? 'Carregando a biblioteca da sua conta…' : libCloud === 'error' ? 'Não deu para gravar na conta agora — ficou neste navegador; tento de novo na próxima mudança.' : 'Sem conexão com a conta: a biblioteca fica só neste navegador.'}
+              </span>
+              {quickIdx.size > 0 && <span style={{ fontSize: 10.5, color: C.faint }} title="Com uma camada selecionada, as teclas 1–9 aplicam as animações do número no cartão (fixe uma pelo botão direito → Fixar na tecla)">Teclas 1–9: {quickPinned.size ? 'fixadas e ' : ''}mais usadas</span>}
+              <button data-keys-open onClick={() => setKeysPanel(true)} title="Qual animação está em cada tecla 1–9 (tecla 0)" style={miniBtn(false, false)}>Teclas 1–9</button>
+              <select data-lib-sort value={fxSort} onChange={(e) => setFxSort(e.target.value)} title="Ordem dos cartões"
+                style={{ height: 26, borderRadius: 6, border: `1px solid ${C.border}`, background: '#101016', color: C.text, fontSize: 11.5, fontFamily: 'inherit' }}>
+                {Object.entries(LIB_SORTS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </select>
+              <button data-lib-export onClick={exportLibrary} title="Baixa um arquivo com todas as suas animações e movimentos (para outro computador ou para passar adiante)" style={miniBtn(false, false)}>Exportar biblioteca</button>
+              <button data-lib-import onClick={() => libFileRef.current?.click()} title="Junta as animações e movimentos de um arquivo exportado (o que já existe não repete)" style={miniBtn(false, false)}>Importar…</button>
+              <input ref={libFileRef} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={(e) => { importLibraryFile(e.target.files?.[0]); e.target.value = ''; }} />
+            </div>
+          )}
+          {libUndo && (
+            <div data-lib-undo style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 8px', padding: '6px 8px', borderRadius: 7, background: 'rgba(255,255,255,0.06)', border: `1px solid ${C.border}`, fontSize: 11.5 }}>
+              <span style={{ flex: 1 }}>"{libUndo.name}" apagada {libUndo.kind === 'myanim' ? 'das suas animações' : 'dos seus movimentos'}.</span>
+              <button data-lib-undo-btn onClick={undoLibDelete} style={miniBtn(true, false)}>Desfazer</button>
+              <button onClick={() => { clearTimeout(libUndoTimer.current); setLibUndo(null); }} aria-label="Fechar" style={{ background: 'none', border: 'none', color: C.muted, cursor: 'pointer', fontSize: 14 }}>×</button>
+            </div>
+          )}
+          {catTags.length > 0 && (
+            <div data-tag-bar style={{ display: 'flex', gap: 4, flexWrap: 'wrap', margin: '0 0 8px', alignItems: 'center' }}>
+              <span style={{ fontSize: 10.5, color: C.faint, marginRight: 2 }}>Pastas:</span>
+              <button onClick={() => setFxTag(null)} style={miniBtn(!fxTag, false)}>Todas</button>
+              {catTags.map((t) => (
+                <button key={t.tag} data-tag={t.tag} onClick={() => setFxTag(fxTag && fxTag.toLocaleLowerCase('pt-BR') === t.tag.toLocaleLowerCase('pt-BR') ? null : t.tag)} style={miniBtn(!!fxTag && fxTag.toLocaleLowerCase('pt-BR') === t.tag.toLocaleLowerCase('pt-BR'), false)}>{t.tag} · {t.n}</button>
+              ))}
+            </div>
+          )}
+          {fxShown.length === 0 && !(sfxOnline && (sfxOn.busy || sfxOn.err)) && <div style={{ fontSize: 11.5, color: C.faint, padding: 16, textAlign: 'center' }}>{fxCat === 'fav' && !fxQ ? 'Clique na ★ de um efeito para guardar aqui.' : fxCat === 'animacoes' && !fxQ ? 'Anime uma camada (quadros-chave, movimento, entrada/saída) e use “Salvar animação” nas Propriedades ou no botão direito do bloco.' : sfxOnline ? 'Nenhum som encontrado — tente outra palavra (em inglês acha mais).' : sfxMine ? (library == null ? 'Carregando…' : 'Você ainda não importou sons. Clique em “+ Importar sons”.') : 'Nenhum efeito encontrado.'}</div>}
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${['titulos', 'componentes', 'fontes'].includes(fxCat) && !fxQ ? 150 : ['trans', 'camera', 'tempo', 'som', 'fav'].includes(fxCat) || fxQ ? 104 : 132}px, 1fr))`, gap: 8 }}>
+            {fxShownSorted.map((x) => {
               const fav = fxFavs.includes(x.uid);
+              const used = ['animacoes', 'movimentos'].includes(x.cat) ? useStat(x).n : 0;
               return (
                 <div key={x.uid} className="rf-fxc" draggable={!isMobile}
                   onDragStart={(e) => { e.dataTransfer.setData('text/plain', x.label); e.dataTransfer.effectAllowed = 'copy'; setDragFx(x); }}
                   onDragEnd={() => { setDragFx(null); setDropT(null); }}
                   onDoubleClick={() => addEffectAt(x, cur)}
+                  onContextMenu={x.kind === 'myanim' || x.kind === 'mymotion' ? (e) => libItemMenu(e, x) : ANIM_KINDS.includes(x.kind) ? (e) => openCtx(e, x.label, [
+                    { label: 'Ver maior…', act: () => openBig(x) },
+                    { label: pinnedKeyOf(x) ? `Fixada na tecla ${pinnedKeyOf(x)} — mudar…` : 'Fixar na tecla (1–9)…', act: () => askPin(x) },
+                    ...(pinnedKeyOf(x) ? [{ label: `Soltar da tecla ${pinnedKeyOf(x)}`, act: () => pinToKey(x, 0) }] : []),
+                  ]) : undefined}
+                  onMouseEnter={() => {
+                    // prévia na camada selecionada (as animações com quadros-chave valem para texto e mídia)
+                    if (x.kind === 'myanim') setFxHoverPv({ id: x.uid, label: x.name || x.label, clip: x.clip });
+                    else if (x.kind === 'animpreset' || x.kind === 'mymotion') setFxHoverPv({ id: x.uid, label: x.name || x.label, textPatch: animPatch(x.preset) });
+                    else if (x.kind === 'motion') setFxHoverPv({ id: x.uid, label: x.label, textPatch: { motion: x.id }, mediaPatch: { motion: x.id } });
+                  }}
+                  onMouseLeave={() => setFxHoverPv(null)}
                   title={`${x.label} — arraste para a timeline ou para o vídeo · clique duplo coloca no playhead (${fmtDuration(cur)})`}
                   style={{ borderRadius: 9, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.03)', cursor: isMobile ? 'pointer' : 'grab', overflow: 'hidden', userSelect: 'none' }}>
                   <div style={{ position: 'relative', aspectRatio: '16 / 9', overflow: 'hidden', background: '#111' }}>
+                    {quickIdx.has(x.uid) && <span data-quick-key data-pinned={quickPinned.has(x.uid) ? '1' : undefined} title={quickPinned.has(x.uid) ? `Fixada na tecla ${quickIdx.get(x.uid)} (aplica na camada selecionada)` : `Atalho: tecla ${quickIdx.get(x.uid)} (uma das mais usadas)`} style={{ position: 'absolute', top: 3, left: 4, zIndex: 2, minWidth: 15, height: 15, borderRadius: 4, background: quickPinned.has(x.uid) ? '#A78BFA' : '#E8A020', color: '#111', fontSize: 10, fontWeight: 900, display: 'grid', placeItems: 'center', padding: '0 3px' }}>{quickPinned.has(x.uid) ? '📌' : ''}{quickIdx.get(x.uid)}</span>}
+                    {ANIM_KINDS.includes(x.kind) && <button data-big-open onClick={(e) => { e.stopPropagation(); openBig(x); }} title="Ver maior" aria-label="Ver maior"
+                      style={{ position: 'absolute', right: 4, bottom: 3, zIndex: 2, width: 20, height: 18, borderRadius: 4, border: 'none', background: 'rgba(0,0,0,0.55)', color: '#fff', cursor: 'pointer', fontSize: 11, lineHeight: 1, padding: 0 }}>⤢</button>}
                     {x.kind === 'sfx' || x.kind === 'mysound' ? (
                       <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', background: `linear-gradient(135deg, ${(SFX_COLORS[x.scat] || SFX_COLORS.clima)[0]}, ${(SFX_COLORS[x.scat] || SFX_COLORS.clima)[1]})` }}>
                         <button onClick={(e) => { e.stopPropagation(); if (x.online) playSfx(null, 1, x.online.url); else if (x.kind === 'mysound') playSfx(null, 1, '', mediaFileUrl(x.id)); else playSfx(x.id); }} aria-label={`Ouvir ${x.label}`}
                           style={{ width: 30, height: 30, borderRadius: '50%', border: 'none', background: 'rgba(0,0,0,0.45)', color: '#fff', cursor: 'pointer', display: 'grid', placeItems: 'center' }}><Icon name="play" size={14} strokeWidth={2.2} /></button>
                         <span style={{ position: 'absolute', right: 4, bottom: 3, fontSize: 10, fontWeight: 800, color: '#fff', textShadow: '0 1px 3px #000' }}>{x.sdur.toFixed(1).replace('.', ',')}s</span>
                       </div>
+                    ) : x.kind === 'pack' ? (
+                      <PackThumb id={x.id} />
+                    ) : x.kind === 'myanim' ? (
+                      <AnimThumb clip={x.clip} />
+                    ) : x.kind === 'motion' || x.kind === 'animpreset' || x.kind === 'mymotion' ? (
+                      <MotionThumb motion={x.preset ? x.preset.motion || 'none' : x.id} />
                     ) : (
                       <>
                         <div className={`rf-fxi a-${x.anim}`} style={{ position: 'absolute', inset: 0, ...thumbFrame, filter: x.kind === 'vfx' ? VIDEO_FX_CSS[x.id] || undefined : undefined, transform: FX_THUMB_TF[x.id] }} />
@@ -6818,11 +7900,21 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                         {x.kind === 'speed' || x.kind === 'freeze' ? <span style={{ position: 'absolute', right: 4, bottom: 3, fontSize: 10, fontWeight: 800, color: '#fff', textShadow: '0 1px 3px #000' }}>{x.kind === 'freeze' ? `❄ ${x.id}s` : `${x.id.replace('.', ',')}×`}</span> : null}
                       </>
                     )}
-                    {!x.online && x.kind !== 'mysound' && <button onClick={(e) => { e.stopPropagation(); toggleFav(x.uid); }} aria-label={fav ? 'Tirar dos favoritos' : 'Favoritar'}
+                    {x.kind === 'mymotion' && <button onClick={(e) => { e.stopPropagation(); deleteLibItem(x); }} aria-label="Apagar dos meus movimentos" title="Apagar (dá para desfazer)"
+                      style={{ position: 'absolute', top: 2, right: 3, background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: 'rgba(255,255,255,0.75)', textShadow: '0 1px 3px #000', padding: 0 }}>✕</button>}
+                    {x.kind === 'myanim' && <button data-myanim-del onClick={(e) => { e.stopPropagation(); deleteLibItem(x); }} aria-label="Apagar das minhas animações" title="Apagar (dá para desfazer)"
+                      style={{ position: 'absolute', top: 2, right: 3, background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: 'rgba(255,255,255,0.75)', textShadow: '0 1px 3px #000', padding: 0 }}>✕</button>}
+                    {!x.online && x.kind !== 'mysound' && x.kind !== 'mymotion' && x.kind !== 'myanim' && <button onClick={(e) => { e.stopPropagation(); toggleFav(x.uid); }} aria-label={fav ? 'Tirar dos favoritos' : 'Favoritar'}
                       style={{ position: 'absolute', top: 2, right: 3, background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, color: fav ? '#FACC15' : 'rgba(255,255,255,0.55)', textShadow: '0 1px 3px #000', padding: 0 }}>{fav ? '★' : '☆'}</button>}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '5px 6px' }}>
                     <span style={{ flex: 1, fontSize: 11, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.label}</span>
+                    {used > 0 && <span data-uses title={`Usada ${used} ${used === 1 ? 'vez' : 'vezes'}`} style={{ fontSize: 9.5, color: C.faint, flex: 'none' }}>{used}×</span>}
+                    {(x.kind === 'myanim' || x.kind === 'mymotion') && x.tags?.length > 0 && <span title={`Etiquetas: ${x.tags.join(', ')}`} style={{ fontSize: 10, flex: 'none' }}>🏷</span>}
+                    {(x.kind === 'myanim' || x.kind === 'mymotion') && (
+                      <button data-item-menu onClick={(e) => { e.stopPropagation(); libItemMenu(e, x); }} title="Renomear, duplicar, etiquetas, apagar" aria-label="Mais opções"
+                        style={{ width: 20, height: 20, borderRadius: 5, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.06)', color: C.text, cursor: 'pointer', fontSize: 12, lineHeight: 1, padding: 0, fontFamily: 'inherit' }}>⋯</button>
+                    )}
                     <button onClick={(e) => { e.stopPropagation(); addEffectAt(x, cur); }} title={`Colocar no playhead (${fmtDuration(cur)})`}
                       style={{ width: 20, height: 20, borderRadius: 5, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.06)', color: C.text, cursor: 'pointer', fontSize: 13, lineHeight: 1, padding: 0, fontFamily: 'inherit' }}>+</button>
                   </div>
@@ -8048,6 +9140,81 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       {capDialog}
       {tabsMenuEl}
       {ctxMenuEl}
+      {keysPanel && createPortal((() => {
+        const slots = quickSlotsOf(fxLibrary);
+        const tgtText = selKind === 'text' && !!selTextItem;
+        const tgtMedia = selKind === 'media' && !!selMediaItem && selMediaItem.kind !== 'audio';
+        const close = () => setKeysPanel(false);
+        return (
+          <>
+            <div onMouseDown={close} style={{ position: 'fixed', inset: 0, zIndex: 975, background: 'rgba(0,0,0,0.35)' }} />
+            <div role="dialog" aria-label="Teclas 1–9" data-keys-panel onKeyDown={(e) => { if (e.key === 'Escape') close(); }}
+              style={{ position: 'fixed', right: 24, top: 80, zIndex: 976, width: 380, maxWidth: 'calc(100vw - 24px)', padding: 12, borderRadius: 12, background: '#1A1A22', border: `1px solid ${C.border}`, boxShadow: '0 24px 60px -12px rgba(0,0,0,0.9)', color: C.text }}>
+              <div style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}>
+                <b style={{ fontSize: 14, flex: 1 }}>Teclas 1–9</b>
+                <button onClick={close} aria-label="Fechar" style={{ background: 'none', border: 'none', color: C.muted, fontSize: 18, cursor: 'pointer' }}>×</button>
+              </div>
+              <div style={{ fontSize: 11, color: C.faint, marginBottom: 8 }}>{tgtText || tgtMedia ? 'Aperte o número (ou clique em Aplicar) para usar na camada selecionada.' : 'Selecione um texto, forma ou mídia para aplicar.'}</div>
+              <div style={{ display: 'grid', gap: 4 }}>
+                {slots.map((x, i) => {
+                  const ok = x && (tgtText || (tgtMedia && x.kind !== 'mymotion' && x.kind !== 'animpreset'));
+                  return (
+                    <div key={i} data-key-row={i + 1} draggable={!!x}
+                      onDragStart={(e) => { slotDragRef.current = i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i + 1)); }}
+                      onDragOver={(e) => { if (slotDragRef.current != null) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const a = slotDragRef.current;
+                        slotDragRef.current = null;
+                        if (a == null || a === i) return;
+                        const next = swapQuickSlots(quickPins, slots, a, i);
+                        setQuickPinsState(next);
+                        try { localStorage.setItem('rf_quick_pins', JSON.stringify(next)); } catch { /* sem armazenamento */ }
+                        pushLib({ pins: next });
+                        flashNote(`"${slots[a].name || slots[a].label}" agora na tecla ${i + 1}.`);
+                      }}
+                      onDragEnd={() => { slotDragRef.current = null; }}
+                      title={x ? 'Arraste para outra tecla para trocar' : undefined}
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 6px', borderRadius: 7, background: 'rgba(255,255,255,0.04)', cursor: x ? 'grab' : 'default' }}>
+                      <span style={{ width: 22, height: 22, borderRadius: 5, display: 'grid', placeItems: 'center', fontWeight: 900, fontSize: 12, color: '#111', background: x?.pinned ? '#A78BFA' : x ? '#E8A020' : 'rgba(255,255,255,0.12)', flex: 'none' }}>{i + 1}</span>
+                      {x ? (
+                        <>
+                          <span style={{ flex: 1, minWidth: 0 }}>
+                            <span style={{ display: 'block', fontSize: 12, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.pinned ? '📌 ' : ''}{x.name || x.label}</span>
+                            <span style={{ fontSize: 10.5, color: C.faint }}>{KIND_NAME[x.kind] || ''}{useStat(x).n ? ` · usada ${useStat(x).n}×` : ''}{x.pinned ? ' · fixada' : ' · mais usada'}</span>
+                          </span>
+                          <button onClick={() => openBig(x)} title="Ver maior" style={{ ...miniBtn(false, false), flex: 'none' }}>⤢</button>
+                          {x.pinned && <button onClick={() => pinToKey(x, 0)} title="Soltar desta tecla" style={{ ...miniBtn(false, false), flex: 'none' }}>Soltar</button>}
+                          <button data-key-apply onClick={() => { applyQuickAnim(i + 1); }} disabled={!ok} style={{ ...miniBtn(true, false), flex: 'none', opacity: ok ? 1 : 0.45 }}>Aplicar</button>
+                        </>
+                      ) : <span style={{ flex: 1, fontSize: 11.5, color: C.faint }}>livre — fixe pelo botão direito num cartão</span>}
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{ fontSize: 10.5, color: C.faint, marginTop: 8 }}>Arraste uma linha para outra tecla para trocar. Fixar: botão direito num cartão de Movimentos ou Minhas animações → Fixar na tecla. As teclas livres ficam com as mais usadas. Tecla 0 abre/fecha.</div>
+            </div>
+          </>
+        );
+      })(), document.body)}
+      {bigPv && (() => {
+        const x = bigPv.item;
+        const selL = bigPv.baseKey ? textLayers.find((l) => l.key === bigPv.baseKey) : null;
+        return (
+          <AnimPreviewModal key={`${x.uid}|${bigPv.baseKey || ''}`} layer={bigPreviewLayer(x, bigPv.baseKey)} label={`${x.name || x.label}`} aspect={FW / FH} bg={bigPv.bg}
+            note={selL ? `No texto selecionado ("${String(selL.kind === 'shape' ? 'forma' : selL.text || '').split('\n')[0].slice(0, 30)}"), sobre o quadro atual do vídeo.` : bigPv.bg ? 'Sobre o quadro atual do vídeo (selecione um texto para ver nele).' : ''}
+            canApply={(selKind === 'text' && !!selTextItem) || (selKind === 'media' && !!selMediaItem && selMediaItem.kind !== 'audio' && x.kind !== 'mymotion' && x.kind !== 'animpreset')}
+            onApply={() => { addEffectAt(x, cur); setBigPv(null); }} onClose={() => setBigPv(null)} />
+        );
+      })()}
+      {speedEdit && (() => {
+        const info = speedEditInfo(speedEdit);
+        return (
+          <SpeedCurveEditor key={`${speedEdit.kind}${speedEdit.key}${speedEdit.prop || ''}${speedEdit.t}`} value={info.cb}
+            title={`${speedEdit.kind === 'text' ? 'Texto' : 'Mídia'} · quadro em ${speedEdit.t.toFixed(2).replace('.', ',')} s${info.hasNext ? ' até o próximo' : ' (é o último: a curva vale quando vier outro depois)'}`}
+            onChange={(cbv) => applySpeedCurve(speedEdit, cbv)} onClose={() => setSpeedEdit(null)} />
+        );
+      })()}
       {choiceEl}
       {txDlgEl}
       {autoDlgEl}
@@ -8249,10 +9416,14 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                 {vbox && inBlankNow && !underBlank && <div aria-hidden="true" style={{ position: 'absolute', left: vbox.x, top: vbox.y, width: vbox.w, height: vbox.h, background: '#000', zIndex: 1, pointerEvents: 'none' }} />}
                 {vbox && !isMobile && <MonitorGuides box={vbox} frameW={vdim?.w || vbox.vw || 1080} frameH={vdim?.h || vbox.vh || 1920} cfg={guidesCfg} onLines={(lines) => patchGuides({ lines })} />}
                 {vbox && <StageLayers part="media" z={2} videoRef={clockRef} box={vbox} cur={cur} media={visTop} texts={visTexts} editable={tab === 'midias' || tab === 'texto' || tab === 'graficos' || tab === 'propriedades'} selMedia={selMedia} selText={selText}
-                  onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }} />}
+                  onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }}
+        selTexts={selTexts} onTextShift={toggleMultiText} onPickText={pickText} pathOps={pathOps} onMarquee={marqueeTexts} selKind={selKind}
+        selMedias={selMedias} onMediaShift={(k) => toggleMulti('media', k)} onGroupStart={groupStart} onGroupEnd={() => { groupSnapRef.current = null; }} preview={stagePreview} />}
                 {cap.captions && !outVideo && <CaptionOverlay videoRef={videoRef} segments={overlaySegs} options={cap} box={vbox} sample={tab === 'legenda'} editable={tab === 'legenda' && !showFormatPreview} onDragPos={onCapDrag} />}
                 {vbox && <StageLayers part="texts" z={3} videoRef={clockRef} box={vbox} cur={cur} media={visMedia} texts={visTexts} editable={tab === 'midias' || tab === 'texto' || tab === 'graficos' || tab === 'propriedades'} selMedia={selMedia} selText={selText}
-                  onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }} />}
+                  onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }}
+        selTexts={selTexts} onTextShift={toggleMultiText} onPickText={pickText} pathOps={pathOps} onMarquee={marqueeTexts} selKind={selKind}
+        selMedias={selMedias} onMediaShift={(k) => toggleMulti('media', k)} onGroupStart={groupStart} onGroupEnd={() => { groupSnapRef.current = null; }} preview={stagePreview} />}
                 {framingMode === 'manual' && (
                   <div
                     ref={framingBoxRef}
@@ -8939,7 +10110,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           )}
 
           {tab === 'texto' && textBlock}
-          {tab === 'graficos' && <div style={{ display: 'grid', gap: 12 }}>{promptMotionCard}{autoMotionCard}{textBehindCard}{graficosBlock}</div>}
+          {tab === 'graficos' && <div style={{ display: 'grid', gap: 12 }}>{vslCard}{promptMotionCard}{autoMotionCard}{textBehindCard}{graficosBlock}</div>}
           {tab === 'propriedades' && propsBlockFn()}
 
           {tab === 'cor' && (
@@ -9591,7 +10762,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                 ['S', 'Dividir o item selecionado'], ['Delete', 'Excluir (no vídeo, deixa o espaço vazio)'], ['Shift+Delete', 'Excluir e fechar o espaço'], ['Q / W', 'Cortar até o ponto anterior / próximo'],
                 ['I / O', 'Entrada / saída do trecho'], ['Ctrl+A', 'Selecionar tudo'], ['Espaço', 'Tocar / pausar'], ['J / K / L', 'Voltar 5 s / pausar / tocar'],
                 ['← →', '1 s (Shift: 5 s)'], ['Home / End', 'Começo / fim'], ['= / −', 'Zoom da timeline'], ['\\', 'Ver o vídeo inteiro'],
-                ['M', 'Marcador'], ['N', 'Ímã'], ['H', 'Ocultar legenda'], ['Ctrl+D', 'Duplicar'], ['Ctrl+C / V', 'Copiar / colar'], ['Ctrl+Z', 'Desfazer'], ['Ctrl+M', 'Exportar'], ['Botão direito', 'Menu da faixa / clipe (excluir, vincular)'],
+                ['M', 'Marcador'], ['N', 'Ímã'], ['H', 'Ocultar legenda'], ['Ctrl+D', 'Duplicar'], ['Ctrl+C / V', 'Copiar / colar'], ['Ctrl+Alt+C / V', 'Copiar / colar animação'], ['1–9', 'Aplicar as animações mais usadas'], ['0', 'Painel das teclas 1–9'], ['Ctrl+Z', 'Desfazer'], ['Ctrl+M', 'Exportar'], ['Botão direito', 'Menu da faixa / clipe (excluir, vincular)'],
               ].map(([k, d]) => (
                 <div key={k} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '2px 0' }}>
                   <kbd>{k}</kbd><span>{d}</span>
@@ -9840,18 +11011,35 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
             {textLayers.length > 0 && (
               <div data-lane="txt" style={{ position: 'relative', height: txtH, marginTop: 4, ...LANE_ROW, ...(laneHide.txt ? LANE_HIDDEN : null), ...lk('txt') }}>
                 {textLayers.map((l) => {
-                  const on = selKind === 'text' && selText === l.key;
+                  const on = selKind === 'text' && (selText === l.key || selTexts.includes(l.key));
                   const row = txtRows.rows[l.key] || 0;
                   const rh = txtH / txtRows.n;
                   return (
                     <div key={l.key} title={`${l.kind === 'shape' ? SHAPES[l.shape] : l.text} — arraste para mover, pontas mudam o tempo`}
-                      onMouseDown={(e) => { setSelText(l.key); setSelKind('text'); startRangeDrag(setTextLayers, l, 'move', e); }}
-                      onClick={(e) => { e.stopPropagation(); setSelText(l.key); setSelKind('text'); setTab('propriedades'); seek(l.start + 0.05); }}
+                      data-tblock={l.key}
+                      onMouseDown={(e) => { if (e.button !== 0) { e.stopPropagation(); return; } if (e.shiftKey) { e.stopPropagation(); toggleMultiText(l.key); return; } if (!selTexts.includes(l.key)) setSelText(l.key); setSelKind('text'); startRangeDrag(setTextLayers, l, 'move', e); }}
+                      onClick={(e) => { e.stopPropagation(); if (e.shiftKey) return; setSelText(l.key); setSelKind('text'); setTab('propriedades'); seek(l.start + 0.05); }}
+                      onContextMenu={(e) => { if (!selTexts.includes(l.key)) { setSelText(l.key); setSelKind('text'); } openCtx(e, l.kind === 'shape' ? 'Forma' : String(l.text || 'Texto').split('\n')[0].slice(0, 30), animMenu('text', l.key)); }}
                       style={{ position: 'absolute', left: X(l.start), width: Math.max(16, W(l.start, l.end) - 1), top: row * rh, height: rh - (txtRows.n > 1 ? 1 : 0), borderRadius: 5, display: 'flex', alignItems: 'center', gap: 4, padding: '0 6px', cursor: 'grab', overflow: 'hidden', whiteSpace: 'nowrap',
                         border: `1px solid ${on ? '#fff' : '#E8A020'}`, background: on ? 'rgba(232,160,32,0.6)' : 'rgba(232,160,32,0.3)', fontSize: 10, fontWeight: 700, color: C.text }}>
                       {l.kind === 'shape'
                         ? <><span style={{ display: 'inline-block', width: 10, height: 8, border: '1.5px solid currentColor', borderRadius: l.shape === 'ellipse' ? '50%' : 2, background: l.color, flex: 'none' }} /> <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{SHAPES[l.shape]}</span></>
                         : <><Icon name="type" size={10} strokeWidth={2.4} /> <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{l.text.split('\n')[0]}</span></>}
+                      {l.motion && l.motion !== 'none' && <span title={`Movimento: ${TEXT_MOTIONS[l.motion] || l.motion}`} style={{ flex: 'none', color: '#22D3EE' }}>∿</span>}
+                      {l.group && <span title="Faz parte de um modelo (move junto)" style={{ flex: 'none', opacity: 0.7 }}>⧉</span>}
+                      {/* quadros-chave do texto/forma (◆) no tempo deles */}
+                      {[...new Set(Object.values(l.kf || {}).flat().map((k) => +k.t.toFixed(3)))].map((t) => (
+                        <span key={t} role="button" title={`Quadro-chave em ${fmtDuration(l.start + t)} — arraste para mudar o tempo · clique: ir até ele · botão direito: suavização`}
+                          onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); txtKfDragRef.current = { key: l.key, t0: t, cur: t, x0: e.clientX, moved: false, len: l.end - l.start }; }}
+                          onClick={(e) => e.stopPropagation()}
+                          onContextMenu={(e) => openCtx(e, `Quadro-chave · ${fmtDuration(l.start + t)}`, [
+                            ...Object.entries(KF_INTERPS).map(([id, label]) => ({ label, act: () => setTextKfAt(l.key, t, (k) => withInterp(k, id)) })),
+                            { label: 'Gráfico de velocidade…', act: () => setSpeedEdit({ kind: 'text', key: l.key, t }) },
+                            { sep: true },
+                            { label: 'Apagar este quadro-chave', danger: true, act: () => setTextKfAt(l.key, t, () => null) },
+                          ])}
+                          style={{ position: 'absolute', left: Math.max(0, W(l.start, l.start + t) - 5), bottom: -1, width: 10, textAlign: 'center', fontSize: 9, lineHeight: 1, color: '#FACC15', cursor: 'ew-resize', zIndex: 4 }}>◆</span>
+                      ))}
                       <div onMouseDown={(e) => startRangeDrag(setTextLayers, l, 'left', e)} style={handleStyle('left')} />
                       <div onMouseDown={(e) => startRangeDrag(setTextLayers, l, 'right', e)} style={handleStyle('right')} />
                     </div>
@@ -10668,8 +11856,6 @@ function ChromaKeyDefs() {
     </svg>
   );
 }
-/** Duração da entrada/saída dos textos (a mesma ANIM_MS do render, em segundos). */
-const TEXT_ANIM_S = 0.35;
 /** Ajustes da camada na prévia (a mesma ideia do eq/hflip do render). */
 function layerCss(m) {
   const b = Number(m.bright || 0);
@@ -10692,12 +11878,27 @@ const layerRot = (m) => (Math.abs(Number(m.rot) || 0) > 0.05 ? { transform: `rot
 
 // Ordem igual à do vídeo final: mídias (camadas) → legenda → textos. Por isso a prévia usa
 // duas StageLayers: part="media" (zIndex 2, embaixo da legenda) e part="texts" (por cima).
-function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, selText, onMedia, onText, part = 'all', z = 3 }) {
+function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, selText, selTexts, selKind, selMedias, onMediaShift, onGroupStart, onGroupEnd, onTextShift, onPickText, pathOps, onMarquee, preview = null, onMedia, onText, part = 'all', z = 3 }) {
   const [aspect, setAspect] = useState({}); // altura/largura de cada mídia (da prévia)
   const [guides, setGuides] = useState(null); // linhas de centralização enquanto arrasta
   const dragRef = useRef(null);
-  const cb = useRef({ onMedia, onText, box });
-  cb.current = { onMedia, onText, box };
+  const cb = useRef({ onMedia, onText, pathOps, onGroupEnd, box });
+  cb.current = { onMedia, onText, pathOps, onGroupEnd, box };
+  // laço (Shift+arrastar no vazio da prévia): com Shift apertado, uma camada por baixo dos
+  // textos pega o arrasto e desenha o retângulo
+  const rootRef = useRef(null);
+  const [shiftOn, setShiftOn] = useState(false);
+  const [lasso, setLasso] = useState(null);
+  useEffect(() => {
+    if (!editable || !onMarquee || part === 'media') return undefined;
+    const kd = (e) => { if (e.key === 'Shift') setShiftOn(true); };
+    const ku = (e) => { if (e.key === 'Shift') setShiftOn(false); };
+    const bl = () => setShiftOn(false);
+    window.addEventListener('keydown', kd);
+    window.addEventListener('keyup', ku);
+    window.addEventListener('blur', bl);
+    return () => { window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); window.removeEventListener('blur', bl); };
+  }, [editable, !!onMarquee, part]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const clampC = (v) => +Math.max(-0.5, Math.min(1.5, v)).toFixed(3);
     function move(e) {
@@ -10706,7 +11907,13 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
       const { box: bx, onMedia: om, onText: ot } = cb.current;
       const dx = e.clientX - d.x0;
       const dy = e.clientY - d.y0;
-      if (d.kind === 'shapeSize') {
+      if (d.kind === 'kfpos') {
+        // ponto do caminho do movimento: muda o valor daquele quadro de posição
+        cb.current.pathOps?.pos(d.pk, d.key, d.i, Math.max(-0.5, Math.min(1.5, d.ox + dx / bx.w)), Math.max(-0.5, Math.min(1.5, d.oy + dy / bx.h)));
+      } else if (d.kind === 'kfhandle') {
+        // alça da curva: a do outro lado espelha (Alt = livre, faz quina)
+        cb.current.pathOps?.handle(d.pk, d.key, d.i, d.side, [Math.max(-2, Math.min(2, d.hx + dx / bx.w)), Math.max(-2, Math.min(2, d.hy + dy / bx.h))], e.altKey);
+      } else if (d.kind === 'shapeSize') {
         // canto da forma: o centro fica e o tamanho segue o mouse (dos dois lados)
         ot(d.key, { w: +Math.max(0.01, d.w0 + (2 * dx) / bx.w).toFixed(4), h: +Math.max(0.01, d.h0 + (2 * dy) / bx.h).toFixed(4) });
       } else if (d.kind === 'text') {
@@ -10726,7 +11933,7 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
         om(d.key, { cx: +sx.v.toFixed(3), cy: +sy.v.toFixed(3) });
       }
     }
-    function up() { if (dragRef.current) setGuides(null); dragRef.current = null; document.body.style.userSelect = ''; }
+    function up() { if (dragRef.current) { setGuides(null); cb.current.onGroupEnd?.(); } dragRef.current = null; document.body.style.userSelect = ''; }
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
@@ -10735,7 +11942,9 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
   // editor só muda umas 4 vezes por segundo — a animação ia aos pulos na prévia).
   // na parte dos textos só entram as camadas "por cima" (objetos/rabiscos das cenas)
   const ofPart = (m) => (part === 'texts' ? m.above === true : part === 'media' ? !m.above : true);
-  const animated = (media || []).some((m) => ofPart(m) && (m.kf || m.motionScene || (m.motion && m.motion !== 'none') || (m.animIn && m.animIn !== 'none')));
+  // textos (entrada/saída, letras, quadros-chave, movimento) também seguem o relógio do vídeo
+  const animated = (media || []).some((m) => ofPart(m) && (m.kf || m.motionScene || (m.motion && m.motion !== 'none') || (m.animIn && m.animIn !== 'none')))
+    || (part !== 'media' && (texts || []).length > 0);
   const [liveT, setLiveT] = useState(null);
   useEffect(() => {
     if (!animated) { setLiveT(null); return undefined; }
@@ -10753,14 +11962,50 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
     return () => cancelAnimationFrame(id);
   }, [animated, videoRef]);
   const T = liveT ?? cur;
+  // prévia de um cartão da biblioteca: a camada toca a animação em volta do playhead
+  const [pvT, setPvT] = useState(null);
+  const pvId = preview ? `${preview.id}|${preview.key}` : '';
+  useEffect(() => {
+    if (!preview) { setPvT(null); return undefined; }
+    let id;
+    const t0 = performance.now();
+    const d = preview.dur;
+    const loop = () => {
+      const t = ((performance.now() - t0) / 1000) % (d + 0.5); // anima e para meio segundo
+      setPvT(Math.min(t, d - 0.001));
+      id = requestAnimationFrame(loop);
+    };
+    id = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(id);
+  }, [pvId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pvOn = preview && pvT != null;
+  const withPv = (l) => {
+    if (!pvOn || l.key !== preview.key) return l;
+    const n = { ...l, ...preview.patch, start: T - pvT };
+    if (preview.kind === 'text') n.end = n.start + (l.end - l.start);
+    return n;
+  };
   if (!box || box.h < 10) return null;
-  const visible = (media || [])
+  const visible = (media || []).map(withPv)
     .filter((m) => ofPart(m) && m.kind !== 'audio' && (m.previewUrl || m.motionScene) && T >= m.start && T < m.start + m.duration)
     .map((m) => layerAt(m, T)) // quadros-chave: posição/escala/giro/opacidade deste instante
     .sort((a, b) => (a.layer || 0) - (b.layer || 0));
-  const liveTexts = (part === 'media' ? [] : texts || []).filter((l) => cur >= l.start && cur < l.end);
+  const liveTexts = (part === 'media' ? [] : texts || []).map(withPv).filter((l) => T >= l.start && T < l.end);
   if (!visible.length && !liveTexts.length) return null;
-  const start = (e, d) => { if (!editable) return; e.preventDefault(); e.stopPropagation(); dragRef.current = { ...d, x0: e.clientX, y0: e.clientY }; document.body.style.userSelect = 'none'; };
+  // caminho do movimento da camada selecionada (texto/forma ou imagem/vídeo livre)
+  const pathText = editable && selKind !== 'media' ? liveTexts.find((l) => l.key === selText && l.kf?.pos?.length > 1) : null;
+  const pathMedia = editable && !pathText && (selKind === 'media' || !selKind) ? visible.find((m) => m.key === selMedia && m.kf?.pos?.length > 1 && !m.motionScene) : null;
+  const pathSel = pathText || pathMedia;
+  const pathMp = pathSel ? motionPath(pathSel) : null;
+  const pathOf = pathMp ? { ...pathMp, l: pathSel, pk: pathText ? 'text' : 'media' } : null;
+  const start = (e, d) => { if (!editable) return;
+    if (d.kind === 'text' && e.shiftKey && onTextShift) { e.preventDefault(); e.stopPropagation(); onTextShift(d.key); return; }
+    if (d.kind === 'move' && e.shiftKey && onMediaShift) { e.preventDefault(); e.stopPropagation(); onMediaShift(d.key); return; }
+    if (d.kind === 'text' && onPickText) onPickText(d.key); // um clique já seleciona (antes só ao arrastar)
+    // seleção mista: guarda onde todas estavam (as outras seguem o deslocamento desta)
+    if (d.kind === 'text') onGroupStart?.('text', d.key, d.ox, d.oy);
+    if (d.kind === 'move') onGroupStart?.('media', d.key, d.cx, d.cy);
+    e.preventDefault(); e.stopPropagation(); dragRef.current = { ...d, x0: e.clientX, y0: e.clientY }; document.body.style.userSelect = 'none'; };
   const drawMedia = (m) => {
     if (m.motionScene) return <MotionCanvas key={m.key} m={m} box={box} T={T} />;
     const adj = layerCss(m);
@@ -10776,9 +12021,9 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
     if (m.mode !== 'pip') {
       // Tela cheia: ao arrastar, vira camada livre do tamanho da tela e segue o mouse.
       return (
-        <div key={m.key} onPointerDown={(e) => { if (!editable) return; onMedia(m.key, { mode: 'pip', scale: 1, cx: 0.5, cy: 0.5 }); start(e, { kind: 'move', key: m.key, cx: 0.5, cy: 0.5 }); }}
+        <div key={m.key} onPointerDown={(e) => { if (!editable) return; if (e.shiftKey && onMediaShift) { e.preventDefault(); e.stopPropagation(); onMediaShift(m.key); return; } onMedia(m.key, { mode: 'pip', scale: 1, cx: 0.5, cy: 0.5 }); start(e, { kind: 'move', key: m.key, cx: 0.5, cy: 0.5 }); }}
           title={editable ? 'Arraste para posicionar (vira camada livre)' : undefined}
-          style={{ position: 'absolute', inset: 0, ...layerRot(m), opacity: m.opacity ?? 1, pointerEvents: editable ? 'auto' : 'none', cursor: editable ? 'move' : 'default', outline: editable && selMedia === m.key ? '2px solid #22D3EE' : 'none', outlineOffset: -2 }}>
+          style={{ position: 'absolute', inset: 0, ...layerRot(m), opacity: m.opacity ?? 1, pointerEvents: editable ? 'auto' : 'none', cursor: editable ? 'move' : 'default', outline: editable && (selMedia === m.key || (selMedias || []).includes(m.key)) ? '2px solid #22D3EE' : 'none', outlineOffset: -2 }}>
           {el({ width: '100%', height: '100%', objectFit: 'cover', display: 'block' })}
         </div>
       );
@@ -10788,7 +12033,7 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
     // centro da camada (cx/cy); itens antigos (px/py = canto) são convertidos
     const cx = m.cx ?? ((box.w - w) * (m.px ?? 0.62) + w / 2) / box.w;
     const cy = m.cy ?? ((box.h - h) * (m.py ?? 0.06) + h / 2) / box.h;
-    const on = editable && selMedia === m.key;
+    const on = editable && (selMedia === m.key || (selMedias || []).includes(m.key));
     let moDx = 0, moDy = 0, moScale = 1, moRot = 0, moAlpha = 1;
     if (m.motion && m.motion !== 'none') {
       const tRel = Math.max(0, T - m.start);
@@ -10811,7 +12056,7 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
     if (Math.abs(totalRot) > 0.05) xforms.push(`rotate(${totalRot}deg)`);
     if (Math.abs(moScale * anScale - 1) > 0.005) xforms.push(`scale(${(moScale * anScale).toFixed(3)})`);
     return (
-      <div key={m.key} onPointerDown={(e) => start(e, { kind: 'move', key: m.key, cx, cy })}
+      <div key={m.key} data-mkey={m.key} onPointerDown={(e) => start(e, { kind: 'move', key: m.key, cx, cy })}
         title={editable ? 'Arraste para posicionar · puxe o canto para mudar o tamanho' : undefined}
         style={{ position: 'absolute', left: cx * box.w - w / 2 + moDx + anDx, top: cy * box.h - h / 2 + moDy + anDy, width: w, height: h, transform: xforms.length ? xforms.join(' ') : undefined, opacity: totalOpacity, pointerEvents: editable ? 'auto' : 'none', cursor: editable ? 'move' : 'default', outline: on ? '2px solid #22D3EE' : editable ? '1px dashed rgba(255,255,255,0.6)' : 'none' }}>
         {el({ width: '100%', height: '100%', objectFit: 'contain', display: 'block' })}
@@ -10823,15 +12068,53 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
     );
   };
   return (
-    <div style={{ position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h, overflow: 'hidden', pointerEvents: 'none', zIndex: z }}>
+    <div ref={rootRef} style={{ position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h, overflow: 'hidden', pointerEvents: 'none', zIndex: z }}>
       {visible.some((m) => m.chroma) && <ChromaKeyDefs />}
+      {editable && onMarquee && part !== 'media' && (shiftOn || lasso) && (
+        // laço: só com Shift apertado (sem Shift a prévia continua igual)
+        <div data-lasso-catch style={{ position: 'absolute', inset: 0, pointerEvents: 'auto', cursor: 'crosshair' }}
+          onPointerDown={(e) => {
+            e.preventDefault(); e.stopPropagation();
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            const r = rootRef.current.getBoundingClientRect();
+            setLasso({ x0: e.clientX - r.left, y0: e.clientY - r.top, x1: e.clientX - r.left, y1: e.clientY - r.top });
+          }}
+          onPointerMove={(e) => { if (!lasso) return; const r = rootRef.current.getBoundingClientRect(); setLasso((q) => q && { ...q, x1: e.clientX - r.left, y1: e.clientY - r.top }); }}
+          onPointerUp={(e) => {
+            if (!lasso) return;
+            // Shift+clique (sem arrastar) numa mídia: o laço está por cima dela — passa o clique
+            if (Math.abs(lasso.x1 - lasso.x0) < 4 && Math.abs(lasso.y1 - lasso.y0) < 4) {
+              const el = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.closest?.('[data-mkey]'));
+              setLasso(null);
+              if (el && onMediaShift) onMediaShift(el.closest('[data-mkey]').getAttribute('data-mkey'));
+              return;
+            }
+            const r = rootRef.current.getBoundingClientRect();
+            const L0 = r.left + Math.min(lasso.x0, lasso.x1); const R0 = r.left + Math.max(lasso.x0, lasso.x1);
+            const T0 = r.top + Math.min(lasso.y0, lasso.y1); const B0 = r.top + Math.max(lasso.y0, lasso.y1);
+            const tiny = R0 - L0 < 4 && B0 - T0 < 4;
+            const hit = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.right > L0 && b.left < R0 && b.bottom > T0 && b.top < B0; };
+            const keys = tiny ? [] : [...rootRef.current.querySelectorAll('[data-tkey]')].filter(hit).map((el) => el.getAttribute('data-tkey'));
+            // mídias livres (PiP) ficam na outra camada da prévia: procura no mesmo palco
+            const stage = rootRef.current.parentElement;
+            const mkeys = tiny ? [] : [...new Set([...(stage?.querySelectorAll('[data-mkey]') || [])].filter(hit).map((el) => el.getAttribute('data-mkey')))];
+            setLasso(null);
+            onMarquee(keys, true, mkeys);
+          }} />
+      )}
       {guides && <SnapGuides x={guides.x} y={guides.y} />}
       {visible.filter((m) => !m.above).map(drawMedia)}
       {liveTexts.map((l) => {
         const L = textLook(l);
+        // motion (quadros-chave + movimento contínuo): a mesma pose do render, aplicada como
+        // transformação do bloco em volta do centro dele
+        const PO = textMotionPose(l, T);
+        const moving = Math.abs(PO.dx) > 1e-4 || Math.abs(PO.dy) > 1e-4 || Math.abs(PO.scale - 1) > 1e-4 || Math.abs(PO.rot) > 0.01;
+        const moTf = moving ? ` translate(${(PO.dx * box.w).toFixed(1)}px, ${(PO.dy * box.h).toFixed(1)}px) scale(${PO.scale.toFixed(4)}) rotate(${PO.rot.toFixed(2)}deg)` : '';
+        const dragAt = textLayerAt(l, T); // arrastar parte de onde o quadro-chave deixou o texto agora
         if (l.kind === 'shape') {
           // forma (retângulo/elipse): as mesmas contas do render (texts.js)
-          const on = editable && selText === l.key;
+          const on = editable && (selText === l.key || (selTexts || []).includes(l.key));
           const bw = l.w * box.w;
           const bh = l.h * box.h;
           const rgba = (hex, a) => { const h = String(hex).replace('#', ''); return `rgba(${parseInt(h.slice(0, 2), 16)},${parseInt(h.slice(2, 4), 16)},${parseInt(h.slice(4, 6), 16)},${a})`; };
@@ -10839,14 +12122,17 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
           // câmera (camFrom → camTo, linear na duração da forma): mesma conta do render
           const camF = Number(l.camFrom) || 1;
           const camT = Number(l.camTo) || 1;
-          const camP = Math.max(0, Math.min(1, (cur - l.start) / Math.max(0.01, l.end - l.start)));
+          const camP = Math.max(0, Math.min(1, (T - l.start) / Math.max(0.01, l.end - l.start)));
           const camS = camF + (camT - camF) * camP;
+          // entrada/saída da forma (esmaecer, esticar por um lado): as mesmas contas do render
+          const sf = shapeFrame(l, T - l.start);
+          const rv = sf.sx < 1 || sf.sy < 1;
           const shadows = [];
           if (sw) shadows.push(`0 0 0 ${sw}px ${L.strokeColor}`); // contorno por fora
           if (L.shadow) shadows.push(`${-Math.cos((L.shadowAngle * Math.PI) / 180) * L.shadowDist * box.h}px ${Math.sin((L.shadowAngle * Math.PI) / 180) * L.shadowDist * box.h}px ${L.shadowBlur * box.h * 2}px ${rgba(L.shadowColor, L.shadowOpacity)}`);
           return (
-            <div key={l.key} onPointerDown={(e) => start(e, { kind: 'text', key: l.key, ox: l.x, oy: l.y })}
-              style={{ position: 'absolute', left: `${l.x * 100}%`, top: `${l.y * 100}%`, width: bw, height: bh, transform: `translate(-50%, -50%)${camS !== 1 ? ` scale(${camS})` : ''}${L.rot ? ` rotate(${L.rot}deg)` : ''}`, opacity: L.opacity,
+            <div key={l.key} data-tkey={l.key} onPointerDown={(e) => start(e, { kind: 'text', key: l.key, ox: dragAt.x, oy: dragAt.y })}
+              style={{ position: 'absolute', left: `${l.x * 100}%`, top: `${l.y * 100}%`, width: bw, height: bh, transform: `translate(-50%, -50%)${moTf}${camS !== 1 ? ` scale(${camS})` : ''}${L.rot ? ` rotate(${L.rot}deg)` : ''}${rv ? ` scale(${sf.sx}, ${sf.sy})` : ''}`, transformOrigin: rv ? sf.origin : undefined, opacity: L.opacity * sf.alpha * PO.alpha,
                 background: L.fill ? L.fillColor : 'transparent', borderRadius: l.shape === 'ellipse' ? '50%' : (Number(l.radius) || 0) * Math.min(bw, bh) / 2, boxShadow: shadows.join(', ') || undefined,
                 pointerEvents: editable ? 'auto' : 'none', cursor: editable ? 'move' : 'default', outline: on ? '2px dashed #E8A020' : 'none', outlineOffset: 4 + sw }}>
               {on && (
@@ -10859,11 +12145,11 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
         const f = textFontOf(l.font, l.fontStyle);
         const px = textEm(l) * box.h; // tamanho efetivo (escala, sobrescrito/subscrito)
         const emBase = (Number(l.size) || 0.05) * L.scale * box.h;
-        const on = editable && selText === l.key;
+        const on = editable && (selText === l.key || (selTexts || []).includes(l.key));
         // uma caixa por linha (do tamanho do texto), com a folga e os cantos escolhidos — a
         // mesma conta do render (textBoxMetrics/textLook)
         const g = textBoxMetrics(l);
-        const lines = textShown(l.count ? { ...l, text: countText(l, cur - l.start) } : l).split('\n');
+        const lines = textShown(l.count ? { ...l, text: countText(l, T - l.start) } : l).split('\n');
         const plan = L.smallCaps ? null : revealPlan(l, lines);
         // animações por letra: cada letra recebe o seu progresso no tempo atual (igual ao render)
         const letters = L.smallCaps ? null : letterPlan(l, lines);
@@ -10875,14 +12161,14 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
         const ty = L.valign === 'top' ? '0%' : L.valign === 'bottom' ? '-100%' : '-50%';
         const shift = L.baseline * box.h + (L.script === 'super' ? -0.33 * emBase : L.script === 'sub' ? 0.12 * emBase : 0);
         // saída do texto (descer, estourar, desfocar, girar…): as mesmas contas do render
-        const outA = Math.min(TEXT_ANIM_S, (l.end - l.start) / 3);
+        const { inS, outS } = textAnimDur(l); // duração da entrada/saída (a escolhida ou 0,35 s)
         const SIMPLE_IN = ['fade', 'pop', 'zoom', 'slide-up', 'slide-left', 'blur-in', 'slide-down', 'grow', 'spin-in'];
-        const of = l.animOut && l.animOut !== 'none' && cur > l.end - outA ? textOutFrame(l.animOut, (cur - (l.end - outA)) / outA)
-          : SIMPLE_IN.includes(l.animIn) && cur < l.start + outA ? textInFrame(l.animIn, (cur - l.start) / outA) : null;
+        const of = l.animOut && l.animOut !== 'none' && outS > 0 && T > l.end - outS ? textOutFrame(l.animOut, (T - (l.end - outS)) / outS)
+          : SIMPLE_IN.includes(l.animIn) && inS > 0 && T < l.start + inS ? textInFrame(l.animIn, (T - l.start) / inS) : null;
         const outTf = of ? ` translate(${(of.dx * box.w).toFixed(1)}px, ${(of.dy * box.h).toFixed(1)}px)${of.scale !== 1 ? ` scale(${of.scale.toFixed(3)})` : ''}${of.rot ? ` rotate(${of.rot.toFixed(1)}deg)` : ''}` : '';
         return (
-          <div key={l.key} onPointerDown={(e) => start(e, { kind: 'text', key: l.key, ox: l.x, oy: l.y })}
-            style={{ position: 'absolute', left: `${l.x * 100}%`, top: `${l.y * 100}%`, transform: `translate(-50%, ${ty}) translateY(${shift}px)${L.rot ? ` rotate(${L.rot}deg)` : ''}${outTf}`, opacity: L.opacity * (of ? of.alpha : 1), ...(of?.blur ? { filter: `blur(${(of.blur * box.h / 1080).toFixed(1)}px)` } : {}),
+          <div key={l.key} data-tkey={l.key} onPointerDown={(e) => start(e, { kind: 'text', key: l.key, ox: dragAt.x, oy: dragAt.y })}
+            style={{ position: 'absolute', left: `${l.x * 100}%`, top: `${l.y * 100}%`, transform: `translate(-50%, ${ty}) translateY(${shift}px)${moTf}${L.rot ? ` rotate(${L.rot}deg)` : ''}${outTf}`, opacity: L.opacity * (of ? of.alpha : 1) * PO.alpha, ...(of?.blur ? { filter: `blur(${(of.blur * box.h / 1080).toFixed(1)}px)` } : {}),
               ...(L.bg && g.block ? { background: rgba(L.bgColor, L.bgOpacity), padding: `${g.padY * px}px ${g.padX * px}px`, borderRadius: g.r * (lines.length * TEXT_LINE_H * px + (lines.length - 1) * L.leading * box.h + 2 * g.padY * px) / 2, ...(sh ? { boxShadow: `${sh.dx}px ${sh.dy}px ${sh.b}px ${sh.c}` } : null) } : null),
               display: 'flex', flexDirection: 'column', alignItems: L.align === 'right' ? 'flex-end' : L.align === 'center' || L.align === 'justify-center' ? 'center' : 'flex-start', lineHeight: TEXT_LINE_H,
               fontFamily: `'${f.family}'`, fontWeight: f.bold === false && !L.bold ? 400 : 700, fontStyle: L.italic ? 'italic' : 'normal', fontSize: px,
@@ -10899,20 +12185,20 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
                   WebkitTextStroke: sw ? `${Math.max(0.5, sw)}px ${L.strokeColor}` : undefined, paintOrder: 'stroke fill' }}>{letters
                     ? letters[j].map((p, k) => {
                       if (p.t == null) return <span key={k}>{p.u}</span>;
-                      const f = letterFrame(l.animIn, Math.max(0, Math.min(1, (cur - l.start - p.t) / p.d)), l);
+                      const f = letterFrame(l.animIn, Math.max(0, Math.min(1, (T - l.start - p.t) / p.d)), l);
                       const tr = [f.dx ? `translateX(${f.dx * box.w}px)` : '', f.dy ? `translateY(${f.dy * box.h}px)` : '', f.scale !== 1 ? `scale(${f.scale})` : ''].filter(Boolean).join(' ');
-                      return <span key={k} style={{ display: 'inline-block', opacity: cur - l.start < p.t ? 0 : f.alpha, transform: tr || undefined, filter: f.blur ? `blur(${f.blur * box.h}px)` : undefined }}>{p.u}</span>;
+                      return <span key={k} style={{ display: 'inline-block', opacity: T - l.start < p.t ? 0 : f.alpha, transform: tr || undefined, filter: f.blur ? `blur(${f.blur * box.h}px)` : undefined }}>{p.u}</span>;
                     })
                     : wordsP
                     ? wordsP[j].map((p, k) => {
                       if (p.t == null) return <span key={k}>{p.u}</span>;
-                      const f = wordFrame(l.animIn, Math.max(0, Math.min(1, (cur - l.start - p.t) / p.d)), l);
+                      const f = wordFrame(l.animIn, Math.max(0, Math.min(1, (T - l.start - p.t) / p.d)), l);
                       const tr = [f.dx ? `translateX(${f.dx * box.w}px)` : '', f.dy ? `translateY(${f.dy * box.h}px)` : '', f.scale !== 1 ? `scale(${f.scale})` : ''].filter(Boolean).join(' ');
-                      return <span key={k} style={{ display: 'inline-block', opacity: cur - l.start < p.t ? 0 : f.alpha, transform: tr || undefined, filter: f.blur ? `blur(${f.blur * box.h}px)` : undefined }}>{p.u}</span>;
+                      return <span key={k} style={{ display: 'inline-block', opacity: T - l.start < p.t ? 0 : f.alpha, transform: tr || undefined, filter: f.blur ? `blur(${f.blur * box.h}px)` : undefined }}>{p.u}</span>;
                     })
                     : plan
                     // máquina de escrever / palavra por palavra: o que ainda não chegou fica invisível (mesmo lugar)
-                    ? plan[j].map((p, k) => <span key={k} style={p.t != null && cur - l.start < p.t ? { opacity: 0 } : undefined}>{p.u}</span>)
+                    ? plan[j].map((p, k) => <span key={k} style={p.t != null && T - l.start < p.t ? { opacity: 0 } : undefined}>{p.u}</span>)
                     : ln || ' '}</div>
               );
             })}
@@ -10921,6 +12207,41 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
       })}
       {/* objetos e rabiscos das cenas de motion: por cima dos textos (como no render) */}
       {visible.filter((m) => m.above).map(drawMedia)}
+      {pvOn && part !== 'media' && (
+        <div data-stage-preview style={{ position: 'absolute', left: 8, top: 8, padding: '3px 8px', borderRadius: 6, background: 'rgba(124,58,237,0.85)', color: '#fff', fontSize: 11, fontWeight: 700, pointerEvents: 'none' }}>Prévia: {preview.label}</div>
+      )}
+      {lasso && (
+        <div style={{ position: 'absolute', left: Math.min(lasso.x0, lasso.x1), top: Math.min(lasso.y0, lasso.y1), width: Math.abs(lasso.x1 - lasso.x0), height: Math.abs(lasso.y1 - lasso.y0), border: '1px dashed #E8A020', background: 'rgba(232,160,32,0.12)', pointerEvents: 'none' }} />
+      )}
+      {pathOf && (
+        // caminho do movimento do texto selecionado: a trajetória da posição animada; os pontos
+        // (quadros de posição) podem ser arrastados
+        <svg width={box.w} height={box.h} style={{ position: 'absolute', inset: 0, overflow: 'visible', pointerEvents: 'none' }}>
+          <polyline points={pathOf.pts.map(([x, y]) => `${(x * box.w).toFixed(1)},${(y * box.h).toFixed(1)}`).join(' ')} fill="none" stroke="#E8A020" strokeWidth={1.5} strokeDasharray="5 4" opacity={0.9} />
+          {/* alças da curva: linha do quadro até a ponta (arrastar a ponta muda a curva) */}
+          {pathOf.keys.flatMap((k) => ['si', 'so'].filter((sd) => k[sd]).map((sd) => {
+            const hx = (k.x + k[sd][0]) * box.w;
+            const hy = (k.y + k[sd][1]) * box.h;
+            return (
+              <g key={`${k.i}${sd}`}>
+                <line x1={k.x * box.w} y1={k.y * box.h} x2={hx} y2={hy} stroke="#22D3EE" strokeWidth={1} />
+                <circle cx={hx} cy={hy} r={5} fill="#22D3EE" stroke="#fff" strokeWidth={1.5} data-kfhandle={`${k.i}-${sd}`} style={{ pointerEvents: 'auto', cursor: 'grab' }}
+                  onPointerDown={(e) => start(e, { kind: 'kfhandle', pk: pathOf.pk, key: pathOf.l.key, i: k.i, side: sd, hx: k[sd][0], hy: k[sd][1] })}>
+                  <title>Alça da curva — arraste para curvar (Alt: só este lado)</title>
+                </circle>
+              </g>
+            );
+          }))}
+          {pathOf.keys.map((k) => (
+            <rect key={k.i} onDoubleClick={(e) => { e.stopPropagation(); pathOps?.curve(pathOf.pk, pathOf.l.key, k.i); }} x={k.x * box.w - 6} y={k.y * box.h - 6} width={12} height={12} transform={`rotate(45 ${k.x * box.w} ${k.y * box.h})`}
+              fill={Math.abs(T - pathOf.l.start - k.t) < 0.02 ? '#E8A020' : '#1a1a1a'} stroke="#E8A020" strokeWidth={2}
+              style={{ pointerEvents: 'auto', cursor: 'grab' }} data-kfpos={k.i}
+              onPointerDown={(e) => start(e, { kind: 'kfpos', pk: pathOf.pk, key: pathOf.l.key, i: k.i, ox: k.x, oy: k.y })}>
+              <title>{`Quadro de posição em ${k.t.toFixed(2)} s — arraste para mudar o caminho · duplo clique: curva/reta`}</title>
+            </rect>
+          ))}
+        </svg>
+      )}
     </div>
   );
 }
@@ -11036,6 +12357,20 @@ const FX_ANIM_CSS = `
 .o-tr-dip { background: #000; opacity: 0; animation-name: rfFlash; }
 .o-tr-whiteout { background: #fff; opacity: 0; animation-name: rfFlash; }
 .rf-txs { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.rf-pk .rh { visibility: hidden; }
+.rf-fxc:hover .rf-pk .rh { visibility: visible; }
+.rf-fxc:hover .rf-pk .ex { animation: rfPkHide 0.01s linear var(--ed) forwards; }
+@keyframes rfPkHide { to { visibility: hidden; } }
+.rf-fxc:hover .rf-pk .pa { animation: var(--k) var(--du, 0.45s) cubic-bezier(0.2, 0.9, 0.3, 1.15) var(--dl, 0s) both; }
+@keyframes rfPkF { from { opacity: 0; } }
+@keyframes rfPkU { from { opacity: 0; transform: translateY(45%); } }
+@keyframes rfPkL { from { opacity: 0; transform: translateX(-60%); } }
+@keyframes rfPkZ { from { opacity: 0; transform: scale(2.2); filter: blur(2px); } }
+@keyframes rfPkP { 0% { opacity: 0; transform: scale(0); } 60% { opacity: 1; transform: scale(1.18); } 100% { transform: scale(1); } }
+@keyframes rfPkB { from { opacity: 0; filter: blur(3px); } }
+@keyframes rfPkT { 0%, 99% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes rfPkSX { from { transform: scaleX(0); } }
+@keyframes rfPkSY { from { transform: scaleY(0); } }
 .rf-txs span { font: 800 13px/1.1 Poppins, sans-serif; color: #fff; background: rgba(10,14,40,0.85); padding: 3px 7px; border-radius: 5px; white-space: nowrap; overflow: hidden; display: inline-block; }
 .rf-txs i { font-style: normal; }
 .rf-fxc:hover .t-typewriter span { animation: rfType 1.6s steps(9) infinite; } @keyframes rfType { 0% { max-width: 0; } 80%, 100% { max-width: 120px; } }
@@ -11619,8 +12954,11 @@ function AlignIcon({ kind }) {
  * Texto (fonte, estilo, tamanho, alinhamento, espaçamentos) e Aparência (preenchimento,
  * contorno, fundo e sombra). Tudo igual no vídeo exportado (textLook no render).
  */
-function TextProps({ l, FW, FH, head, up, hidden, onEye, order = null }) {
+function TextProps({ l, FW, FH, head, up, hidden, onEye, order = null, now = null, kf = null, motionUi = null }) {
   const L = textLook(l);
+  const N = textLook(now || l); // valores no playhead (com os quadros-chave)
+  const nx = (now || l).x ?? 0.5;
+  const ny = (now || l).y ?? 0.5;
   const custom = useCustomFonts();
   const tb = (on) => ({ minWidth: 28, height: 26, padding: '0 6px', borderRadius: 5, border: `1px solid ${on ? '#2D8CFF' : C.border}`, background: on ? 'rgba(45,140,255,0.22)' : 'rgba(255,255,255,0.03)', color: on ? '#fff' : C.muted, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 });
   const check = (on, onChange, label) => (
@@ -11661,17 +12999,18 @@ function TextProps({ l, FW, FH, head, up, hidden, onEye, order = null }) {
           style={{ flex: 1, resize: 'vertical', background: 'transparent', border: 'none', color: C.text, fontSize: 12.5, fontFamily: 'inherit', lineHeight: 1.45, outline: 'none' }} />
       </div>
       {order}
-      <PropSection title="Transformar" onReset={() => up({ x: 0.5, y: 0.5, scale: 1, rot: 0, opacity: 1 })}>
-        <PropRow label="Posição">
+      <PropSection title="Transformar" onReset={() => up({ x: 0.5, y: 0.5, scale: 1, rot: 0, opacity: 1, kf: undefined })}>
+        <PropRow label="Posição" kf={kf?.('pos')}>
           <span style={{ display: 'inline-flex', gap: 10 }}>
-            <ScrubNum value={(l.x ?? 0.5) * FW} step={2} suffix=" X" onChange={(v) => up({ x: +Math.max(0, Math.min(1, v / FW)).toFixed(4) })} />
-            <ScrubNum value={(l.y ?? 0.5) * FH} step={2} suffix=" Y" onChange={(v) => up({ y: +Math.max(0, Math.min(1, v / FH)).toFixed(4) })} />
+            <ScrubNum value={nx * FW} step={2} suffix=" X" onChange={(v) => up({ x: +Math.max(0, Math.min(1, v / FW)).toFixed(4), y: +ny.toFixed(4) })} />
+            <ScrubNum value={ny * FH} step={2} suffix=" Y" onChange={(v) => up({ x: +nx.toFixed(4), y: +Math.max(0, Math.min(1, v / FH)).toFixed(4) })} />
           </span>
         </PropRow>
-        <PropRow label="Escala"><ScrubNum value={L.scale * 100} step={0.5} min={10} max={500} decimals={1} suffix=" %" onChange={(v) => up({ scale: +(v / 100).toFixed(4) })} /></PropRow>
-        <PropRow label="Rotação"><ScrubNum value={L.rot} step={0.5} min={-3600} max={3600} decimals={1} suffix=" °" onChange={(v) => up({ rot: +v.toFixed(2) })} /></PropRow>
-        <PropRow label="Opacidade"><ScrubNum value={L.opacity * 100} step={0.5} min={0} max={100} decimals={1} suffix=" %" onChange={(v) => up({ opacity: +(v / 100).toFixed(4) })} /></PropRow>
+        <PropRow label="Escala" kf={kf?.('scale')}><ScrubNum value={N.scale * 100} step={0.5} min={10} max={300} decimals={1} suffix=" %" onChange={(v) => up({ scale: +(v / 100).toFixed(4) })} /></PropRow>
+        <PropRow label="Rotação" kf={kf?.('rot')}><ScrubNum value={N.rot} step={0.5} min={-720} max={720} decimals={1} suffix=" °" onChange={(v) => up({ rot: +v.toFixed(2) })} /></PropRow>
+        <PropRow label="Opacidade" kf={kf?.('opacity')}><ScrubNum value={N.opacity * 100} step={0.5} min={0} max={100} decimals={1} suffix=" %" onChange={(v) => up({ opacity: +(v / 100).toFixed(4) })} /></PropRow>
       </PropSection>
+      {motionUi}
       <PropSection title="Texto" onReset={() => up({ bold: false, italic: false, caps: false, smallCaps: false, underline: false, script: null, align: 'center', valign: 'center', tracking: 0, leading: 0, baseline: 0 })}>
         <select value={curF.fam} onChange={(e) => { const f = all.find((x) => x.fam === e.target.value); if (f) up({ font: f.id, fontStyle: null }); }} style={sel} aria-label="Fonte">
           {families.map((f) => <option key={f.fam} value={f.fam}>{f.fam}</option>)}
@@ -11788,8 +13127,278 @@ function PrIcon({ kind, title }) {
   );
 }
 /** Propriedades de uma forma (retângulo/elipse), como no Premiere. */
-function ShapeProps({ l, FW, FH, head, up, hidden, onEye, order = null }) {
+// ── Miniatura dos modelos da biblioteca (títulos, componentes, fontes animadas): as camadas
+// do modelo num quadro 16:9, em unidades do próprio quadro (cqh/cqw); ao passar o mouse, cada
+// camada (ou letra/palavra) entra no seu tempo. Sem o mouse, mostra o quadro final.
+const packKf = (anim) => {
+  const a = String(anim || '');
+  if (a === 'none') return null;
+  if (a === 'typewriter') return 'rfPkT';
+  if (/deslizar|empurrao|slide-left|slide-right/.test(a)) return 'rfPkL';
+  if (/impacto|zoom|escala|grow/.test(a)) return 'rfPkZ';
+  if (/pop|mola|elastico|queda|spin/.test(a)) return 'rfPkP';
+  if (/desfoque|blur/.test(a)) return 'rfPkB';
+  if (/subir|slide-up|slide-down|words/.test(a)) return 'rfPkU';
+  return 'rfPkF';
+};
+/** Miniatura de um movimento contínuo: um selo "Aa" que, com o mouse em cima, faz o movimento
+ *  (as mesmas contas do texto/forma na prévia e no render). */
+function MotionThumb({ motion }) {
+  const ref = useRef(null);
+  const raf = useRef(0);
+  const stop = () => { cancelAnimationFrame(raf.current); if (ref.current) ref.current.style.transform = 'translate(-50%, -50%)'; if (ref.current) ref.current.style.opacity = '1'; };
+  const play = () => {
+    const t0 = performance.now();
+    const step = () => {
+      const p = textMotionPose({ motion, start: 0, end: 60, x: 0.5, y: 0.5 }, (performance.now() - t0) / 1000);
+      const el = ref.current;
+      if (el) {
+        el.style.transform = `translate(-50%, -50%) translate(${(p.dx * 160 * 2).toFixed(1)}px, ${(p.dy * 90 * 2).toFixed(1)}px) scale(${p.scale.toFixed(3)}) rotate(${p.rot.toFixed(1)}deg)`;
+        el.style.opacity = String(p.alpha);
+      }
+      raf.current = requestAnimationFrame(step);
+    };
+    raf.current = requestAnimationFrame(step);
+  };
+  useEffect(() => () => cancelAnimationFrame(raf.current), []);
+  return (
+    <div onMouseEnter={play} onMouseLeave={stop} style={{ position: 'absolute', inset: 0, background: 'linear-gradient(135deg, #1e293b, #0f172a)' }}>
+      <div ref={ref} style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', padding: '4px 10px', borderRadius: 7, background: '#FF6B35', color: '#fff', font: '800 15px/1 Poppins, sans-serif', boxShadow: '0 4px 14px rgba(0,0,0,0.4)' }}>Aa</div>
+    </div>
+  );
+}
+/**
+ * Prévia ampliada de uma animação da biblioteca: um "Seu texto aqui" fazendo a animação num
+ * palco do formato do projeto, desenhado pelo MESMO StageLayers da prévia do editor (entrada,
+ * letras, quadros-chave, curvas e movimento iguais ao vídeo). Repete sozinho; dá para pausar e
+ * arrastar o tempo.
+ */
+function AnimPreviewModal({ layer, label, aspect, canApply, onApply, onClose, bg = null, note = '' }) {
+  const [bgOn, setBgOn] = useState(!!bg); // fundo: o quadro atual do vídeo (ou o palco vazio)
+  const dur = Math.max(0.5, layer.end - layer.start);
+  const W = aspect >= 1 ? 640 : Math.round(420 * aspect);
+  const H = aspect >= 1 ? Math.round(640 / aspect) : 420;
+  const [t, setT] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  const fake = useRef(null);
+  useEffect(() => {
+    if (!playing) return undefined;
+    let id;
+    let last = performance.now();
+    const loop = (now) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      setT((v) => { const n = v + dt; return n > dur + 0.6 ? 0 : n; }); // repete (com uma pausa no fim)
+      id = requestAnimationFrame(loop);
+    };
+    id = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(id);
+  }, [playing, dur]);
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+    window.addEventListener('keydown', k, true);
+    return () => window.removeEventListener('keydown', k, true);
+  }, [onClose]);
+  return createPortal(
+    <>
+      <div onMouseDown={onClose} style={{ position: 'fixed', inset: 0, zIndex: 980, background: 'rgba(0,0,0,0.6)' }} />
+      <div role="dialog" aria-label="Prévia ampliada" data-big-preview
+        style={{ position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', zIndex: 981, width: Math.max(W, 520) + 28, maxWidth: 'calc(100vw - 24px)', boxSizing: 'border-box', padding: 14, borderRadius: 12, background: '#1A1A22', border: `1px solid ${C.border}`, boxShadow: '0 24px 60px -12px rgba(0,0,0,0.9)', color: C.text }}>
+        <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8, gap: 8 }}>
+          <b style={{ fontSize: 14, flex: 1 }}>{label}</b>
+          <button onClick={onClose} aria-label="Fechar" style={{ background: 'none', border: 'none', color: C.muted, fontSize: 18, cursor: 'pointer' }}>×</button>
+        </div>
+        {note && <div style={{ fontSize: 11, color: C.faint, margin: '-4px 0 8px' }}>{note}</div>}
+        <div data-big-stage style={{ position: 'relative', width: W, height: H, margin: '0 auto', borderRadius: 8, overflow: 'hidden', background: bgOn && bg ? `center / cover no-repeat url(${bg})` : 'radial-gradient(circle at 50% 40%, #2a2a38, #0d0d12)' }}>
+          <StageLayers videoRef={fake} box={{ x: 0, y: 0, w: W, h: H }} cur={Math.min(t, dur - 0.001)} media={[]} texts={[layer]} editable={false} part="texts" />
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
+          <button data-big-play onClick={() => setPlaying((v) => !v)} style={{ ...miniBtn(false, false), whiteSpace: 'nowrap', flex: 'none' }}>{playing ? '❚❚ Pausar' : '▶ Tocar'}</button>
+          {bg && <button data-big-bg onClick={() => setBgOn((v) => !v)} title="Fundo da prévia" style={{ ...miniBtn(bgOn, false), whiteSpace: 'nowrap', flex: 'none' }}>{bgOn ? 'Fundo: vídeo' : 'Fundo: vazio'}</button>}
+          <input type="range" min={0} max={dur} step={0.01} value={Math.min(t, dur)} onChange={(e) => { setPlaying(false); setT(Number(e.target.value)); }} style={{ flex: 1, minWidth: 60, accentColor: '#E8A020' }} aria-label="Tempo da prévia" />
+          <span style={{ fontSize: 11, color: C.faint, whiteSpace: 'nowrap', flex: 'none' }}>{Math.min(t, dur).toFixed(1).replace('.', ',')} / {dur.toFixed(1).replace('.', ',')} s</span>
+          <button data-big-apply onClick={onApply} style={{ ...miniBtn(true, false), whiteSpace: 'nowrap', flex: 'none' }}>{canApply ? 'Aplicar na camada selecionada' : 'Colocar no playhead'}</button>
+        </div>
+      </div>
+    </>,
+    document.body,
+  );
+}
+
+/**
+ * Miniatura de uma animação salva: o caminho da posição desenhado e, ao passar o mouse, o
+ * "Aa" fazendo a animação (quadros-chave com as curvas + movimento contínuo), em volta do centro.
+ */
+function AnimThumb({ clip }) {
+  const box = useRef(null);
+  const ref = useRef(null);
+  const raf = useRef(0);
+  const [size, setSize] = useState({ w: 160, h: 90 });
+  useEffect(() => { const r = box.current?.getBoundingClientRect(); if (r?.width) setSize({ w: r.width, h: r.height }); }, []);
+  const kf = clip?.kf || {};
+  const base = clip?.base || { pos: [0.5, 0.5], scale: 1, rot: 0 };
+  const dur = Math.max(0.3, ...Object.values(kf).flat().map((k) => k.t), clip?.motion && clip.motion !== 'none' ? 2 : 0);
+  // escala do cartão: o quadro inteiro um pouco menor; movimentos curtos são ampliados (até 3×)
+  // para o caminho aparecer em volta do "Aa"
+  // e o caminho inteiro fica centralizado (não o ponto de partida)
+  const mp = kf.pos?.length > 1 ? motionPath({ kf }, 32) : null;
+  const xs = mp ? mp.pts.map((q) => q[0] - base.pos[0]) : [0];
+  const ys = mp ? mp.pts.map((q) => q[1] - base.pos[1]) : [0];
+  const ctr = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  const hx = (Math.max(...xs) - Math.min(...xs)) / 2;
+  const hy = (Math.max(...ys) - Math.min(...ys)) / 2;
+  const K = mp ? Math.max(0.8, Math.min(3, 0.3 / Math.max(hx, 0.01), 0.26 / Math.max(hy, 0.01))) : 0.8;
+  const poseAt = (t) => {
+    const p = kf.pos?.length ? kfValue(kf.pos, t) : base.pos;
+    const mo = clip?.motion && clip.motion !== 'none' ? textMotionPose({ motion: clip.motion, motionSpeed: clip.motionSpeed, motionAmp: clip.motionAmp, start: 0, end: 60, x: 0.5, y: 0.5 }, t) : { dx: 0, dy: 0, scale: 1, rot: 0, alpha: 1 };
+    return {
+      x: (p[0] - base.pos[0] - ctr[0] + mo.dx) * size.w * K,
+      y: (p[1] - base.pos[1] - ctr[1] + mo.dy) * size.h * K,
+      s: (kf.scale?.length ? kfValue(kf.scale, t) / (base.scale || 1) : 1) * mo.scale,
+      r: (kf.rot?.length ? kfValue(kf.rot, t) - base.rot : 0) + mo.rot,
+      a: Math.max(0, Math.min(1, (kf.opacity?.length ? kfValue(kf.opacity, t) : 1) * mo.alpha)),
+    };
+  };
+  const apply = (t) => {
+    const el = ref.current;
+    if (!el) return;
+    const q = poseAt(t);
+    el.style.transform = `translate(-50%, -50%) translate(${q.x.toFixed(1)}px, ${q.y.toFixed(1)}px) scale(${q.s.toFixed(3)}) rotate(${q.r.toFixed(1)}deg)`;
+    el.style.opacity = String(q.a);
+  };
+  const rest = Object.values(kf).flat().reduce((m, k) => Math.max(m, k.t), 0); // parado: como fica no fim
+  useEffect(() => { apply(rest); }, [size.w, clip]); // eslint-disable-line react-hooks/exhaustive-deps
+  const play = () => {
+    const t0 = performance.now();
+    const step = () => {
+      const t = ((performance.now() - t0) / 1000) % (dur + 0.6);
+      apply(Math.min(t, dur));
+      raf.current = requestAnimationFrame(step);
+    };
+    raf.current = requestAnimationFrame(step);
+  };
+  const stop = () => { cancelAnimationFrame(raf.current); apply(rest); };
+  useEffect(() => () => cancelAnimationFrame(raf.current), []);
+  const pts = mp ? mp.pts.map(([x, y]) => `${(size.w / 2 + (x - base.pos[0] - ctr[0]) * size.w * K).toFixed(1)},${(size.h / 2 + (y - base.pos[1] - ctr[1]) * size.h * K).toFixed(1)}`).join(' ') : '';
+  return (
+    <div ref={box} data-anim-thumb onMouseEnter={play} onMouseLeave={stop} style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: 'linear-gradient(135deg, #1f1630, #0f172a)' }}>
+      {mp && <svg width={size.w} height={size.h} style={{ position: 'absolute', inset: 0 }}><polyline points={pts} fill="none" stroke="#E8A020" strokeWidth="1.2" strokeDasharray="3 3" opacity="0.8" /></svg>}
+      <div ref={ref} style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', padding: '4px 10px', borderRadius: 7, background: '#7C3AED', color: '#fff', font: '800 15px/1 Poppins, sans-serif', boxShadow: '0 4px 14px rgba(0,0,0,0.4)' }}>Aa</div>
+      <span style={{ position: 'absolute', left: 4, bottom: 3, fontSize: 9.5, fontWeight: 800, color: '#E9D5FF', textShadow: '0 1px 3px #000' }}>{clip?.kind === 'media' ? 'de mídia' : 'de texto'} · {dur.toFixed(1).replace('.', ',')}s</span>
+    </div>
+  );
+}
+function PackThumb({ id }) {
+  const layers = useMemo(() => buildPackLayers(id, { t: 0, ar: 16 / 9 }), [id]);
+  // amplia o conteúdo para preencher o cartão (o quadro de verdade tem muito espaço vazio)
+  const fitTf = useMemo(() => {
+    let x0 = 1; let x1 = 0; let y0 = 1; let y1 = 0;
+    for (const l of layers) {
+      const w = l.kind === 'shape' ? l.w : textWidth(l.text, l.size, l.font, 16 / 9, l.tracking || 0);
+      const h = l.kind === 'shape' ? l.h : l.size * 1.2 * String(l.text).split('\n').length;
+      // barra de lado a lado (faixa de notícia) não conta na largura: o zoom vai no conteúdo
+      if (!(l.kind === 'shape' && w >= 0.95)) { x0 = Math.min(x0, l.x - w / 2); x1 = Math.max(x1, l.x + w / 2); }
+      y0 = Math.min(y0, l.y - h / 2); y1 = Math.max(y1, l.y + h / 2);
+    }
+    if (!(x1 > x0 && y1 > y0)) return undefined;
+    const k = Math.max(1, Math.min(2.6, 0.84 / (x1 - x0), 0.7 / (y1 - y0)));
+    return `scale(${k.toFixed(3)}) translate(${((0.5 - (x0 + x1) / 2) * 100).toFixed(2)}%, ${((0.5 - (y0 + y1) / 2) * 100).toFixed(2)}%)`;
+  }, [layers]);
+  const cq = (v) => `${+(v * 100).toFixed(3)}cqh`;
+  const total = Math.max(...layers.map((l) => l.end));
+  // em repouso: o quadro em ~1 s (o que entra depois fica escondido); com o mouse: tudo no seu tempo
+  const life = (l) => ({ className: `${l.start > 1 ? 'rh' : ''} ${l.end < total - 0.01 ? 'ex' : ''}`.trim() || undefined, style: { '--ed': `${l.end}s` } });
+  return (
+    <div className="rf-pk" style={{ position: 'absolute', inset: 0, overflow: 'hidden', containerType: 'size', background: 'linear-gradient(135deg, #2a2d36, #121318)' }}>
+      <div style={{ position: 'absolute', inset: 0, transform: fitTf }}>
+      {layers.map((l, i) => {
+        if (l.kind === 'shape') {
+          const kf = l.reveal ? (l.reveal === 'up' ? 'rfPkSY' : 'rfPkSX') : packKf(l.animIn);
+          const origin = l.reveal === 'left' ? 'left center' : l.reveal === 'right' ? 'right center' : l.reveal === 'up' ? 'center bottom' : 'center';
+          const radius = l.shape === 'ellipse' ? '50%' : `calc(${(Number(l.radius) || 0) / 2} * min(${l.w * 100}cqw, ${l.h * 100}cqh))`;
+          const lf = life(l);
+          return (
+            <div key={i} className={lf.className} style={{ ...lf.style, position: 'absolute', left: `${(l.x - l.w / 2) * 100}%`, top: `${(l.y - l.h / 2) * 100}%`, width: `${l.w * 100}%`, height: `${l.h * 100}%`, transform: l.rot ? `rotate(${l.rot}deg)` : undefined, opacity: l.opacity ?? 1 }}>
+              <div className="pa" style={{ width: '100%', height: '100%', borderRadius: radius, background: l.fill === false ? 'transparent' : l.color, border: l.stroke ? `${cq(l.strokeW || 0.003)} solid ${l.strokeColor || '#000'}` : undefined, boxSizing: 'border-box', transformOrigin: origin, '--k': kf || 'none', '--dl': `${l.start}s` }} />
+            </div>
+          );
+        }
+        const f = fontById(l.font);
+        const glow = l.shadow && !(Number(l.shadowDist) > 0) && l.shadowDist != null;
+        const shadow = l.shadow ? (glow ? `0 0 ${cq((l.shadowBlur || 0.01) * 2)} ${l.shadowColor || '#000'}` : `0 ${cq(0.004)} ${cq(0.008)} rgba(0,0,0,${l.shadowOpacity ?? 0.75})`) : undefined;
+        const a = String(l.animIn || '');
+        const units = /^letras-|typewriter/.test(a) ? [...String(l.text)] : /^palavras-|^words$/.test(a) ? String(l.text).split(/(\s+)/) : null;
+        const kf = packKf(a);
+        const step = a === 'typewriter' ? 0.06 : /^palavras-/.test(a) ? 0.12 : 0.045;
+        let k = 0;
+        const lf = life(l);
+        return (
+          <div key={i} className={lf.className} style={{ ...lf.style, position: 'absolute', left: `${l.x * 100}%`, top: `${l.y * 100}%`, transform: `translate(-50%, -50%)${l.rot ? ` rotate(${l.rot}deg)` : ''}`, whiteSpace: 'pre', textAlign: l.align === 'left' ? 'left' : 'center', lineHeight: l.leading ? 1.15 + l.leading / l.size : 1.15,
+            fontFamily: `'${f.family}'`, fontWeight: f.bold === false ? 400 : f.weight || 800, fontStyle: l.italic ? 'italic' : undefined, opacity: l.opacity ?? 1, fontSize: cq(l.size), letterSpacing: l.tracking ? `${l.tracking / 1000}em` : undefined,
+            color: l.fill === false ? 'transparent' : l.color, WebkitTextStroke: l.stroke ? `${cq(Math.max(0.0015, l.strokeW || 0.003))} ${l.strokeColor || '#000'}` : undefined, textShadow: shadow,
+            ...(l.bg ? { background: l.bgColor, opacity: undefined, padding: `${cq(l.size * (l.pad ?? 0.28) * 0.6)} ${cq(l.size * (l.pad ?? 0.28))}`, borderRadius: cq(l.size * (l.radius ?? 0) * 0.5) } : null) }}>
+            {units ? units.map((u, j) => (u.trim()
+              ? <span key={j} className="pa" style={{ display: 'inline-block', whiteSpace: 'pre', '--k': kf, '--dl': `${(l.start + (k++) * step).toFixed(3)}s`, '--du': a === 'typewriter' ? '0.02s' : '0.45s' }}>{u}</span>
+              : <span key={j}>{u}</span>))
+              : <span className="pa" style={{ display: 'inline-block', whiteSpace: 'pre', '--k': kf || 'none', '--dl': `${l.start}s` }}>{l.text}</span>}
+          </div>
+        );
+      })}
+      </div>
+    </div>
+  );
+}
+/**
+ * Movimento do texto/forma (Propriedades): movimento contínuo (os mesmos das mídias) com
+ * velocidade e intensidade, e a duração da entrada e da saída. Grupo: desagrupar.
+ */
+function TextMotionSection({ l, up, onUngroup = null, onSave = null, onPulse = null, onCopy = null, onPaste = null, pasteLabel = '', onSaveAnim = null }) {
+  const on = l.motion && l.motion !== 'none';
+  const { inS, outS } = textAnimDur(l);
+  return (
+    <PropSection title="Movimento" onReset={() => up({ motion: undefined, motionSpeed: undefined, motionAmp: undefined, animInDur: undefined, animOutDur: undefined })}>
+      <PropRow label="Contínuo">
+        <Sel value={on ? l.motion : 'none'} opts={Object.entries(TEXT_MOTIONS).map(([id, label]) => ({ id, label }))} onChange={(v) => up({ motion: v === 'none' ? undefined : v })} />
+      </PropRow>
+      {on && (
+        <>
+          <PropRow label="Velocidade"><ScrubNum value={(Number(l.motionSpeed) || 1) * 100} step={1} min={25} max={300} suffix=" %" onChange={(v) => up({ motionSpeed: +(v / 100).toFixed(2) })} /></PropRow>
+          <PropRow label="Intensidade"><ScrubNum value={(Number(l.motionAmp) || 1) * 100} step={1} min={20} max={200} suffix=" %" onChange={(v) => up({ motionAmp: +(v / 100).toFixed(2) })} /></PropRow>
+        </>
+      )}
+      <PropRow label="Entrada (s)"><ScrubNum value={inS} step={0.05} min={0.1} max={3} decimals={2} suffix=" s" onChange={(v) => up({ animInDur: +v.toFixed(2) })} /></PropRow>
+      <PropRow label="Saída (s)"><ScrubNum value={outS} step={0.05} min={0.1} max={3} decimals={2} suffix=" s" onChange={(v) => up({ animOutDur: +v.toFixed(2) })} /></PropRow>
+      {onPulse && (
+        <PropRow label="No ritmo">
+          <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+            <button onClick={() => onPulse('words')} title="Quadros-chave de escala que pulsam em cada palavra falada no tempo deste texto" style={miniBtn(false, false)}>Pulsar nas palavras</button>
+            <button onClick={() => onPulse('beat')} title="Quadros-chave de escala que pulsam nas batidas do áudio do vídeo" style={miniBtn(false, false)}>Pulsar na batida</button>
+          </span>
+        </PropRow>
+      )}
+      {(onSave || onCopy) && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
+          {onCopy && <button data-anim-copy onClick={onCopy} title="Copia os quadros-chave (com as curvas), o movimento e a entrada/saída para colar em outra camada" style={miniBtn(false, false)}>Copiar animação</button>}
+          {onSaveAnim && <button data-anim-save onClick={onSaveAnim} title="Guarda a animação inteira (quadros-chave, curvas, movimento, entrada/saída) em Efeitos › Minhas animações" style={miniBtn(false, false)}>◆ Salvar animação</button>}
+          {onPaste && <button data-anim-paste onClick={onPaste} title={`Cola ${pasteLabel} nesta camada (ou em todas as selecionadas), em volta de onde ela está`} style={miniBtn(false, false)}>Colar animação</button>}
+          {onSave && <button onClick={onSave} title="Guarda a entrada, o movimento e a saída deste texto para usar em outros (Efeitos › Movimentos)" style={miniBtn(false, false)}>★ Salvar como meu movimento</button>}
+        </div>
+      )}
+      {onUngroup && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: C.faint }}>
+          <span style={{ flex: 1 }}>Faz parte de um modelo: arrastar move as camadas juntas.</span>
+          <button onClick={onUngroup} style={{ ...miniBtn(false, false) }}>Desagrupar</button>
+        </div>
+      )}
+    </PropSection>
+  );
+}
+function ShapeProps({ l, FW, FH, head, up, hidden, onEye, order = null, now = null, kf = null, motionUi = null }) {
   const L = textLook(l);
+  const N = textLook(now || l); // valores no playhead (com os quadros-chave)
+  const nx = (now || l).x;
+  const ny = (now || l).y;
+  const kScale = kf?.('scale');
   const px = (frac) => frac * FH;
   const check = (on, onChange) => <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />;
   const slider = (label, value, min, max, step, onChange, shown) => (
@@ -11811,22 +13420,27 @@ function ShapeProps({ l, FW, FH, head, up, hidden, onEye, order = null }) {
         </span>
       </div>
       {order}
-      <PropSection title="Transformar" onReset={() => up({ x: 0.5, y: 0.5, rot: 0, opacity: 1 })}>
-        <PropRow label="Posição">
+      <PropSection title="Transformar" onReset={() => up({ x: 0.5, y: 0.5, rot: 0, opacity: 1, kf: undefined })}>
+        <PropRow label="Posição" kf={kf?.('pos')}>
           <span style={{ display: 'inline-flex', gap: 10 }}>
-            <ScrubNum value={l.x * FW} step={2} suffix=" X" onChange={(v) => up({ x: +Math.max(-0.5, Math.min(1.5, v / FW)).toFixed(4) })} />
-            <ScrubNum value={l.y * FH} step={2} suffix=" Y" onChange={(v) => up({ y: +Math.max(-0.5, Math.min(1.5, v / FH)).toFixed(4) })} />
+            <ScrubNum value={nx * FW} step={2} suffix=" X" onChange={(v) => up({ x: +Math.max(-0.5, Math.min(1.5, v / FW)).toFixed(4), y: +ny.toFixed(4) })} />
+            <ScrubNum value={ny * FH} step={2} suffix=" Y" onChange={(v) => up({ x: +nx.toFixed(4), y: +Math.max(-0.5, Math.min(1.5, v / FH)).toFixed(4) })} />
           </span>
         </PropRow>
+        <PropRow label="Escala" kf={kScale}><ScrubNum value={N.scale * 100} step={0.5} min={10} max={300} decimals={1} suffix=" %" onChange={(v) => (kScale?.on ? up({ scale: +(v / 100).toFixed(4) }) : kScale?.setOne(+(v / 100).toFixed(4)))} /></PropRow>
         <PropRow label="Tamanho">
           <span style={{ display: 'inline-flex', gap: 10 }}>
             <ScrubNum value={l.w * FW} step={2} min={2} suffix=" L" onChange={(v) => up({ w: +Math.max(0.005, v / FW).toFixed(4) })} />
             <ScrubNum value={l.h * FH} step={2} min={2} suffix=" A" onChange={(v) => up({ h: +Math.max(0.005, v / FH).toFixed(4) })} />
           </span>
         </PropRow>
-        <PropRow label="Rotação"><ScrubNum value={L.rot} step={0.5} min={-3600} max={3600} decimals={1} suffix=" °" onChange={(v) => up({ rot: +v.toFixed(2) })} /></PropRow>
-        <PropRow label="Opacidade"><ScrubNum value={L.opacity * 100} step={0.5} min={0} max={100} decimals={1} suffix=" %" onChange={(v) => up({ opacity: +(v / 100).toFixed(4) })} /></PropRow>
+        <PropRow label="Rotação" kf={kf?.('rot')}><ScrubNum value={N.rot} step={0.5} min={-720} max={720} decimals={1} suffix=" °" onChange={(v) => up({ rot: +v.toFixed(2) })} /></PropRow>
+        <PropRow label="Opacidade" kf={kf?.('opacity')}><ScrubNum value={N.opacity * 100} step={0.5} min={0} max={100} decimals={1} suffix=" %" onChange={(v) => up({ opacity: +(v / 100).toFixed(4) })} /></PropRow>
+        <PropRow label="Entrada">
+          <Sel value={l.reveal || ''} opts={[{ id: '', label: 'Esmaecer (fade)' }, ...Object.entries(SHAPE_REVEALS).map(([id, label]) => ({ id, label }))]} onChange={(v) => up({ reveal: v || undefined })} />
+        </PropRow>
       </PropSection>
+      {motionUi}
       <PropSection title="Aparência" onReset={() => up({ fill: true, stroke: false, shadow: false, radius: 0 })}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><b style={{ fontSize: 12, width: 92 }}>Preenchimento</b>{check(L.fill, (v) => up({ fill: v }))}<ColorField value={L.fillColor} title="Cor da forma" size={20} onChange={(h) => up({ color: h })} /></div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>

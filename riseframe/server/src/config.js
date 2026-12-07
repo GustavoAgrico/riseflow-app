@@ -224,7 +224,6 @@ export const config = {
     // Lembretes de vencimento: quantos dias antes (0 = no dia em que vence).
     reminderDays: json(process.env.BILLING_REMINDER_DAYS, [3, 1, 0]),
     // WhatsApp do admin para avisos de pagamento (opcional, com DDD).
-    adminWhatsapp: process.env.ADMIN_WHATSAPP || '',
     // Renovação automática mensal (assinatura na AbacatePay, API v2). BILLING_AUTO_RENEW=off
     // esconde a opção. Métodos da assinatura: BILLING_SUBSCRIPTION_METHODS (padrão cartão).
     autoRenew: String(process.env.BILLING_AUTO_RENEW || 'on').toLowerCase() !== 'off',
@@ -237,13 +236,6 @@ export const config = {
       .split(',')
       .map((s) => s.trim().toUpperCase())
       .filter(Boolean),
-    // Envio de WhatsApp pelo servidor do RiseFlow (Baileys): POST {url}/send/text.
-    whatsapp: {
-      url: (process.env.WHATSAPP_API_URL || '').replace(/\/+$/, ''),
-      key: process.env.WHATSAPP_API_KEY || '',
-      // Conta (user id do RiseFlow) cujo WhatsApp conectado envia as mensagens.
-      sessionUserId: process.env.WHATSAPP_SESSION_USER_ID || '',
-    },
     adminEmails: (process.env.ADMIN_EMAILS || '')
       .split(',')
       .map((s) => s.trim().toLowerCase())
@@ -308,6 +300,5 @@ export function capabilities() {
     // Recuperação de senha só aparece se houver SMTP configurado.
     emailReady: Boolean(config.auth.resendKey || (config.auth.smtp.host && config.auth.smtp.user && config.auth.smtp.pass)),
     billingEnabled: config.billing.payment === 'pix-links' ? Object.keys(config.billing.pixLinks).length > 0 : Boolean(config.billing.abacateKey),
-    whatsappReady: Boolean(config.billing.whatsapp.url && config.billing.whatsapp.key),
   };
 }

@@ -2,6 +2,19 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Two separate products — do not mix them
+
+| Folder | Product |
+|---|---|
+| repo root (`src/`, `server/`, `supabase/`, `whatsapp-server/`) | **RiseFlow** — CRM/automation (this file) |
+| `riseframe/` | **Riseframe** — AI video editor, an independent product |
+
+**Everything below this section is about the RiseFlow CRM only.** When the task is about
+Riseframe (the editor, anything under `riseframe/`), follow `riseframe/CLAUDE.md` instead and
+ignore this file: do not read or use CRM agents/attendants, team members, conversations,
+flows, the AI attendant, Socket.io or the CRM's Supabase tables. Likewise, CRM work must not
+touch `riseframe/`.
+
 ## Architecture
 
 RiseFlow is a 3-tier CRM/automation platform:

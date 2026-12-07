@@ -161,7 +161,7 @@ billingRouter.post('/billing/pix/email-action', express.urlencoded({ extended: f
   try {
     if (req.body?.action === 'approve') {
       const r = await approveClaim(c.id, by);
-      const sent = [r.sent?.email && 'e-mail', r.sent?.whatsapp && 'WhatsApp'].filter(Boolean);
+      const sent = [r.sent?.email && 'e-mail'].filter(Boolean);
       log.info(`Pix ${c.id} confirmado pelo link do e-mail`);
       return res.send(actionPage('Pagamento confirmado!', `${details(c)}<p>O ${esc(c.item)} foi liberado.${sent.length ? ` O cliente foi avisado por ${sent.join(' e ')}.` : ' Avise o cliente pelo WhatsApp.'}</p>`, '#22c55e'));
     }
