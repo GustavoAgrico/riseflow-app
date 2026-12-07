@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.131)
+# Avaliação de motion e interações do editor (v1.113 → v1.132)
 
 ## O que o editor já tinha
 
@@ -190,7 +190,14 @@ O menu **⋯** reúne Renomear, Duplicar, Etiquetas e Apagar (no lugar dos botõ
 | Prints de prova no VSL do editor | O card **Reel VSL** tem **Prints de prova** (até 8): **Enviar prints** ou **Da biblioteca**; os do assistente de criação já vêm marcados. Entram no painel de cima da tela dividida, primeiro onde a pessoa cita números, com a mesma conta de tamanho e posição do automático (`vslProofMedia`, usada também em `server/src/pipeline/index.js`). |
 | Rosto na posição do card | O VSL do editor usa o rosto achado no vídeo (`/api/jobs/:id/subject`, o mesmo do automático) para enquadrar a pessoa no card e para o ponto do punch; foco arrastado à mão na tela dividida decide. O VSL marcado no assistente espera essa busca (até 8 s) antes de montar. Sem rosto, usa o centro e avisa. |
 
+## Ideias para depois — feitas na v1.132
+
+| Ideia | Como ficou |
+|---|---|
+| Arrastar a pessoa dentro do card | No card **Reel VSL**, **Pessoa no card** mostra o card com o quadro do vídeo: arraste e só as telas divididas mudam (a tela cheia e o punch continuam iguais), sem refazer nada e sem deixar borda no card (`nudgeVslSplit`, `vslSplitBounds`). **Todas as telas divididas** ou **Só esta** (a do playhead; ao arrastar fora de uma, o playhead vai para a 1ª). |
+| Escolher a tela de cada print | Com o VSL montado, cada print ganha um seletor **automático / tela 1 (0:03) / tela 2…**; **Refazer o VSL** coloca cada um onde pediu e os automáticos nas melhores telas que sobraram (`vslPlan({ proofSplits })`; cada vaga leva o número do print, `slot.proof`). |
+
 ## Ideias para depois
 
-- VSL no editor: arrastar o vídeo dentro do card para ajustar só as telas divididas (sem refazer).
-- VSL: escolher qual tela dividida recebe cada print.
+- VSL no editor: guardar os prints e as escolhas de tela no projeto (hoje ficam na sessão do editor).
+- VSL: a pessoa no card também por tela dividida direto no palco (arrastando no próprio vídeo).

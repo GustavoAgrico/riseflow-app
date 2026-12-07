@@ -649,7 +649,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
       vsl = vslPlan({ segments: transcript.segments, dur: meta.duration, aspect: W / H, available: new Set(Object.keys(SFX_LIBRARY)), proofs: proofs.length, theme: options.vslTheme || 'roxo' });
       // prints de prova no painel de cima da tela dividida (cabem entre y 0,15 e 0,47)
       const dims = [];
-      for (const file of proofs.slice(0, (vsl.proofSlots || []).length)) {
+      for (const file of proofs.slice(0, 8)) {
         const dim = await probeSummary(file).catch(() => null);
         dims.push({ file, w: dim?.width || 0, h: dim?.height || 0 });
       }

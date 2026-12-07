@@ -66,7 +66,7 @@ function leftText(text, { left, y, size, font, fontStyle, widthFont, tracking = 
  * @returns {{splits:Array<{start,end}>, punches:Array<{start,end,scale}>, hook:{end:number}|null,
  *   layers:Array, elements:Array, sfx:Array, hide:Array<{start,end}>}}
  */
-export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proofs = 0, theme = 'roxo', premium = true, progress = premium } = {}) {
+export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proofs = 0, proofSplits = null, theme = 'roxo', premium = true, progress = premium } = {}) {
   const total = Number(dur) || 0;
   const C = vslTheme(theme);
   const themeId = VSL_THEMES[theme] ? theme : 'roxo';
@@ -115,13 +115,24 @@ export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proo
   // prints de prova (enviados pela pessoa): vão nas telas divididas em que ela cita NÚMERO
   // (seguidores, faturamento…), depois nas outras; ali o painel mostra o print no lugar do título
   const withNum = (sp) => sp.chunks.some((c) => c.some(isNum));
-  const proofIdx = new Set(splits.map((sp, i) => ({ i, n: withNum(sp) })).sort((a, b) => Number(b.n) - Number(a.n) || a.i - b.i).slice(0, Math.max(0, proofs)).map((x) => x.i));
+  // a pessoa pode escolher a tela de cada print (`proofSplits[k]` = índice da tela dividida, ou
+  // null = automático); os automáticos vão nas melhores telas que sobraram, na ordem
+  const nProofs = Math.max(0, Math.min(8, Number(proofs) || 0));
+  const proofOf = new Map(); // tela → print
+  for (let k = 0; k < nProofs; k++) {
+    const j = Number(proofSplits?.[k]);
+    if (proofSplits?.[k] != null && Number.isInteger(j) && j >= 0 && j < splits.length && !proofOf.has(j)) proofOf.set(j, k);
+  }
+  const autoK = Array.from({ length: nProofs }, (_, k) => k).filter((k) => ![...proofOf.values()].includes(k));
+  const best = splits.map((sp, i) => ({ i, n: withNum(sp) })).sort((a, b) => Number(b.n) - Number(a.n) || a.i - b.i).map((x) => x.i).filter((i) => !proofOf.has(i));
+  const autoSplits = best.slice(0, autoK.length).sort((a, b) => a - b);
+  autoSplits.forEach((i, n) => proofOf.set(i, autoK[n]));
   splits.forEach((sp, i) => {
-    if (proofIdx.has(i)) {
+    if (proofOf.has(i)) {
       const at0 = sp.start + VSL_SWITCH * 0.6;
       layers.push(leftText(withNum(sp) ? 'OS NÚMEROS' : 'A PROVA', { left: 0.09, y: 0.115, size: 0.021, font: 'inter', fontStyle: '700', widthFont: 'inter-700', tracking: 220, aspect,
         color: C.acento2, start: r3(at0), end: r3(sp.end), animIn: 'fade', animOut: 'fade' }));
-      proofSlots.push({ start: r3(at0), end: r3(sp.end), split: i });
+      proofSlots.push({ start: r3(at0), end: r3(sp.end), split: i, proof: proofOf.get(i) });
     } else splitLayers({ sp, layers, elements, aspect, index: i, C, premium });
     snd(sp.start, ['swoosh', 'whoosh', 'pr-air'], 0.5, 'troca para tela dividida');
     snd(sp.end, ['whoosh', 'swoosh', 'pr-air'], 0.45, 'volta para tela cheia');
@@ -350,7 +361,7 @@ export function vslEditorParts({ splits = [], punches = [], hook = null, theme =
 export function vslProofMedia(slots, proofs, aspect = 9 / 16) {
   const out = [];
   (slots || []).forEach((slot, k) => {
-    const p = proofs?.[k];
+    const p = proofs?.[Number.isInteger(slot?.proof) ? slot.proof : k];
     const w = Number(p?.w);
     const h = Number(p?.h);
     if (!p || !(w > 0) || !(h > 0)) return;
@@ -360,6 +371,35 @@ export function vslProofMedia(slots, proofs, aspect = 9 / 16) {
       px: 0.5, py: 0.1, opacity: 1, volume: 0, above: true, layer: 11, animIn: 'zoom', animOut: 'fade', animDur: 0.4, animEase: 'out', blend: 'normal', motion: 'float', motionSpeed: 0.6, motionAmp: 0.35 });
   });
   return out;
+}
+/** Limites do vídeo na tela dividida (centro, em fração da tela): ele sempre cobre o card. */
+export function vslSplitBounds() {
+  const S = VSL_SPLIT_SCALE;
+  const { x: cx, y: cy, w: cw, h: ch } = VSL_CARD;
+  return { x: [r4(cx + cw - S + S / 2 - 0.5), r4(cx + S / 2 - 0.5)], y: [r4(cy + ch - S + S / 2 - 0.5), r4(cy + S / 2 - 0.5)] };
+}
+const isSplitKey = (k) => Math.abs(Number(k?.scale) - VSL_SPLIT_SCALE) < 1e-4;
+/** As telas divididas nos quadros-chave: [{ a, b, x, y }] (a/b = tempo dos quadros parados). Puro. */
+export function vslSplitPoses(keys) {
+  const out = [];
+  const ks = (keys || []).filter(isSplitKey);
+  for (let i = 0; i + 1 < ks.length; i += 2) out.push({ a: ks[i].t, b: ks[i + 1].t, x: ks[i].x, y: ks[i].y });
+  return out;
+}
+/**
+ * Arrasta o vídeo dentro do card só nas telas divididas (os quadros de tela cheia não mudam):
+ * soma (dx, dy) — em fração da tela — à posição, sem deixar borda no card. `at` = só a tela
+ * dividida que contém esse tempo (null = todas). Puro.
+ */
+export function nudgeVslSplit(keys, dx, dy, at = null) {
+  const B = vslSplitBounds();
+  const poses = vslSplitPoses(keys);
+  const hit = at == null ? null : poses.find((p) => at >= p.a - VSL_SWITCH - 0.05 && at <= p.b + VSL_SWITCH + 0.05) || null;
+  if (at != null && !hit) return keys;
+  return (keys || []).map((k) => {
+    if (!isSplitKey(k) || (hit && (k.t < hit.a - 1e-6 || k.t > hit.b + 1e-6))) return k;
+    return { ...k, x: r4(clampN(k.x + dx, B.x[0], B.x[1])), y: r4(clampN(k.y + dy, B.y[0], B.y[1])) };
+  });
 }
 /** Troca o fundo e a moldura das mídias do VSL para outro estilo. Puro. */
 export function restyleVslMedia(media, to) {

@@ -25,7 +25,7 @@ import { colorAdjFresh, normColorAdj } from '../colorAdj.js';
 import { keyZoomMoments } from '../../../shared/keyMoments.js';
 import { suggestSfx, SFX_STYLES } from '../../../shared/autoMoments.js';
 import { kineticPlan, KINETIC_THEMES, KINETIC_AMOUNT } from '../../../shared/kinetic.js';
-import { VSL_THEMES, vslPlan, vslEditorParts, vslProofMedia, restyleVslMedia, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
+import { VSL_THEMES, VSL_CARD, VSL_SPLIT_SCALE, VSL_SWITCH, vslPlan, vslEditorParts, vslProofMedia, vslSplitPoses, nudgeVslSplit, restyleVslMedia, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
 import { explainerPlan, drawExplainer, EXPLAINER_FONT_FILES, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import PromptMotionStudio from './PromptMotionStudio.jsx';
 import MotionRefsPanel from './MotionRefsPanel.jsx';
@@ -6270,6 +6270,24 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   const [vslProofs, setVslProofs] = useState(() => (Array.isArray(options?.vslProofs) ? options.vslProofs.filter((p) => p && p.mediaId).slice(0, 8) : []));
   const [vslProofPick, setVslProofPick] = useState(false);
   const [vslProofBusy, setVslProofBusy] = useState(false);
+  // "Pessoa no card": arrastar o vídeo dentro do card só nas telas divididas (sem refazer)
+  const vslPoses = vslSplitPoses(transformKeys);
+  const [vslPadAll, setVslPadAll] = useState(true);
+  const vslPadCanvas = useRef(null);
+  const vslPadDrag = useRef(null);
+  const vslHere = vslPoses.find((p) => cur >= p.a - VSL_SWITCH - 0.05 && cur <= p.b + VSL_SWITCH + 0.05) || null;
+  const vslPose = vslHere || vslPoses[0] || null;
+  const vslFrames = media.filter((m) => m.vslPart === 'frame').sort((a, b) => a.start - b.start);
+  function snapVslPad() {
+    const c = vslPadCanvas.current;
+    const v = videoRef.current;
+    if (!c || !v || !v.videoWidth) return;
+    try {
+      c.width = 160; c.height = Math.round(160 * (v.videoHeight / v.videoWidth));
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    } catch { /* quadro ainda não carregou */ }
+  }
+  useEffect(() => { if (vslPoses.length) snapVslPad(); }, [vslPoses.length, vslPose?.a, tab]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleVslProof = (it) => setVslProofs((l) => (l.some((p) => p.mediaId === it.id) ? l.filter((p) => p.mediaId !== it.id) : l.length >= 8 ? l : [...l, { mediaId: it.id, name: it.filename }]));
   async function addVslProofFiles(files) {
     setVslProofBusy(true);
@@ -6304,12 +6322,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   }
   async function placeVsl(theme = vslPick) {
     const id = VSL_THEMES[theme] ? theme : 'roxo';
-    const plan = vslPlan({ segments: smartSegments(), dur, aspect: vslAr, available: sfxAvailable(), theme: id, proofs: vslProofs.length });
+    const plan = vslPlan({ segments: smartSegments(), dur, aspect: vslAr, available: sfxAvailable(), theme: id, proofs: vslProofs.length, proofSplits: vslProofs.map((p) => (Number.isInteger(p.split) ? p.split : null)) });
     if (!plan.splits.length && !plan.layers.length) { sayAuto('Não achei falas suficientes para o VSL (precisa de pelo menos alguns segundos de fala).'); return; }
     const parts = vslEditorParts({ splits: plan.splits, punches: plan.punches, hook: plan.hook, theme: id, focus: vslFace });
-    const used = vslProofs.slice(0, plan.proofSlots.length);
-    const dims = await Promise.all(used.map((p) => imgDims(p.mediaId)));
-    const proofs = vslProofMedia(plan.proofSlots, used.map((p, k) => ({ ...dims[k], mediaId: p.mediaId, filename: `VSL: print ${k + 1}${p.name ? ` (${p.name})` : ''}`, previewUrl: mediaFileUrl(p.mediaId), vslProof: true })), vslAr);
+    const dims = await Promise.all(vslProofs.map((p) => imgDims(p.mediaId)));
+    const proofs = vslProofMedia(plan.proofSlots, vslProofs.map((p, k) => ({ ...dims[k], mediaId: p.mediaId, filename: `VSL: print ${k + 1}${p.name ? ` (${p.name})` : ''}`, previewUrl: mediaFileUrl(p.mediaId), vslProof: true })), vslAr);
     const now = Date.now();
     withoutVsl();
     setTextLayers((l) => [...l.filter((x) => !x.vsl), ...plan.layers.map((x, i) => ({ key: `t${now}_v${i}`, ...x, vsl: true }))]);
@@ -6485,6 +6502,14 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               <span key={p.mediaId} data-vsl-proof={p.mediaId} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, padding: '2px 4px 2px 3px', borderRadius: 8, border: `1px solid ${C.border}`, maxWidth: 170 }}>
                 <img src={mediaFileUrl(p.mediaId)} alt="" style={{ width: 18, height: 18, objectFit: 'cover', borderRadius: 4 }} />
                 <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{i + 1}. {p.name || 'print'}</span>
+                {vslFrames.length > 1 && (
+                  <select data-vsl-proof-split value={Number.isInteger(p.split) ? String(p.split) : ''} title="Em qual tela dividida o print entra"
+                    onChange={(e) => { const v = e.target.value === '' ? null : Number(e.target.value); setVslProofs((l) => l.map((x) => (x.mediaId === p.mediaId ? { ...x, split: v } : Number.isInteger(v) && x.split === v ? { ...x, split: null } : x))); }}
+                    style={{ fontSize: 10.5, background: '#101016', color: C.text, border: `1px solid ${C.border}`, borderRadius: 5, padding: '1px 2px', fontFamily: 'inherit' }}>
+                    <option value="">automático</option>
+                    {vslFrames.map((f, j) => <option key={f.key} value={String(j)}>tela {j + 1} ({fmtDuration(f.start)})</option>)}
+                  </select>
+                )}
                 <button type="button" aria-label={`Tirar o print ${i + 1}`} onClick={() => setVslProofs((l) => l.filter((x) => x.mediaId !== p.mediaId))} style={{ border: 'none', background: 'transparent', color: C.muted, cursor: 'pointer', fontSize: 13, padding: '0 2px' }}>×</button>
               </span>
             ))}
@@ -6513,6 +6538,49 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           </div>
         ))}
       </div>
+      {vslOn && vslPose && (() => {
+        const PW = 190;
+        const PH = Math.round(PW * (VSL_CARD.h / VSL_CARD.w) / vslAr);
+        const S = VSL_SPLIT_SCALE;
+        const vw = (S / VSL_CARD.w) * PW;
+        const vh = (S / VSL_CARD.h) * PH;
+        const left = ((0.5 + vslPose.x - S / 2 - VSL_CARD.x) / VSL_CARD.w) * PW;
+        const top = ((0.5 + vslPose.y - S / 2 - VSL_CARD.y) / VSL_CARD.h) * PH;
+        const at = vslHere ? (vslHere.a + vslHere.b) / 2 : (vslPose.a + vslPose.b) / 2;
+        return (
+          <div data-vsl-pad-box style={{ display: 'grid', gap: 5 }}>
+            <span style={{ fontSize: 10.5, color: C.faint, fontWeight: 700 }}>Pessoa no card</span>
+            <span style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>Arraste o vídeo dentro do card: muda só as telas divididas (a tela cheia continua igual).</span>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+              <div data-vsl-pad style={{ position: 'relative', width: PW, height: PH, borderRadius: 10, overflow: 'hidden', background: 'linear-gradient(160deg,#2a2236,#121018)', border: `1px solid ${C.border}`, cursor: 'grab', touchAction: 'none', flex: 'none' }}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture?.(e.pointerId);
+                  if (!vslHere) seek(at);
+                  vslPadDrag.current = { x: e.clientX, y: e.clientY, at };
+                  snapVslPad();
+                }}
+                onPointerMove={(e) => {
+                  const d = vslPadDrag.current;
+                  if (!d) return;
+                  const dx = ((e.clientX - d.x) / PW) * VSL_CARD.w;
+                  const dy = ((e.clientY - d.y) / PH) * VSL_CARD.h;
+                  d.x = e.clientX; d.y = e.clientY;
+                  if (dx || dy) setTransformKeys((k) => nudgeVslSplit(k, dx, dy, vslPadAll ? null : d.at));
+                }}
+                onPointerUp={() => { vslPadDrag.current = null; snapVslPad(); }} onPointerCancel={() => { vslPadDrag.current = null; }}>
+                <canvas ref={vslPadCanvas} style={{ position: 'absolute', left, top, width: vw, height: vh, pointerEvents: 'none' }} />
+                <span style={{ position: 'absolute', inset: 0, border: '2px solid rgba(255,255,255,0.55)', borderRadius: 10, pointerEvents: 'none' }} />
+              </div>
+              <div style={{ display: 'grid', gap: 6, fontSize: 11.5 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 5 }}><input type="radio" checked={vslPadAll} onChange={() => setVslPadAll(true)} />Todas as telas divididas</label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 5 }}><input type="radio" data-vsl-pad-one checked={!vslPadAll} onChange={() => setVslPadAll(false)} />Só {vslHere ? 'esta' : 'a 1ª'} tela dividida</label>
+                <span style={{ fontSize: 10.5, color: C.faint }}>{vslPoses.length} tela(s) dividida(s)</span>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       {vslOn && <span style={{ fontSize: 10.5, color: C.faint }}>{vslFace ? 'Card posicionado no rosto achado no vídeo.' : subjectMissing ? 'Rosto não achado no vídeo: o card usa o centro (arraste a pessoa na tela dividida para ajustar e refaça).' : ''}</span>}
     </div>
   );

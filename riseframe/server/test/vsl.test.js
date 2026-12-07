@@ -369,3 +369,51 @@ test('VSL: prints de prova no painel de cima — a mesma conta no automático e 
   const skip = vslProofMedia(slots, [{ mediaId: 'ruim', w: 0, h: 0 }, { mediaId: 'b', w: 100, h: 100 }]);
   assert.ok(skip.every((x) => x.mediaId !== 'ruim'));
 });
+
+test('VSL: escolher a tela dividida de cada print (o resto continua automático)', async () => {
+  const { vslProofMedia } = await import('../../shared/vslPlan.js');
+  const base = vslPlan({ segments: SEGS, dur: 22, available: new Set(Object.keys(SFX_LIBRARY)), proofs: 1 });
+  assert.equal(base.splits.length, 2);
+  const auto = base.proofSlots[0].split;
+  const other = 1 - auto;
+  // print 1 escolhido para a outra tela
+  const pick = vslPlan({ segments: SEGS, dur: 22, available: new Set(Object.keys(SFX_LIBRARY)), proofs: 1, proofSplits: [other] });
+  assert.deepEqual(pick.proofSlots.map((s) => [s.split, s.proof]), [[other, 0]]);
+  // a tela escolhida mostra o print (só o rótulo); a outra volta a ter título e card
+  const inSplit = (pl, i) => pl.layers.filter((l) => l.text && l.start >= pl.splits[i].start - 0.01 && l.end <= pl.splits[i].end + 0.01);
+  assert.equal(inSplit(pick, other).length, 1);
+  assert.ok(inSplit(pick, auto).length > 1);
+  // dois prints: o 2º escolhido na 1ª tela, o 1º automático fica com a que sobrou
+  const two = vslPlan({ segments: SEGS, dur: 22, available: new Set(Object.keys(SFX_LIBRARY)), proofs: 2, proofSplits: [null, 0] });
+  assert.deepEqual(two.proofSlots.map((s) => [s.split, s.proof]), [[0, 1], [1, 0]]);
+  const media = vslProofMedia(two.proofSlots, [{ mediaId: 'a', w: 10, h: 10 }, { mediaId: 'b', w: 10, h: 10 }]);
+  assert.deepEqual(media.map((m) => m.mediaId), ['b', 'a'], 'cada print vai na tela que pediu');
+  // escolha inválida (tela que não existe, repetida): vira automático
+  const bad = vslPlan({ segments: SEGS, dur: 22, available: new Set(Object.keys(SFX_LIBRARY)), proofs: 2, proofSplits: [7, 7] });
+  assert.equal(new Set(bad.proofSlots.map((s) => s.split)).size, 2);
+  assert.deepEqual(bad.proofSlots.map((s) => s.proof).sort(), [0, 1]);
+});
+
+test('VSL: arrastar o vídeo dentro do card mexe só nas telas divididas, sem deixar borda', async () => {
+  const { vslCameraKeys, nudgeVslSplit, vslSplitPoses, vslSplitBounds } = await import('../../shared/vslPlan.js');
+  const { keyAt } = await import('../../shared/transform.js');
+  const keys = vslCameraKeys({ splits: plan.splits, punches: plan.punches });
+  const poses = vslSplitPoses(keys);
+  assert.equal(poses.length, plan.splits.length);
+  const B = vslSplitBounds();
+  const moved = nudgeVslSplit(keys, 0.01, -0.02);
+  const p2 = vslSplitPoses(moved);
+  p2.forEach((p, i) => { assert.ok(Math.abs(p.x - Math.min(B.x[1], Math.max(B.x[0], poses[i].x + 0.01))) < 1e-4); assert.ok(Math.abs(p.y - Math.min(B.y[1], Math.max(B.y[0], poses[i].y - 0.02))) < 1e-4); });
+  // tela cheia igual
+  const fullT = [0.5, plan.punches[0] ? (plan.punches[0].start + plan.punches[0].end) / 2 : 9, 21];
+  for (const t of fullT) assert.deepEqual(keyAt(moved, t), keyAt(keys, t));
+  // nunca passa do limite (o vídeo cobre o card)
+  const far = vslSplitPoses(nudgeVslSplit(keys, 5, 5));
+  assert.ok(far.every((p) => p.x === B.x[1] && p.y === B.y[1]));
+  // só a tela dividida do playhead
+  const sp0 = plan.splits[0];
+  const one = vslSplitPoses(nudgeVslSplit(keys, 0, 0.01, (sp0.start + sp0.end) / 2));
+  assert.notEqual(one[0].y, poses[0].y);
+  assert.equal(one[1].y, poses[1].y);
+  assert.equal(nudgeVslSplit(keys, 0, 0.01, 0.2), keys, 'fora de tela dividida: nada muda');
+});
