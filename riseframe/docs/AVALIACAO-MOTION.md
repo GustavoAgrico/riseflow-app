@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.126)
+# Avaliação de motion e interações do editor (v1.113 → v1.127)
 
 ## O que o editor já tinha
 
@@ -146,9 +146,16 @@ O menu **⋯** reúne Renomear, Duplicar, Etiquetas e Apagar (no lugar dos botõ
 | Ideia | Como ficou |
 |---|---|
 | Prévia sobre o vídeo de verdade | A prévia ampliada usa o **quadro atual do vídeo** como fundo (botão **Fundo: vídeo / vazio**) e, com um texto selecionado, mostra a animação **nele mesmo** (visual e lugar), em vez do texto de exemplo. Sem quadro disponível, fica o palco vazio. |
-| Fixar teclas 1–9 | Botão direito em qualquer cartão de animação/movimento (ou menu ⋯ das suas) → **Fixar na tecla (1–9)…** / **Soltar da tecla N**. Fixadas ficam com 📌 e cor roxa no cartão; as teclas livres continuam com as mais usadas. Fixações ficam no navegador. |
+| Fixar teclas 1–9 | Botão direito em qualquer cartão de animação/movimento (ou menu ⋯ das suas) → **Fixar na tecla (1–9)…** / **Soltar da tecla N**. Fixadas ficam com 📌 e cor roxa no cartão; as teclas livres continuam com as mais usadas. |
+
+## Ideias para depois — feitas na v1.127
+
+| Ideia | Como ficou |
+|---|---|
+| Teclas fixadas na conta | As fixações das teclas 1–9 vão para a conta junto da biblioteca (`pins` em `/api/motion-library`) e valem em qualquer computador; o navegador guarda uma cópia para quando estiver sem conexão. Na primeira vez, as do navegador sobem para a conta. |
+| Painel das teclas | Botão **Teclas 1–9** na biblioteca (ou tecla **0**): lista as 9 teclas com o nome, o tipo, quantas vezes foi usada e se é fixada ou "mais usada"; **Aplicar** na camada selecionada, **⤢** ver maior e **Soltar**. Esc ou 0 fecha. |
 
 ## Ideias para depois
 
-- Guardar as fixações de teclas na conta (hoje ficam no navegador).
-- Mostrar a lista das teclas 1–9 (qual animação em cada uma) num painel rápido.
+- Arrastar no painel para trocar a ordem das teclas fixadas.
+- Mostrar a tecla no menu de botão direito dos blocos de texto/mídia ("Aplicar tecla 3: Pulsar").

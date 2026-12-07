@@ -5094,7 +5094,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     const all = selCaptions.every((i) => segments[i] && segHidden(segments[i]));
     setCaptionsHidden(!all);
   }
-  keysRef.current = { quickAnim: (n) => applyQuickAnim(n), animKey: (what) => {
+  keysRef.current = { keysPanel: () => setKeysPanel((v) => !v), quickAnim: (n) => applyQuickAnim(n), animKey: (what) => {
     const tgt = selKind === 'text' && selText ? ['text', selText] : selKind === 'media' && selMedia && media.find((m) => m.key === selMedia)?.kind !== 'audio' ? ['media', selMedia] : null;
     if (!tgt) return false;
     if (what === 'copy') copyAnimOf(...tgt); else if (animClip) pasteAnimTo(...tgt); else flashNote('Copie a animação de uma camada antes (Ctrl+Alt+C).');
@@ -5148,6 +5148,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       else if (e.key === '\\') { k.fitAll(); }
       else if (e.key === '?') { k.toggleKeys(); }
       else if (/^[1-9]$/.test(e.key)) { if (k.quickAnim(Number(e.key))) e.preventDefault(); } // aplica a N-ésima animação mais usada
+      else if (e.key === '0') { e.preventDefault(); k.keysPanel(); } // painel das teclas 1–9
       else if (e.key === 'Home') { e.preventDefault(); k.seek(-1e9); } // começo da sequência
       else if (e.key === 'End') { e.preventDefault(); k.seek(1e9); }
     }
@@ -5698,16 +5699,18 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   // ── a biblioteca na conta: carrega ao abrir (mescla com a do navegador) e grava a cada mudança
   const libRef = useRef({ anims: [], motions: [] });
   libRef.current = { anims: libRef.current.pending?.anims ?? myAnims, motions: libRef.current.pending?.motions ?? myMotions };
+  const pinsRef = useRef({}); // teclas 1–9 fixadas (vão para a conta junto da biblioteca)
   const [libCloud, setLibCloud] = useState('loading'); // loading | ok | off (sem conta/conexão) | error
   const libCloudRef = useRef('loading');
   const libTimer = useRef(null);
   function pushLib(next) {
-    const lib = { anims: next.anims ?? libRef.current.anims, motions: next.motions ?? libRef.current.motions };
+    if (next.pins) pinsRef.current = next.pins;
+    const lib = { anims: next.anims ?? libRef.current.anims, motions: next.motions ?? libRef.current.motions, pins: pinsRef.current };
     libRef.current = { ...lib, pending: lib };
     if (libCloudRef.current === 'off' || libCloudRef.current === 'loading') return; // ao carregar, a mescla leva o que é novo
     clearTimeout(libTimer.current);
     libTimer.current = setTimeout(() => {
-      saveMotionLibraryApi({ anims: lib.anims, motions: lib.motions })
+      saveMotionLibraryApi({ anims: lib.anims, motions: lib.motions, pins: lib.pins })
         .then(() => { libCloudRef.current = 'ok'; setLibCloud('ok'); })
         .catch(() => { libCloudRef.current = 'error'; setLibCloud('error'); });
     }, 700);
@@ -5716,13 +5719,16 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     let alive = true;
     getMotionLibraryApi().then((srv) => {
       if (!alive || !srv || !Array.isArray(srv.anims)) throw new Error('sem biblioteca');
-      const m = mergeMotionLibrary(libRef.current, srv, srv.updatedAt);
+      const m = mergeMotionLibrary({ ...libRef.current, pins: pinsRef.current }, srv, srv.updatedAt);
       libCloudRef.current = 'ok';
       setLibCloud('ok');
       saveMyAnims(m.anims, false);
       saveMyMotions(m.motions, false);
       libRef.current = { anims: m.anims, motions: m.motions };
-      if (m.changed || !srv.updatedAt) pushLib({ anims: m.anims, motions: m.motions });
+      pinsRef.current = m.pins;
+      setQuickPinsState(m.pins);
+      try { localStorage.setItem('rf_quick_pins', JSON.stringify(m.pins)); } catch { /* sem armazenamento */ }
+      if (m.changed || !srv.updatedAt) pushLib({ anims: m.anims, motions: m.motions, pins: m.pins });
     }).catch(() => { if (alive) { libCloudRef.current = 'off'; setLibCloud('off'); } });
     return () => { alive = false; clearTimeout(libTimer.current); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -5888,12 +5894,15 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     const patch = x.clip ? pasteAnim(x.clip, base, 'text') : x.kind === 'motion' ? { motion: x.id } : animPatch(x.preset);
     return { ...base, ...patch };
   }
-  // teclas 1–9: as fixadas pela pessoa e, nas livres, as mais usadas (fixações no navegador)
+  // teclas 1–9: as fixadas pela pessoa e, nas livres, as mais usadas (fixações na conta, com
+  // cópia no navegador para quando estiver sem conexão)
   const [quickPins, setQuickPinsState] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_quick_pins') || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } });
+  if (!libRef.current.pending?.pins) pinsRef.current = quickPins;
   function pinToKey(x, key) {
     const next = pinQuickKey(quickPins, x.uid, key);
     setQuickPinsState(next);
     try { localStorage.setItem('rf_quick_pins', JSON.stringify(next)); } catch { /* sem armazenamento */ }
+    pushLib({ pins: next });
     flashNote(Number(key) >= 1 ? `"${x.name || x.label}" fixada na tecla ${key}.` : `"${x.name || x.label}" solta da tecla.`);
   }
   function askPin(x) {
@@ -5918,6 +5927,15 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     flashNote(`Tecla ${n}: "${item.name || item.label}" aplicada.`);
     return true;
   }
+  // painel das teclas 1–9 (botão na biblioteca ou tecla 0)
+  const [keysPanel, setKeysPanel] = useState(false);
+  useEffect(() => {
+    if (!keysPanel) return undefined;
+    const k = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setKeysPanel(false); } };
+    window.addEventListener('keydown', k, true);
+    return () => window.removeEventListener('keydown', k, true);
+  }, [keysPanel]);
+  const KIND_NAME = { myanim: 'animação salva', mymotion: 'meu movimento', animpreset: 'animação pronta', motion: 'movimento contínuo' };
   function renameItem(x) {
     const typed = window.prompt('Novo nome:', x.name || x.label);
     if (typed == null) return;
@@ -7529,6 +7547,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                 {libCloud === 'ok' ? '☁ Suas animações e movimentos ficam na sua conta (qualquer computador).' : libCloud === 'loading' ? 'Carregando a biblioteca da sua conta…' : libCloud === 'error' ? 'Não deu para gravar na conta agora — ficou neste navegador; tento de novo na próxima mudança.' : 'Sem conexão com a conta: a biblioteca fica só neste navegador.'}
               </span>
               {quickIdx.size > 0 && <span style={{ fontSize: 10.5, color: C.faint }} title="Com uma camada selecionada, as teclas 1–9 aplicam as animações do número no cartão (fixe uma pelo botão direito → Fixar na tecla)">Teclas 1–9: {quickPinned.size ? 'fixadas e ' : ''}mais usadas</span>}
+              <button data-keys-open onClick={() => setKeysPanel(true)} title="Qual animação está em cada tecla 1–9 (tecla 0)" style={miniBtn(false, false)}>Teclas 1–9</button>
               <select data-lib-sort value={fxSort} onChange={(e) => setFxSort(e.target.value)} title="Ordem dos cartões"
                 style={{ height: 26, borderRadius: 6, border: `1px solid ${C.border}`, background: '#101016', color: C.text, fontSize: 11.5, fontFamily: 'inherit' }}>
                 {Object.entries(LIB_SORTS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
@@ -8842,6 +8861,47 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       {capDialog}
       {tabsMenuEl}
       {ctxMenuEl}
+      {keysPanel && createPortal((() => {
+        const slots = quickSlotsOf(fxLibrary);
+        const tgtText = selKind === 'text' && !!selTextItem;
+        const tgtMedia = selKind === 'media' && !!selMediaItem && selMediaItem.kind !== 'audio';
+        const close = () => setKeysPanel(false);
+        return (
+          <>
+            <div onMouseDown={close} style={{ position: 'fixed', inset: 0, zIndex: 975, background: 'rgba(0,0,0,0.35)' }} />
+            <div role="dialog" aria-label="Teclas 1–9" data-keys-panel onKeyDown={(e) => { if (e.key === 'Escape') close(); }}
+              style={{ position: 'fixed', right: 24, top: 80, zIndex: 976, width: 380, maxWidth: 'calc(100vw - 24px)', padding: 12, borderRadius: 12, background: '#1A1A22', border: `1px solid ${C.border}`, boxShadow: '0 24px 60px -12px rgba(0,0,0,0.9)', color: C.text }}>
+              <div style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}>
+                <b style={{ fontSize: 14, flex: 1 }}>Teclas 1–9</b>
+                <button onClick={close} aria-label="Fechar" style={{ background: 'none', border: 'none', color: C.muted, fontSize: 18, cursor: 'pointer' }}>×</button>
+              </div>
+              <div style={{ fontSize: 11, color: C.faint, marginBottom: 8 }}>{tgtText || tgtMedia ? 'Aperte o número (ou clique em Aplicar) para usar na camada selecionada.' : 'Selecione um texto, forma ou mídia para aplicar.'}</div>
+              <div style={{ display: 'grid', gap: 4 }}>
+                {slots.map((x, i) => {
+                  const ok = x && (tgtText || (tgtMedia && x.kind !== 'mymotion' && x.kind !== 'animpreset'));
+                  return (
+                    <div key={i} data-key-row={i + 1} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 6px', borderRadius: 7, background: 'rgba(255,255,255,0.04)' }}>
+                      <span style={{ width: 22, height: 22, borderRadius: 5, display: 'grid', placeItems: 'center', fontWeight: 900, fontSize: 12, color: '#111', background: x?.pinned ? '#A78BFA' : x ? '#E8A020' : 'rgba(255,255,255,0.12)', flex: 'none' }}>{i + 1}</span>
+                      {x ? (
+                        <>
+                          <span style={{ flex: 1, minWidth: 0 }}>
+                            <span style={{ display: 'block', fontSize: 12, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.pinned ? '📌 ' : ''}{x.name || x.label}</span>
+                            <span style={{ fontSize: 10.5, color: C.faint }}>{KIND_NAME[x.kind] || ''}{useStat(x).n ? ` · usada ${useStat(x).n}×` : ''}{x.pinned ? ' · fixada' : ' · mais usada'}</span>
+                          </span>
+                          <button onClick={() => openBig(x)} title="Ver maior" style={{ ...miniBtn(false, false), flex: 'none' }}>⤢</button>
+                          {x.pinned && <button onClick={() => pinToKey(x, 0)} title="Soltar desta tecla" style={{ ...miniBtn(false, false), flex: 'none' }}>Soltar</button>}
+                          <button data-key-apply onClick={() => { applyQuickAnim(i + 1); }} disabled={!ok} style={{ ...miniBtn(true, false), flex: 'none', opacity: ok ? 1 : 0.45 }}>Aplicar</button>
+                        </>
+                      ) : <span style={{ flex: 1, fontSize: 11.5, color: C.faint }}>livre — fixe pelo botão direito num cartão</span>}
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{ fontSize: 10.5, color: C.faint, marginTop: 8 }}>Fixar: botão direito num cartão de Movimentos ou Minhas animações → Fixar na tecla. As teclas livres ficam com as mais usadas. Tecla 0 abre/fecha.</div>
+            </div>
+          </>
+        );
+      })(), document.body)}
       {bigPv && (() => {
         const x = bigPv.item;
         const selL = bigPv.baseKey ? textLayers.find((l) => l.key === bigPv.baseKey) : null;
@@ -10407,7 +10467,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                 ['S', 'Dividir o item selecionado'], ['Delete', 'Excluir (no vídeo, deixa o espaço vazio)'], ['Shift+Delete', 'Excluir e fechar o espaço'], ['Q / W', 'Cortar até o ponto anterior / próximo'],
                 ['I / O', 'Entrada / saída do trecho'], ['Ctrl+A', 'Selecionar tudo'], ['Espaço', 'Tocar / pausar'], ['J / K / L', 'Voltar 5 s / pausar / tocar'],
                 ['← →', '1 s (Shift: 5 s)'], ['Home / End', 'Começo / fim'], ['= / −', 'Zoom da timeline'], ['\\', 'Ver o vídeo inteiro'],
-                ['M', 'Marcador'], ['N', 'Ímã'], ['H', 'Ocultar legenda'], ['Ctrl+D', 'Duplicar'], ['Ctrl+C / V', 'Copiar / colar'], ['Ctrl+Alt+C / V', 'Copiar / colar animação'], ['1–9', 'Aplicar as animações mais usadas'], ['Ctrl+Z', 'Desfazer'], ['Ctrl+M', 'Exportar'], ['Botão direito', 'Menu da faixa / clipe (excluir, vincular)'],
+                ['M', 'Marcador'], ['N', 'Ímã'], ['H', 'Ocultar legenda'], ['Ctrl+D', 'Duplicar'], ['Ctrl+C / V', 'Copiar / colar'], ['Ctrl+Alt+C / V', 'Copiar / colar animação'], ['1–9', 'Aplicar as animações mais usadas'], ['0', 'Painel das teclas 1–9'], ['Ctrl+Z', 'Desfazer'], ['Ctrl+M', 'Exportar'], ['Botão direito', 'Menu da faixa / clipe (excluir, vincular)'],
               ].map(([k, d]) => (
                 <div key={k} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '2px 0' }}>
                   <kbd>{k}</kbd><span>{d}</span>

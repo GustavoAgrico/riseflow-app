@@ -63,7 +63,7 @@ test('biblioteca: exportar e importar arquivo (sem duplicar, id novo se repetir)
 });
 
 test('biblioteca na conta: cada usuário a sua, limpa e guardada no disco', () => {
-  assert.deepEqual(store.getMotionLibrary('u1'), { anims: [], motions: [], updatedAt: 0 });
+  assert.deepEqual(store.getMotionLibrary('u1'), { anims: [], motions: [], pins: {}, updatedAt: 0 });
   const saved = store.saveMotionLibrary('u1', { anims: [anim('ma1'), { id: 'x', name: 'ruim', clip: {} }], motions: [mot('mm1')] }, 1234);
   assert.equal(saved.updatedAt, 1234);
   assert.deepEqual(saved.anims.map((a) => a.id), ['ma1']);
@@ -153,4 +153,19 @@ test('teclas 1–9: fixadas primeiro, o resto com as mais usadas', async () => {
   assert.deepEqual(pinQuickKey(pins, 'c', 0), { 5: 'd' });
   // fixado que não existe mais é ignorado
   assert.deepEqual(quickSlots(items, { 1: 'sumiu' }).slice(0, 2).map((x) => x && x.uid), ['b', 'a']);
+});
+
+test('teclas fixadas na conta: limpeza, mescla e gravação', async () => {
+  const { cleanQuickPins } = await import('../../shared/motionLibrary.js');
+  assert.deepEqual(cleanQuickPins({ 1: 'motion:wobble', 2: 'motion:wobble', 3: 'myanim:ma123', 0: 'motion:x', 10: 'motion:y', 4: 'hack:<script>', 5: 42 }), { 1: 'motion:wobble', 3: 'myanim:ma123' });
+  assert.deepEqual(cleanQuickPins(null), {});
+  // a conta manda; se ela nunca gravou, sobem as do navegador
+  const local = { anims: [], motions: [], pins: { 1: 'motion:pulse' } };
+  assert.deepEqual(mergeMotionLibrary(local, { anims: [], motions: [], pins: { 2: 'motion:float' } }, 500).pins, { 2: 'motion:float' });
+  const first = mergeMotionLibrary(local, { anims: [], motions: [], pins: {} }, 0);
+  assert.deepEqual(first.pins, { 1: 'motion:pulse' });
+  assert.equal(first.changed, true, 'precisa subir as fixações do navegador');
+  const saved = store.saveMotionLibrary('u9', { anims: [], motions: [], pins: { 7: 'animpreset:ap-x', 8: 'nada' } }, 99);
+  assert.deepEqual(saved.pins, { 7: 'animpreset:ap-x' });
+  assert.deepEqual(store.getMotionLibrary('u9').pins, { 7: 'animpreset:ap-x' });
 });

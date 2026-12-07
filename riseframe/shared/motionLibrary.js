@@ -187,6 +187,23 @@ export function cleanMotionAnim(raw) {
 }
 
 /** { anims: [{ id, name, clip }], motions: [{ id, name, anim }] } limpos (sem repetir id). Puro. */
+/**
+ * Teclas 1–9 fixadas: { "1": "motion:wobble", "3": "myanim:ma17…" } — tecla de 1 a 9, item
+ * identificado pelo tipo e id, sem repetir item. Puro.
+ */
+export function cleanQuickPins(raw) {
+  const out = {};
+  const used = new Set();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (let k = 1; k <= 9; k++) {
+    const v = raw[k] ?? raw[String(k)];
+    if (typeof v !== 'string' || !/^(myanim|mymotion|animpreset|motion):[A-Za-z0-9_-]{1,60}$/.test(v) || used.has(v)) continue;
+    used.add(v);
+    out[String(k)] = v;
+  }
+  return out;
+}
+
 export function cleanMotionLibrary(raw) {
   const seen = new Set();
   const take = (list, max, inner, field) => (Array.isArray(list) ? list : []).map((x) => {
@@ -200,7 +217,7 @@ export function cleanMotionLibrary(raw) {
     const lastUsed = Math.floor(num(x?.lastUsed, 0, 1e13) || 0);
     return { id, name, [field]: field === 'clip' ? { ...v, label: name } : v, ...(tags.length ? { tags } : {}), ...(uses ? { uses } : {}), ...(lastUsed ? { lastUsed } : {}) };
   }).filter(Boolean).slice(0, max);
-  return { anims: take(raw?.anims, LIB_MAX_ANIMS, cleanAnimClip, 'clip'), motions: take(raw?.motions, LIB_MAX_MOTIONS, cleanMotionAnim, 'anim') };
+  return { anims: take(raw?.anims, LIB_MAX_ANIMS, cleanAnimClip, 'clip'), motions: take(raw?.motions, LIB_MAX_MOTIONS, cleanMotionAnim, 'anim'), pins: cleanQuickPins(raw?.pins) };
 }
 
 /** Quando o item foi criado (o id leva a hora: ma1712345678901). 0 se não der para saber. */
@@ -218,7 +235,11 @@ export function mergeMotionLibrary(local, server, serverUpdatedAt = 0) {
   const fresh = (x) => !ids.has(x.id) && libItemTime(x.id) > (Number(serverUpdatedAt) || 0);
   const anims = [...L.anims.filter(fresh), ...S.anims].slice(0, LIB_MAX_ANIMS);
   const motions = [...L.motions.filter(fresh), ...S.motions].slice(0, LIB_MAX_MOTIONS);
-  return { anims, motions, changed: anims.length !== S.anims.length || motions.length !== S.motions.length };
+  // teclas fixadas: as da conta mandam; se a conta nunca gravou, sobem as do navegador
+  const saved = (Number(serverUpdatedAt) || 0) > 0;
+  const pins = saved ? S.pins : L.pins;
+  const pinsChanged = !saved && Object.keys(L.pins).length > 0;
+  return { anims, motions, pins, changed: anims.length !== S.anims.length || motions.length !== S.motions.length || pinsChanged };
 }
 
 /** Conteúdo do arquivo de exportação. Puro. */

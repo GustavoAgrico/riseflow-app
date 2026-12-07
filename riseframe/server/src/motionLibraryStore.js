@@ -33,7 +33,7 @@ function persist() {
 /** A biblioteca do usuário ({ anims, motions, updatedAt }; updatedAt 0 = nunca gravou). */
 export function getMotionLibrary(userId) {
   const v = load()[userId];
-  return v ? { anims: v.anims || [], motions: v.motions || [], updatedAt: Number(v.updatedAt) || 0 } : { anims: [], motions: [], updatedAt: 0 };
+  return v ? { anims: v.anims || [], motions: v.motions || [], pins: v.pins || {}, updatedAt: Number(v.updatedAt) || 0 } : { anims: [], motions: [], pins: {}, updatedAt: 0 };
 }
 
 /** Troca a biblioteca inteira do usuário (limpa). Erro 400 se passar do tamanho. */
