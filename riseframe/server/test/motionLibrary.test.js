@@ -135,3 +135,22 @@ test('biblioteca: duplicar para variar e desfazer ao apagar', async () => {
   assert.equal(restoreLibItem(list, r.item, 1), list, 'já está lá: não repete');
   assert.deepEqual(restoreLibItem([], r.item, 9).map((x) => x.id), ['ma2']);
 });
+
+test('teclas 1–9: fixadas primeiro, o resto com as mais usadas', async () => {
+  const { quickSlots, pinQuickKey } = await import('../../shared/motionLibrary.js');
+  const it = (uid, uses, last = 0) => ({ uid, uses, lastUsed: last });
+  const items = [it('a', 5), it('b', 9), it('c', 0), it('d', 2, 10), it('e', 2, 20)];
+  let slots = quickSlots(items);
+  assert.deepEqual(slots.slice(0, 5).map((x) => x && x.uid), ['b', 'a', 'e', 'd', null], 'sem fixar: por uso (empate: usado por último)');
+  let pins = pinQuickKey({}, 'c', 1);
+  pins = pinQuickKey(pins, 'd', 5);
+  slots = quickSlots(items, pins);
+  assert.deepEqual(slots.slice(0, 6).map((x) => x && x.uid), ['c', 'b', 'a', 'e', 'd', null], 'c na 1 mesmo sem uso; d fixa na 5');
+  assert.equal(slots[0].pinned, true);
+  // fixar o mesmo item em outra tecla tira da anterior; tecla 0 solta
+  pins = pinQuickKey(pins, 'c', 3);
+  assert.deepEqual(pins, { 5: 'd', 3: 'c' });
+  assert.deepEqual(pinQuickKey(pins, 'c', 0), { 5: 'd' });
+  // fixado que não existe mais é ignorado
+  assert.deepEqual(quickSlots(items, { 1: 'sumiu' }).slice(0, 2).map((x) => x && x.uid), ['b', 'a']);
+});

@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.125)
+# Avaliação de motion e interações do editor (v1.113 → v1.126)
 
 ## O que o editor já tinha
 
@@ -141,7 +141,14 @@ O menu **⋯** reúne Renomear, Duplicar, Etiquetas e Apagar (no lugar dos botõ
 | Prévia ampliada | Botão **⤢** nos cartões de Movimentos e Minhas animações (ou menu ⋯ → **Ver maior…**): abre um palco no formato do projeto com "Seu texto aqui" fazendo a animação, desenhado pelo mesmo `StageLayers` da prévia do editor (entrada, letras, quadros-chave, curvas e movimento iguais ao vídeo). Repete sozinho, dá para pausar e arrastar o tempo; **Aplicar na camada selecionada** (ou Colocar no playhead). Esc fecha. |
 | Atalhos 1–9 | Com um texto/forma ou mídia selecionado, as teclas **1–9** aplicam as animações/movimentos mais usados (contagem de uso). O número aparece no canto do cartão; entradas/saídas de texto avisam se a camada for mídia. Também na lista de atalhos. |
 
+## Ideias para depois — feitas na v1.126
+
+| Ideia | Como ficou |
+|---|---|
+| Prévia sobre o vídeo de verdade | A prévia ampliada usa o **quadro atual do vídeo** como fundo (botão **Fundo: vídeo / vazio**) e, com um texto selecionado, mostra a animação **nele mesmo** (visual e lugar), em vez do texto de exemplo. Sem quadro disponível, fica o palco vazio. |
+| Fixar teclas 1–9 | Botão direito em qualquer cartão de animação/movimento (ou menu ⋯ das suas) → **Fixar na tecla (1–9)…** / **Soltar da tecla N**. Fixadas ficam com 📌 e cor roxa no cartão; as teclas livres continuam com as mais usadas. Fixações ficam no navegador. |
+
 ## Ideias para depois
 
-- Prévia ampliada também no vídeo de verdade (sobre o quadro atual), além do palco vazio.
-- Escolher manualmente qual animação fica em cada tecla 1–9 (fixar).
+- Guardar as fixações de teclas na conta (hoje ficam no navegador).
+- Mostrar a lista das teclas 1–9 (qual animação em cada uma) num painel rápido.

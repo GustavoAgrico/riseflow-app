@@ -14,7 +14,7 @@ import SnapGuides, { snapCenter, setUserGuides } from './SnapGuides.jsx';
 import MonitorGuides, { GUIDE_TEMPLATES, withIds } from './MonitorGuides.jsx';
 import SpeedCurveEditor from './SpeedCurveEditor.jsx';
 import { copyAnim, pasteAnim, sharedMediaPatch } from '../../../shared/animClip.js';
-import { mergeMotionLibrary, libraryFile, parseLibraryFile, importMotionLibrary, cleanTags, libTags, hasTag, sortLibrary, bumpLibUse, renameLibItem, LIB_SORTS, duplicateLibItem, removeLibItem, restoreLibItem } from '../../../shared/motionLibrary.js';
+import { mergeMotionLibrary, libraryFile, parseLibraryFile, importMotionLibrary, cleanTags, libTags, hasTag, sortLibrary, bumpLibUse, renameLibItem, LIB_SORTS, duplicateLibItem, removeLibItem, restoreLibItem, quickSlots, pinQuickKey } from '../../../shared/motionLibrary.js';
 import KeyframeLanes, { layerRows } from './KeyframeLanes.jsx';
 import { v1PiecesOf, pieceKeys } from '../v1Pieces.js';
 import { loadAutosave, saveAutosave, markAutosaveSubmitted, clearAutosave, packState, unpackState } from '../autosave.js';
@@ -5851,7 +5851,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   }
   /** Menu do cartão das minhas animações/movimentos (botão ⋯ ou botão direito). */
   const libItemMenu = (e, x) => openCtx(e, x.name || x.label, [
-    { label: 'Ver maior…', act: () => setBigPv(x) },
+    { label: 'Ver maior…', act: () => openBig(x) },
+    { label: pinnedKeyOf(x) ? `Fixada na tecla ${pinnedKeyOf(x)} — mudar…` : 'Fixar na tecla (1–9)…', act: () => askPin(x) },
+    ...(pinnedKeyOf(x) ? [{ label: `Soltar da tecla ${pinnedKeyOf(x)}`, act: () => pinToKey(x, 0) }] : []),
     { label: 'Renomear…', act: () => renameItem(x) },
     { label: 'Duplicar', act: () => duplicateItem(x) },
     { label: x.tags?.length ? `Etiquetas (${x.tags.join(', ')})…` : 'Etiquetas (pastas)…', act: () => editTags(x) },
@@ -5859,26 +5861,58 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     { label: 'Apagar', danger: true, act: () => deleteLibItem(x) },
   ]);
   // prévia ampliada de um cartão (botão ⤢ ou menu ⋯)
-  const [bigPv, setBigPv] = useState(null); // o item da biblioteca
+  const [bigPv, setBigPv] = useState(null); // { item, bg, baseKey }
+  /** O quadro atual do vídeo (para a prévia ampliada sobre o vídeo de verdade). null se não der. */
+  function grabFrame() {
+    try {
+      const v = videoRef.current;
+      if (!v || !v.videoWidth) return null;
+      const sc = Math.min(1, 960 / Math.max(v.videoWidth, v.videoHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(v.videoWidth * sc);
+      c.height = Math.round(v.videoHeight * sc);
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.85);
+    } catch { return null; } // vídeo de outra origem: fica o palco vazio
+  }
+  function openBig(x) {
+    setBigPv({ item: x, bg: grabFrame(), baseKey: selKind === 'text' && selTextItem ? selTextItem.key : null });
+  }
   const ANIM_KINDS = ['myanim', 'mymotion', 'animpreset', 'motion'];
-  function bigPreviewLayer(x) {
+  function bigPreviewLayer(x, baseKey = null) {
     const { label: _l, ...tpl } = TEXT_TEMPLATES.simples;
     const len = x.clip ? Math.max(2, Math.min(12, (x.clip.dur || 2) + 0.8)) : 3;
-    const base = { key: 'pv-big', ...tpl, text: 'Seu texto aqui', x: 0.5, y: 0.5, start: 0, end: len };
+    // com um texto selecionado, a prévia usa ele mesmo (visual e lugar); senão, um texto de exemplo
+    const sel = baseKey ? textLayers.find((l) => l.key === baseKey) : null;
+    const base = sel ? { ...sel, key: 'pv-big', start: 0, end: Math.max(len, Math.min(12, sel.end - sel.start)) } : { key: 'pv-big', ...tpl, text: 'Seu texto aqui', x: 0.5, y: 0.5, start: 0, end: len };
     const patch = x.clip ? pasteAnim(x.clip, base, 'text') : x.kind === 'motion' ? { motion: x.id } : animPatch(x.preset);
     return { ...base, ...patch };
   }
-  /** Atalhos 1–9: as animações/movimentos mais usados (dos que já foram usados). */
-  function quickAnimsOf(lib) {
-    return lib.filter((x) => ANIM_KINDS.includes(x.kind) && useStat(x).n > 0)
-      .sort((a, b) => useStat(b).n - useStat(a).n || useStat(b).last - useStat(a).last).slice(0, 9);
+  // teclas 1–9: as fixadas pela pessoa e, nas livres, as mais usadas (fixações no navegador)
+  const [quickPins, setQuickPinsState] = useState(() => { try { const v = JSON.parse(localStorage.getItem('rf_quick_pins') || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } });
+  function pinToKey(x, key) {
+    const next = pinQuickKey(quickPins, x.uid, key);
+    setQuickPinsState(next);
+    try { localStorage.setItem('rf_quick_pins', JSON.stringify(next)); } catch { /* sem armazenamento */ }
+    flashNote(Number(key) >= 1 ? `"${x.name || x.label}" fixada na tecla ${key}.` : `"${x.name || x.label}" solta da tecla.`);
   }
+  function askPin(x) {
+    const cur0 = Object.entries(quickPins).find(([, v]) => v === x.uid)?.[0];
+    const typed = window.prompt(`Fixar "${x.name || x.label}" em qual tecla (1 a 9)? 0 solta.`, cur0 || '1');
+    if (typed == null) return;
+    const n = Number(String(typed).trim());
+    if (!(n >= 0 && n <= 9)) { flashNote('Use um número de 1 a 9 (ou 0 para soltar).'); return; }
+    pinToKey(x, n);
+  }
+  const pinnedKeyOf = (x) => Number(Object.entries(quickPins).find(([, v]) => v === x.uid)?.[0]) || 0;
+  /** Atalhos 1–9 (fixadas + mais usadas). Lista de 9 posições (item ou null). */
+  const quickSlotsOf = (lib) => quickSlots(lib.filter((x) => ANIM_KINDS.includes(x.kind)), quickPins, useStat);
   function applyQuickAnim(n) {
     const tgtText = selKind === 'text' && selTextItem;
     const tgtMedia = selKind === 'media' && selMediaItem && selMediaItem.kind !== 'audio';
     if (!tgtText && !tgtMedia) return false; // sem camada selecionada, a tecla não faz nada
-    const item = quickAnimsOf(fxLibrary)[n - 1];
-    if (!item) { flashNote(`Atalho ${n} livre: as animações mais usadas da biblioteca ganham as teclas 1–9.`); return true; }
+    const item = quickSlotsOf(fxLibrary)[n - 1];
+    if (!item) { flashNote(`Atalho ${n} livre: as animações mais usadas ganham as teclas 1–9 (ou fixe uma: botão direito no cartão → Fixar na tecla).`); return true; }
     if (tgtMedia && (item.kind === 'mymotion' || item.kind === 'animpreset')) { flashNote(`"${item.name || item.label}" é de texto (entrada/saída) — selecione um texto.`); return true; }
     addEffectAt(item, cur);
     flashNote(`Tecla ${n}: "${item.name || item.label}" aplicada.`);
@@ -6327,7 +6361,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     </div>
   );
   const fxShown = sfxOnline ? sfxOnItems : sfxMine ? mySoundItems : fxLibrary.filter((x) => (fxQ ? norm(x.label).includes(fxQ) || (x.tags || []).some((t) => norm(t).includes(fxQ)) : fxCat === 'fav' ? fxFavs.includes(x.uid) : x.cat === fxCat && (fxCat !== 'som' || !sfxCat || x.scat === sfxCat) && (fxCat !== 'trans' || !transCat || TRANS_GROUP_OF[x.id] === transCat) && (!fxTag || hasTag(x, fxTag))));
-  const quickIdx = new Map(quickAnimsOf(fxLibrary).map((x, i) => [x.uid, i + 1]));
+  const quickArr = quickSlotsOf(fxLibrary);
+  const quickIdx = new Map(quickArr.map((x, i) => (x ? [x.uid, i + 1] : null)).filter(Boolean));
+  const quickPinned = new Set(quickArr.filter((x) => x?.pinned).map((x) => x.uid));
   const fxShownSorted = ['animacoes', 'movimentos'].includes(fxCat) && !fxQ && fxSort !== 'padrao' ? sortLibrary(fxShown, fxSort, useStat) : fxShown;
   // etiquetas da categoria aberta (para o filtro)
   const catTags = ['animacoes', 'movimentos'].includes(fxCat) && !fxQ ? libTags(fxLibrary.filter((x) => x.cat === fxCat)) : [];
@@ -7492,7 +7528,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               <span data-lib-cloud={libCloud} style={{ fontSize: 10.5, color: libCloud === 'ok' ? C.green || '#4ADE80' : C.faint, flex: 1, minWidth: 140 }}>
                 {libCloud === 'ok' ? '☁ Suas animações e movimentos ficam na sua conta (qualquer computador).' : libCloud === 'loading' ? 'Carregando a biblioteca da sua conta…' : libCloud === 'error' ? 'Não deu para gravar na conta agora — ficou neste navegador; tento de novo na próxima mudança.' : 'Sem conexão com a conta: a biblioteca fica só neste navegador.'}
               </span>
-              {quickIdx.size > 0 && <span style={{ fontSize: 10.5, color: C.faint }} title="Com uma camada selecionada, as teclas 1–9 aplicam as animações mais usadas (número no cartão)">Teclas 1–{quickIdx.size}: mais usadas</span>}
+              {quickIdx.size > 0 && <span style={{ fontSize: 10.5, color: C.faint }} title="Com uma camada selecionada, as teclas 1–9 aplicam as animações do número no cartão (fixe uma pelo botão direito → Fixar na tecla)">Teclas 1–9: {quickPinned.size ? 'fixadas e ' : ''}mais usadas</span>}
               <select data-lib-sort value={fxSort} onChange={(e) => setFxSort(e.target.value)} title="Ordem dos cartões"
                 style={{ height: 26, borderRadius: 6, border: `1px solid ${C.border}`, background: '#101016', color: C.text, fontSize: 11.5, fontFamily: 'inherit' }}>
                 {Object.entries(LIB_SORTS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
@@ -7528,7 +7564,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                   onDragStart={(e) => { e.dataTransfer.setData('text/plain', x.label); e.dataTransfer.effectAllowed = 'copy'; setDragFx(x); }}
                   onDragEnd={() => { setDragFx(null); setDropT(null); }}
                   onDoubleClick={() => addEffectAt(x, cur)}
-                  onContextMenu={x.kind === 'myanim' || x.kind === 'mymotion' ? (e) => libItemMenu(e, x) : undefined}
+                  onContextMenu={x.kind === 'myanim' || x.kind === 'mymotion' ? (e) => libItemMenu(e, x) : ANIM_KINDS.includes(x.kind) ? (e) => openCtx(e, x.label, [
+                    { label: 'Ver maior…', act: () => openBig(x) },
+                    { label: pinnedKeyOf(x) ? `Fixada na tecla ${pinnedKeyOf(x)} — mudar…` : 'Fixar na tecla (1–9)…', act: () => askPin(x) },
+                    ...(pinnedKeyOf(x) ? [{ label: `Soltar da tecla ${pinnedKeyOf(x)}`, act: () => pinToKey(x, 0) }] : []),
+                  ]) : undefined}
                   onMouseEnter={() => {
                     // prévia na camada selecionada (as animações com quadros-chave valem para texto e mídia)
                     if (x.kind === 'myanim') setFxHoverPv({ id: x.uid, label: x.name || x.label, clip: x.clip });
@@ -7539,8 +7579,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                   title={`${x.label} — arraste para a timeline ou para o vídeo · clique duplo coloca no playhead (${fmtDuration(cur)})`}
                   style={{ borderRadius: 9, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.03)', cursor: isMobile ? 'pointer' : 'grab', overflow: 'hidden', userSelect: 'none' }}>
                   <div style={{ position: 'relative', aspectRatio: '16 / 9', overflow: 'hidden', background: '#111' }}>
-                    {quickIdx.has(x.uid) && <span data-quick-key title={`Atalho: tecla ${quickIdx.get(x.uid)} aplica na camada selecionada`} style={{ position: 'absolute', top: 3, left: 4, zIndex: 2, minWidth: 15, height: 15, borderRadius: 4, background: '#E8A020', color: '#111', fontSize: 10, fontWeight: 900, display: 'grid', placeItems: 'center', padding: '0 3px' }}>{quickIdx.get(x.uid)}</span>}
-                    {ANIM_KINDS.includes(x.kind) && <button data-big-open onClick={(e) => { e.stopPropagation(); setBigPv(x); }} title="Ver maior" aria-label="Ver maior"
+                    {quickIdx.has(x.uid) && <span data-quick-key data-pinned={quickPinned.has(x.uid) ? '1' : undefined} title={quickPinned.has(x.uid) ? `Fixada na tecla ${quickIdx.get(x.uid)} (aplica na camada selecionada)` : `Atalho: tecla ${quickIdx.get(x.uid)} (uma das mais usadas)`} style={{ position: 'absolute', top: 3, left: 4, zIndex: 2, minWidth: 15, height: 15, borderRadius: 4, background: quickPinned.has(x.uid) ? '#A78BFA' : '#E8A020', color: '#111', fontSize: 10, fontWeight: 900, display: 'grid', placeItems: 'center', padding: '0 3px' }}>{quickPinned.has(x.uid) ? '📌' : ''}{quickIdx.get(x.uid)}</span>}
+                    {ANIM_KINDS.includes(x.kind) && <button data-big-open onClick={(e) => { e.stopPropagation(); openBig(x); }} title="Ver maior" aria-label="Ver maior"
                       style={{ position: 'absolute', right: 4, bottom: 3, zIndex: 2, width: 20, height: 18, borderRadius: 4, border: 'none', background: 'rgba(0,0,0,0.55)', color: '#fff', cursor: 'pointer', fontSize: 11, lineHeight: 1, padding: 0 }}>⤢</button>}
                     {x.kind === 'sfx' || x.kind === 'mysound' ? (
                       <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', background: `linear-gradient(135deg, ${(SFX_COLORS[x.scat] || SFX_COLORS.clima)[0]}, ${(SFX_COLORS[x.scat] || SFX_COLORS.clima)[1]})` }}>
@@ -8802,11 +8842,16 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       {capDialog}
       {tabsMenuEl}
       {ctxMenuEl}
-      {bigPv && (
-        <AnimPreviewModal key={bigPv.uid} layer={bigPreviewLayer(bigPv)} label={`${bigPv.name || bigPv.label}`} aspect={FW / FH}
-          canApply={(selKind === 'text' && !!selTextItem) || (selKind === 'media' && !!selMediaItem && selMediaItem.kind !== 'audio' && bigPv.kind !== 'mymotion' && bigPv.kind !== 'animpreset')}
-          onApply={() => { addEffectAt(bigPv, cur); setBigPv(null); }} onClose={() => setBigPv(null)} />
-      )}
+      {bigPv && (() => {
+        const x = bigPv.item;
+        const selL = bigPv.baseKey ? textLayers.find((l) => l.key === bigPv.baseKey) : null;
+        return (
+          <AnimPreviewModal key={`${x.uid}|${bigPv.baseKey || ''}`} layer={bigPreviewLayer(x, bigPv.baseKey)} label={`${x.name || x.label}`} aspect={FW / FH} bg={bigPv.bg}
+            note={selL ? `No texto selecionado ("${String(selL.kind === 'shape' ? 'forma' : selL.text || '').split('\n')[0].slice(0, 30)}"), sobre o quadro atual do vídeo.` : bigPv.bg ? 'Sobre o quadro atual do vídeo (selecione um texto para ver nele).' : ''}
+            canApply={(selKind === 'text' && !!selTextItem) || (selKind === 'media' && !!selMediaItem && selMediaItem.kind !== 'audio' && x.kind !== 'mymotion' && x.kind !== 'animpreset')}
+            onApply={() => { addEffectAt(x, cur); setBigPv(null); }} onClose={() => setBigPv(null)} />
+        );
+      })()}
       {speedEdit && (() => {
         const info = speedEditInfo(speedEdit);
         return (
@@ -12773,7 +12818,8 @@ function MotionThumb({ motion }) {
  * letras, quadros-chave, curvas e movimento iguais ao vídeo). Repete sozinho; dá para pausar e
  * arrastar o tempo.
  */
-function AnimPreviewModal({ layer, label, aspect, canApply, onApply, onClose }) {
+function AnimPreviewModal({ layer, label, aspect, canApply, onApply, onClose, bg = null, note = '' }) {
+  const [bgOn, setBgOn] = useState(!!bg); // fundo: o quadro atual do vídeo (ou o palco vazio)
   const dur = Math.max(0.5, layer.end - layer.start);
   const W = aspect >= 1 ? 640 : Math.round(420 * aspect);
   const H = aspect >= 1 ? Math.round(640 / aspect) : 420;
@@ -12807,14 +12853,16 @@ function AnimPreviewModal({ layer, label, aspect, canApply, onApply, onClose }) 
           <b style={{ fontSize: 14, flex: 1 }}>{label}</b>
           <button onClick={onClose} aria-label="Fechar" style={{ background: 'none', border: 'none', color: C.muted, fontSize: 18, cursor: 'pointer' }}>×</button>
         </div>
-        <div style={{ position: 'relative', width: W, height: H, margin: '0 auto', borderRadius: 8, overflow: 'hidden', background: 'radial-gradient(circle at 50% 40%, #2a2a38, #0d0d12)' }}>
+        {note && <div style={{ fontSize: 11, color: C.faint, margin: '-4px 0 8px' }}>{note}</div>}
+        <div data-big-stage style={{ position: 'relative', width: W, height: H, margin: '0 auto', borderRadius: 8, overflow: 'hidden', background: bgOn && bg ? `center / cover no-repeat url(${bg})` : 'radial-gradient(circle at 50% 40%, #2a2a38, #0d0d12)' }}>
           <StageLayers videoRef={fake} box={{ x: 0, y: 0, w: W, h: H }} cur={Math.min(t, dur - 0.001)} media={[]} texts={[layer]} editable={false} part="texts" />
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
-          <button data-big-play onClick={() => setPlaying((v) => !v)} style={miniBtn(false, false)}>{playing ? '❚❚ Pausar' : '▶ Tocar'}</button>
-          <input type="range" min={0} max={dur} step={0.01} value={Math.min(t, dur)} onChange={(e) => { setPlaying(false); setT(Number(e.target.value)); }} style={{ flex: 1, accentColor: '#E8A020' }} aria-label="Tempo da prévia" />
-          <span style={{ fontSize: 11, color: C.faint, width: 64, textAlign: 'right' }}>{Math.min(t, dur).toFixed(1).replace('.', ',')} / {dur.toFixed(1).replace('.', ',')} s</span>
-          <button data-big-apply onClick={onApply} style={miniBtn(true, false)}>{canApply ? 'Aplicar na camada selecionada' : 'Colocar no playhead'}</button>
+          <button data-big-play onClick={() => setPlaying((v) => !v)} style={{ ...miniBtn(false, false), whiteSpace: 'nowrap', flex: 'none' }}>{playing ? '❚❚ Pausar' : '▶ Tocar'}</button>
+          {bg && <button data-big-bg onClick={() => setBgOn((v) => !v)} title="Fundo da prévia" style={{ ...miniBtn(bgOn, false), whiteSpace: 'nowrap', flex: 'none' }}>{bgOn ? 'Fundo: vídeo' : 'Fundo: vazio'}</button>}
+          <input type="range" min={0} max={dur} step={0.01} value={Math.min(t, dur)} onChange={(e) => { setPlaying(false); setT(Number(e.target.value)); }} style={{ flex: 1, minWidth: 60, accentColor: '#E8A020' }} aria-label="Tempo da prévia" />
+          <span style={{ fontSize: 11, color: C.faint, whiteSpace: 'nowrap', flex: 'none' }}>{Math.min(t, dur).toFixed(1).replace('.', ',')} / {dur.toFixed(1).replace('.', ',')} s</span>
+          <button data-big-apply onClick={onApply} style={{ ...miniBtn(true, false), whiteSpace: 'nowrap', flex: 'none' }}>{canApply ? 'Aplicar na camada selecionada' : 'Colocar no playhead'}</button>
         </div>
       </div>
     </>,

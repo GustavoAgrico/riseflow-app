@@ -116,6 +116,34 @@ export function restoreLibItem(list, item, index) {
   return [...list.slice(0, at), item, ...list.slice(at)];
 }
 
+/**
+ * As 9 teclas de atalho: primeiro as fixadas (`pins` = { "1": uid, … }, só se o item existe),
+ * depois as teclas livres recebem os mais usados (uso > 0) que não estão fixados. `statOf(x)` →
+ * { n, last }. Devolve uma lista de 9 posições (item ou null). Puro.
+ */
+export function quickSlots(items, pins = {}, statOf = (x) => ({ n: x.uses || 0, last: x.lastUsed || 0 })) {
+  const byUid = new Map((items || []).map((x) => [x.uid, x]));
+  const slots = Array(9).fill(null);
+  const pinned = new Set();
+  for (let k = 1; k <= 9; k++) {
+    const it = byUid.get(pins?.[k] ?? pins?.[String(k)]);
+    if (it && !pinned.has(it.uid)) { slots[k - 1] = { ...it, pinned: true }; pinned.add(it.uid); }
+  }
+  const rest = (items || []).filter((x) => !pinned.has(x.uid) && (statOf(x)?.n || 0) > 0)
+    .sort((a, b) => (statOf(b).n - statOf(a).n) || (statOf(b).last - statOf(a).last));
+  let r = 0;
+  for (let k = 0; k < 9 && r < rest.length; k++) if (!slots[k]) slots[k] = rest[r++];
+  return slots;
+}
+/** Fixa (ou solta, com key 0) o item `uid` numa tecla: tira de outra tecla em que estava. Puro. */
+export function pinQuickKey(pins, uid, key) {
+  const out = {};
+  for (const [k, v] of Object.entries(pins || {})) if (v !== uid && Number(k) >= 1 && Number(k) <= 9) out[k] = v;
+  const n = Number(key);
+  if (n >= 1 && n <= 9) out[String(n)] = uid;
+  return out;
+}
+
 function motionFields(raw, out) {
   if (raw.motion && Object.hasOwn(ELEMENT_MOTIONS, raw.motion)) out.motion = raw.motion;
   const sp = num(raw.motionSpeed, 0.25, 3);
