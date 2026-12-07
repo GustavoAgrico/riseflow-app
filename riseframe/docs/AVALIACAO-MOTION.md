@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.128)
+# Avaliação de motion e interações do editor (v1.113 → v1.129)
 
 ## O que o editor já tinha
 
@@ -169,7 +169,14 @@ O menu **⋯** reúne Renomear, Duplicar, Etiquetas e Apagar (no lugar dos botõ
 - **Chamada no fim**: se a pessoa pede ação nos últimos 6 s ("comenta aqui embaixo", "segue", "link na bio"…), vira um **botão** na cor do tema, pulsando, com "ÚLTIMO PASSO" em cima, a legenda escondida e um "pop".
 - Tudo planejado em `shared/vslPlan.js` (`premium: false` volta ao visual anterior); testes em `server/test/vsl.test.js`.
 
+## Ideias para depois — feitas na v1.129
+
+| Ideia | Como ficou |
+|---|---|
+| Barra de progresso no topo | O VSL já sai com uma barra fina no topo: trilho claro e preenchimento na cor de destaque, que cresce sem parar do começo ao fim (pedaços que se desenham da esquerda, um depois do outro, sem passar do fim do vídeo). Conferido pela conta (`progressAt`) e pela prévia (`shapeFrame`). |
+| Trocar o estilo do VSL no editor | Na aba **Texto** aparece **Estilo do VSL** quando o projeto tem um VSL (`detectVslTheme`): um clique recolore textos, formas, botão e barra no novo tema e troca a fonte de destaque (Garamond itálico no luxo) — `restyleVsl`, com desfazer. Ali também se liga/desliga a barra de progresso. O fundo da tela dividida muda ao gerar o vídeo de novo. |
+
 ## Ideias para depois
 
-- VSL: barra de progresso fina no topo durante o vídeo (retenção).
-- VSL: escolher o estilo também depois, no editor (refazer só os textos com outro tema).
+- VSL: trocar também o fundo da tela dividida no editor (sem gerar de novo).
+- VSL: barra de progresso com marcas nos capítulos (cada tela dividida vira um tracinho).

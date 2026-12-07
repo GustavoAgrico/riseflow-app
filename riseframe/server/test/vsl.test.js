@@ -190,3 +190,54 @@ test('VSL temas: o fundo e a moldura são recoloridos pelo FFmpeg (conferido pel
     }
   });
 });
+
+test('VSL: barra de progresso no topo cresce sem parar do começo ao fim', async () => {
+  const { progressAt, VSL_PROGRESS } = await import('../../shared/vslPlan.js');
+  const bar = plan.layers.filter((l) => l.group === 'vsl-progresso' && l.w < 0.999);
+  assert.ok(bar.length >= 8, `pedaços: ${bar.length}`);
+  for (const l of bar) { assert.ok(!l.reveal || (l.animInDur <= 2.5 + 1e-6 && l.animInDur <= (l.end - l.start) / 2 + 0.002)); assert.equal(l.y, VSL_PROGRESS.y); }
+  assert.ok(plan.layers.every((l) => l.end <= 22 + 1e-6), 'nada passa do fim (a sequência não cresce no editor)');
+  for (const t of [0, 3.3, 7, 11, 15.5, 19.9, 21.5]) assert.ok(Math.abs(progressAt(plan.layers, t) - t / 22) < 0.03, `t ${t}: ${progressAt(plan.layers, t)}`);
+  assert.ok(progressAt(plan.layers, 21.9) > 0.995, 'cheia no fim');
+  // a prévia (shapeFrame) desenha igual: a soma das larguras visíveis bate com o tempo
+  const { shapeFrame } = await import('../../shared/textLayers.js');
+  const clean = cleanTextLayers(plan.layers, Object.keys(CAPTION_FONTS), 400).filter((l) => l.reveal && l.y < 0.02);
+  for (const t of [5, 12.3, 21]) {
+    const w = cleanTextLayers(plan.layers, Object.keys(CAPTION_FONTS), 400).filter((l) => l.y < 0.02 && l.w < 0.99 && t >= l.start).reduce((a, l) => a + (l.w - 0.001) * shapeFrame(l, t - l.start).sx, 0);
+    assert.ok(Math.abs(w - t / 22) < 0.015, `prévia t ${t}: ${w}`);
+  }
+  assert.equal(vslPlan({ segments: SEGS, dur: 22, available: new Set(Object.keys(SFX_LIBRARY)), progress: false }).layers.filter((l) => l.group === 'vsl-progresso').length, 0);
+});
+
+test('VSL: trocar o estilo depois recolore as camadas (e a fonte de destaque do luxo)', async () => {
+  const { detectVslTheme, restyleVsl, VSL_THEMES } = await import('../../shared/vslPlan.js');
+  const clean = cleanTextLayers(plan.layers, Object.keys(CAPTION_FONTS), 400);
+  assert.equal(detectVslTheme(clean), 'roxo');
+  const other = [{ text: 'meu texto', color: '#123456', start: 0, end: 2 }];
+  const lux = restyleVsl([...clean, ...other], 'roxo', 'luxo');
+  assert.equal(detectVslTheme(lux), 'luxo');
+  assert.ok(!lux.some((l) => [l.color, l.shadowColor, l.strokeColor].includes(VSL_THEMES.roxo.destaque)), 'nada do roxo sobrou');
+  assert.equal(lux[lux.length - 1].color, '#123456', 'texto que não é do VSL fica');
+  assert.ok(lux.some((l) => l.font === 'garamond' && l.fontStyle === '400i'), 'destaque em serifa itálica');
+  // e volta
+  const back = restyleVsl(lux, 'luxo', 'tech');
+  assert.equal(detectVslTheme(back), 'tech');
+  assert.ok(!back.some((l) => l.font === 'garamond'), 'sem serifa fora do luxo');
+  assert.equal(cleanTextLayers(back, Object.keys(CAPTION_FONTS), 400).length, back.length);
+  assert.equal(detectVslTheme(other), null);
+});
+
+test('VSL: ligar e desligar a barra de progresso no editor (sobrevive à limpeza das camadas)', async () => {
+  const { vslProgressLayers, hasVslProgress, withoutVslProgress, progressAt, detectVslTheme } = await import('../../shared/vslPlan.js');
+  const bar = vslProgressLayers(31.4, 'tech');
+  const clean = cleanTextLayers(bar, Object.keys(CAPTION_FONTS), 400);
+  assert.equal(clean.length, bar.length, 'nenhum pedaço some na limpeza');
+  assert.ok(hasVslProgress(clean));
+  assert.ok(clean.every((l) => l.end <= 31.4 + 1e-6));
+  for (const t of [2, 14, 30]) assert.ok(Math.abs(progressAt(clean, t) - t / 31.4) < 0.03, `t ${t}`);
+  assert.ok(clean.some((l) => l.color.toLowerCase() === '#38bdf8'), 'cor de destaque do tema');
+  const other = { kind: 'text', text: 'oi', start: 0, end: 2 };
+  assert.deepEqual(withoutVslProgress([...clean, other]), [other]);
+  assert.equal(vslProgressLayers(0.5).length, 0, 'vídeo curto demais: sem barra');
+  assert.equal(detectVslTheme(withoutVslProgress(clean)), null);
+});

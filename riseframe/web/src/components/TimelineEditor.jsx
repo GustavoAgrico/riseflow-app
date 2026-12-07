@@ -25,6 +25,7 @@ import { colorAdjFresh, normColorAdj } from '../colorAdj.js';
 import { keyZoomMoments } from '../../../shared/keyMoments.js';
 import { suggestSfx, SFX_STYLES } from '../../../shared/autoMoments.js';
 import { kineticPlan, KINETIC_THEMES, KINETIC_AMOUNT } from '../../../shared/kinetic.js';
+import { VSL_THEMES, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
 import { explainerPlan, drawExplainer, EXPLAINER_FONT_FILES, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import PromptMotionStudio from './PromptMotionStudio.jsx';
 import MotionRefsPanel from './MotionRefsPanel.jsx';
@@ -4825,8 +4826,45 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       </div>
     );
   }
+  // VSL: trocar o estilo depois (recolore só os textos/formas do VSL) e ligar/desligar a barra
+  // de progresso no topo
+  const vslCur = detectVslTheme(textLayers);
+  const vslBar = hasVslProgress(textLayers);
+  const setVslTheme = (id) => {
+    if (!vslCur || id === vslCur) return;
+    setTextLayers((all) => restyleVsl(all, vslCur, id));
+  };
+  const toggleVslBar = (on) => {
+    if (!on) { setTextLayers((all) => withoutVslProgress(all)); return; }
+    const now = Date.now();
+    const bar = vslProgressLayers(dur, vslCur || 'roxo').map((l, i) => ({ key: `t${now}_p${i}`, ...l }));
+    // por cima de tudo: a barra vai no fim da lista (a ordem do desenho é a da lista)
+    if (bar.length) setTextLayers((all) => [...withoutVslProgress(all), ...bar]);
+  };
+  const vslStyleBox = (vslCur || vslBar) ? (
+    <div data-vsl-style style={{ border: `1px solid ${C.border}`, borderRadius: 10, padding: 10, display: 'grid', gap: 8 }}>
+      <div style={{ fontSize: 12.5, fontWeight: 700 }}>Estilo do VSL</div>
+      {vslCur && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {Object.entries(VSL_THEMES).map(([id, th]) => (
+            <button key={id} type="button" data-vsl-theme={id} aria-pressed={vslCur === id} onClick={() => setVslTheme(id)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 8px 4px 4px', borderRadius: 9, cursor: 'pointer', fontFamily: 'inherit', fontSize: 11.5, fontWeight: 650,
+                border: `1px solid ${vslCur === id ? th.destaque : C.border}`, background: vslCur === id ? 'rgba(255,255,255,0.06)' : 'transparent', color: C.text }}>
+              <span aria-hidden style={{ width: 26, height: 18, borderRadius: 5, background: th.fundo, border: `1px solid ${th.destaque}`, display: 'grid', placeItems: 'center', fontSize: 9.5, fontWeight: 900, color: th.apoio, fontFamily: th.accent ? 'Georgia, serif' : 'inherit', fontStyle: th.accent ? 'italic' : 'normal' }}>Aa</span>
+              {th.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+        <input type="checkbox" data-vsl-progress checked={vslBar} onChange={(e) => toggleVslBar(e.target.checked)} />Barra de progresso no topo (segura a atenção até o fim)
+      </label>
+      {vslCur && <div style={{ fontSize: 11, color: C.faint }}>Troca as cores e a fonte de destaque dos textos, formas e da barra. O fundo da tela dividida muda ao gerar o vídeo de novo.</div>}
+    </div>
+  ) : null;
   const textBlock = (
     <div style={{ display: 'grid', gap: 12, background: 'rgba(0,0,0,0.28)', border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }}>
+      {vslStyleBox}
       <CapRow label={`Modelos de texto — entram no playhead (${fmtDuration(cur)})`}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
           {Object.entries(TEXT_TEMPLATES).map(([id, t]) => (

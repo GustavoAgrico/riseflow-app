@@ -66,7 +66,7 @@ function leftText(text, { left, y, size, font, fontStyle, widthFont, tracking = 
  * @returns {{splits:Array<{start,end}>, punches:Array<{start,end,scale}>, hook:{end:number}|null,
  *   layers:Array, elements:Array, sfx:Array, hide:Array<{start,end}>}}
  */
-export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proofs = 0, theme = 'roxo', premium = true } = {}) {
+export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proofs = 0, theme = 'roxo', premium = true, progress = premium } = {}) {
   const total = Number(dur) || 0;
   const C = vslTheme(theme);
   const themeId = VSL_THEMES[theme] ? theme : 'roxo';
@@ -162,6 +162,9 @@ export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proo
     }
   }
 
+  // barra de progresso fina no topo (retenção): o vídeo todo
+  if (progress) progressLayers(layers, total, C);
+
   let cta = null;
   if (ctaChunk) {
     const s = ctaChunk[0].start;
@@ -183,6 +186,87 @@ export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proo
     splits: splits.map(({ start, end }) => ({ start, end })), punches, hook, proofSlots,
     layers: layers.map(({ _w, ...l }) => l), elements, sfx: lean.slice(0, cap), hide,
   };
+}
+
+/**
+ * Barra de progresso no topo: um trilho claro e o preenchimento na cor de destaque, feito de
+ * pedaços que se desenham da esquerda um depois do outro (cada um ≤ 2,5 s, a revelação das formas
+ * é linear) — juntos crescem sem parar do começo ao fim do vídeo.
+ */
+export const VSL_PROGRESS = { y: 0.0065, h: 0.005, group: 'vsl-progresso' };
+const isProgress = (l) => l?.group === VSL_PROGRESS.group;
+function progressLayers(layers, total, C) {
+  const { y, h, group } = VSL_PROGRESS;
+  if (total < 1) return;
+  layers.push({ kind: 'shape', shape: 'rect', x: 0.5, y, w: 1, h, color: '#FFFFFF', opacity: 0.18, start: 0, end: r3(total), animIn: 'none', animOut: 'none', group });
+  // cada pedaço cresce em g s e fica na tela até o fim do vídeo; a entrada vale no máximo metade
+  // da camada, então perto do fim os pedaços encolhem (g ≤ metade do que falta) e nenhum passa
+  // do fim (camada depois do fim faria a sequência crescer no editor)
+  let s0 = 0;
+  const piece = (start, g, reveal) => layers.push({ kind: 'shape', shape: 'rect', x: r3((start + g / 2) / total), y, w: r3(g / total + 0.001), h, color: C.destaque, opacity: 1,
+    start: r3(start), end: r3(total), animIn: 'none', animOut: 'none', ...(reveal ? { reveal: 'left', animInDur: r3(g) } : {}), group });
+  while (total - s0 >= 0.6) {
+    const g = Math.min(2.5, (total - s0) / 2);
+    piece(s0, g, true);
+    s0 += g;
+  }
+  // o restinho (< 0,6 s) aparece inteiro no fim (camada de pelo menos 0,25 s)
+  if (total - s0 > 0.001) piece(Math.min(s0, total - 0.25), total - s0, false);
+}
+/** As camadas da barra de progresso para um vídeo de `total` s no estilo `theme` (editor). Puro. */
+export function vslProgressLayers(total, theme = 'roxo') {
+  const layers = [];
+  progressLayers(layers, Number(total) || 0, vslTheme(theme));
+  return layers;
+}
+/** Tem a barra de progresso do VSL? Tira a barra das camadas. Puros. */
+export const hasVslProgress = (layers) => (layers || []).some(isProgress);
+export const withoutVslProgress = (layers) => (layers || []).filter((l) => !isProgress(l));
+/** Quanto da barra está preenchido no instante t (0–1), pelas camadas do plano — para conferir. */
+export function progressAt(layers, t) {
+  let w = 0;
+  for (const l of layers) {
+    if (!isProgress(l) || l.w >= 0.999 || t < l.start) continue;
+    const p = l.reveal ? Math.max(0, Math.min(1, (t - l.start) / Math.min(Number(l.animInDur), (l.end - l.start) / 2))) : 1;
+    w += (l.w - 0.001) * p;
+  }
+  return Math.min(1, w);
+}
+
+// ── Trocar o estilo depois (no editor): recolore as camadas do VSL ───────────────────────
+const lc = (c) => String(c || '').toLowerCase();
+/** Qual estilo do VSL as camadas usam (pelas cores de destaque e apoio); null se nenhum. Puro. */
+export function detectVslTheme(layers) {
+  const colors = new Set((layers || []).flatMap((l) => [l.color, l.shadowColor, l.strokeColor, l.bgColor].map(lc)));
+  let best = null;
+  for (const [id, T] of Object.entries(VSL_THEMES)) {
+    const hits = [T.destaque, T.apoio, T.acento2].filter((c) => colors.has(lc(c))).length;
+    if (hits >= 2 && (!best || hits > best.hits)) best = { id, hits };
+  }
+  return best?.id || null;
+}
+/**
+ * As camadas com as cores (e a fonte de destaque) do estilo `to` no lugar das do `from`: troca
+ * cor do texto, sombra, contorno e fundo que eram do estilo antigo; no luxo, o destaque em
+ * Inter grossa vira Garamond itálico (e volta ao sair). Camadas que não são do VSL ficam. Puro.
+ */
+export function restyleVsl(layers, from, to) {
+  const A = VSL_THEMES[from];
+  const B = VSL_THEMES[to];
+  if (!A || !B || from === to) return layers;
+  const map = new Map(['fundo', 'destaque', 'apoio', 'acento2'].map((k) => [lc(A[k]), B[k]]));
+  if (from === 'roxo') map.set('#e8e2ff', B.apoio); // itens do card no visual antigo
+  const sw = (c) => (c && map.has(lc(c)) ? map.get(lc(c)) : c);
+  return (layers || []).map((l) => {
+    const n = { ...l };
+    for (const f of ['color', 'shadowColor', 'strokeColor', 'bgColor']) if (n[f]) n[f] = sw(n[f]);
+    // texto em cima do botão (luxo usa texto escuro no dourado)
+    if (l.kind !== 'shape' && lc(l.color) === lc(A.fundo === '#0E0C08' ? '#0E0C08' : '#FFFFFF') && l.group?.startsWith?.('vsl-cta')) n.color = B.fundo === '#0E0C08' ? '#0E0C08' : '#FFFFFF';
+    const wasAccent = lc(l.color) === lc(A.apoio) && l.kind !== 'shape';
+    if (wasAccent && B.accent && l.font === 'inter' && String(l.fontStyle) === '900') Object.assign(n, { font: B.accent.font, fontStyle: B.accent.fontStyle, tracking: B.accent.tracking });
+    if (wasAccent && A.accent && !B.accent && l.font === A.accent.font) Object.assign(n, { font: 'inter', fontStyle: '900', tracking: -20 });
+    return n;
+  });
 }
 
 /** HUD de filmadora no gancho: cantos, REC piscando e o contador de tempo. */
