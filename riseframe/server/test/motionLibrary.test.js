@@ -111,3 +111,27 @@ test('biblioteca: ordem (mais usadas, por último, mais novas, A–Z), contagem 
   assert.equal(renameLibItem(used, 'ma2000', '   '), used);
   assert.ok(Object.keys(LIB_SORTS).includes('uso'));
 });
+
+test('biblioteca: duplicar para variar e desfazer ao apagar', async () => {
+  const { duplicateLibItem, removeLibItem, restoreLibItem } = await import('../../shared/motionLibrary.js');
+  const list = [{ ...anim('ma1', 'Sobe'), tags: ['Entradas'], uses: 5, lastUsed: 9 }, anim('ma2', 'Gira'), mot('mm3')];
+  const d1 = duplicateLibItem(list, 'ma1', 1000);
+  assert.deepEqual(d1.list.map((x) => x.id), ['ma1', 'ma1000', 'ma2', 'mm3'], 'a cópia fica logo depois');
+  assert.equal(d1.item.name, 'Sobe (cópia)');
+  assert.equal(d1.item.clip.label, 'Sobe (cópia)');
+  assert.deepEqual(d1.item.tags, ['Entradas']);
+  assert.equal(d1.item.uses, undefined, 'sem a contagem de uso');
+  assert.notEqual(d1.item.clip, list[0].clip, 'cópia de verdade (mexer numa não muda a outra)');
+  const d2 = duplicateLibItem(d1.list, 'ma1000', 1000);
+  assert.equal(d2.item.name, 'Sobe (cópia 2)');
+  assert.equal(d2.item.id, 'ma1001', 'id não repete');
+  assert.equal(duplicateLibItem(list, 'mm3', 7).item.id, 'mm7', 'movimento continua sendo movimento');
+  assert.equal(duplicateLibItem(list, 'nada').item, null);
+  // apagar e desfazer: volta no mesmo lugar, sem duplicar
+  const r = removeLibItem(list, 'ma2');
+  assert.deepEqual(r.list.map((x) => x.id), ['ma1', 'mm3']);
+  assert.equal(r.index, 1);
+  assert.deepEqual(restoreLibItem(r.list, r.item, r.index).map((x) => x.id), ['ma1', 'ma2', 'mm3']);
+  assert.equal(restoreLibItem(list, r.item, 1), list, 'já está lá: não repete');
+  assert.deepEqual(restoreLibItem([], r.item, 9).map((x) => x.id), ['ma2']);
+});

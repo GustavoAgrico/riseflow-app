@@ -81,6 +81,41 @@ export function renameLibItem(list, id, name) {
   return (list || []).map((x) => (x.id === id ? { ...x, name: n, ...(x.clip ? { clip: { ...x.clip, label: n } } : {}) } : x));
 }
 
+/**
+ * Duplica o item `id` (para criar uma variação): cópia logo depois do original, com o nome
+ * "… (cópia)", as mesmas etiquetas e sem a contagem de uso. Devolve { list, item }. Puro.
+ */
+export function duplicateLibItem(list, id, now = Date.now()) {
+  const i = (list || []).findIndex((x) => x.id === id);
+  if (i < 0) return { list, item: null };
+  const src = list[i];
+  const prefix = String(src.id).replace(/\d+$/, '') || 'ma';
+  const ids = new Set(list.map((x) => x.id));
+  let t = now;
+  while (ids.has(`${prefix}${t}`)) t++;
+  const base = cleanLibName(src.name).replace(/ \(cópia( \d+)?\)$/, '');
+  const names = new Set(list.map((x) => x.name));
+  let name = cleanLibName(`${base.slice(0, 31)} (cópia)`);
+  for (let k = 2; names.has(name); k++) name = cleanLibName(`${base.slice(0, 28)} (cópia ${k})`);
+  const { uses: _u, lastUsed: _l, ...rest } = JSON.parse(JSON.stringify(src));
+  const item = { ...rest, id: `${prefix}${t}`, name, ...(rest.clip ? { clip: { ...rest.clip, label: name } } : {}) };
+  return { list: [...list.slice(0, i + 1), item, ...list.slice(i + 1)], item };
+}
+
+/** Tira o item `id` e devolve { list, item, index } — para poder desfazer. Puro. */
+export function removeLibItem(list, id) {
+  const index = (list || []).findIndex((x) => x.id === id);
+  if (index < 0) return { list, item: null, index: -1 };
+  return { list: [...list.slice(0, index), ...list.slice(index + 1)], item: list[index], index };
+}
+
+/** Desfaz a remoção: o item volta no mesmo lugar (se ainda não estiver na lista). Puro. */
+export function restoreLibItem(list, item, index) {
+  if (!item || (list || []).some((x) => x.id === item.id)) return list;
+  const at = Math.max(0, Math.min(list.length, index));
+  return [...list.slice(0, at), item, ...list.slice(at)];
+}
+
 function motionFields(raw, out) {
   if (raw.motion && Object.hasOwn(ELEMENT_MOTIONS, raw.motion)) out.motion = raw.motion;
   const sp = num(raw.motionSpeed, 0.25, 3);

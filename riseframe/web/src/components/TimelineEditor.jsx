@@ -14,7 +14,7 @@ import SnapGuides, { snapCenter, setUserGuides } from './SnapGuides.jsx';
 import MonitorGuides, { GUIDE_TEMPLATES, withIds } from './MonitorGuides.jsx';
 import SpeedCurveEditor from './SpeedCurveEditor.jsx';
 import { copyAnim, pasteAnim, sharedMediaPatch } from '../../../shared/animClip.js';
-import { mergeMotionLibrary, libraryFile, parseLibraryFile, importMotionLibrary, cleanTags, libTags, hasTag, sortLibrary, bumpLibUse, renameLibItem, LIB_SORTS } from '../../../shared/motionLibrary.js';
+import { mergeMotionLibrary, libraryFile, parseLibraryFile, importMotionLibrary, cleanTags, libTags, hasTag, sortLibrary, bumpLibUse, renameLibItem, LIB_SORTS, duplicateLibItem, removeLibItem, restoreLibItem } from '../../../shared/motionLibrary.js';
 import KeyframeLanes, { layerRows } from './KeyframeLanes.jsx';
 import { v1PiecesOf, pieceKeys } from '../v1Pieces.js';
 import { loadAutosave, saveAutosave, markAutosaveSubmitted, clearAutosave, packState, unpackState } from '../autosave.js';
@@ -5819,6 +5819,43 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       return n;
     });
   }
+  // apagar sem pedir confirmação: a barra "Desfazer" fica alguns segundos (volta no mesmo lugar)
+  const [libUndo, setLibUndo] = useState(null); // { kind: 'myanim'|'mymotion', item, index, name }
+  const libUndoTimer = useRef(null);
+  function deleteLibItem(x) {
+    const isAnim = x.kind === 'myanim';
+    const r = removeLibItem(isAnim ? myAnims : myMotions, x.id);
+    if (!r.item) return;
+    if (isAnim) saveMyAnims(r.list); else saveMyMotions(r.list);
+    clearTimeout(libUndoTimer.current);
+    setLibUndo({ kind: x.kind, item: r.item, index: r.index, name: r.item.name });
+    libUndoTimer.current = setTimeout(() => setLibUndo(null), 10_000);
+  }
+  function undoLibDelete() {
+    const u = libUndo;
+    if (!u) return;
+    if (u.kind === 'myanim') saveMyAnims(restoreLibItem(myAnims, u.item, u.index));
+    else saveMyMotions(restoreLibItem(myMotions, u.item, u.index));
+    clearTimeout(libUndoTimer.current);
+    setLibUndo(null);
+    flashNote(`"${u.name}" voltou para a biblioteca.`);
+  }
+  /** Cópia logo depois do original (para criar variações: aplique, ajuste e salve por cima). */
+  function duplicateItem(x) {
+    const isAnim = x.kind === 'myanim';
+    const r = duplicateLibItem(isAnim ? myAnims : myMotions, x.id);
+    if (!r.item) return;
+    if (isAnim) saveMyAnims(r.list); else saveMyMotions(r.list);
+    flashNote(`"${r.item.name}" criada — renomeie, etiquete ou aplique numa camada para variar.`);
+  }
+  /** Menu do cartão das minhas animações/movimentos (botão ⋯ ou botão direito). */
+  const libItemMenu = (e, x) => openCtx(e, x.name || x.label, [
+    { label: 'Renomear…', act: () => renameItem(x) },
+    { label: 'Duplicar', act: () => duplicateItem(x) },
+    { label: x.tags?.length ? `Etiquetas (${x.tags.join(', ')})…` : 'Etiquetas (pastas)…', act: () => editTags(x) },
+    { sep: true },
+    { label: 'Apagar', danger: true, act: () => deleteLibItem(x) },
+  ]);
   function renameItem(x) {
     const typed = window.prompt('Novo nome:', x.name || x.label);
     if (typed == null) return;
@@ -7435,6 +7472,13 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               <input ref={libFileRef} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={(e) => { importLibraryFile(e.target.files?.[0]); e.target.value = ''; }} />
             </div>
           )}
+          {libUndo && (
+            <div data-lib-undo style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 8px', padding: '6px 8px', borderRadius: 7, background: 'rgba(255,255,255,0.06)', border: `1px solid ${C.border}`, fontSize: 11.5 }}>
+              <span style={{ flex: 1 }}>"{libUndo.name}" apagada {libUndo.kind === 'myanim' ? 'das suas animações' : 'dos seus movimentos'}.</span>
+              <button data-lib-undo-btn onClick={undoLibDelete} style={miniBtn(true, false)}>Desfazer</button>
+              <button onClick={() => { clearTimeout(libUndoTimer.current); setLibUndo(null); }} aria-label="Fechar" style={{ background: 'none', border: 'none', color: C.muted, cursor: 'pointer', fontSize: 14 }}>×</button>
+            </div>
+          )}
           {catTags.length > 0 && (
             <div data-tag-bar style={{ display: 'flex', gap: 4, flexWrap: 'wrap', margin: '0 0 8px', alignItems: 'center' }}>
               <span style={{ fontSize: 10.5, color: C.faint, marginRight: 2 }}>Pastas:</span>
@@ -7454,6 +7498,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                   onDragStart={(e) => { e.dataTransfer.setData('text/plain', x.label); e.dataTransfer.effectAllowed = 'copy'; setDragFx(x); }}
                   onDragEnd={() => { setDragFx(null); setDropT(null); }}
                   onDoubleClick={() => addEffectAt(x, cur)}
+                  onContextMenu={x.kind === 'myanim' || x.kind === 'mymotion' ? (e) => libItemMenu(e, x) : undefined}
                   onMouseEnter={() => {
                     // prévia na camada selecionada (as animações com quadros-chave valem para texto e mídia)
                     if (x.kind === 'myanim') setFxHoverPv({ id: x.uid, label: x.name || x.label, clip: x.clip });
@@ -7484,9 +7529,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                         {x.kind === 'speed' || x.kind === 'freeze' ? <span style={{ position: 'absolute', right: 4, bottom: 3, fontSize: 10, fontWeight: 800, color: '#fff', textShadow: '0 1px 3px #000' }}>{x.kind === 'freeze' ? `❄ ${x.id}s` : `${x.id.replace('.', ',')}×`}</span> : null}
                       </>
                     )}
-                    {x.kind === 'mymotion' && <button onClick={(e) => { e.stopPropagation(); if (window.confirm(`Apagar "${x.label.replace(/^★ /, '')}" dos seus movimentos?`)) saveMyMotions(myMotions.filter((m) => m.id !== x.id)); }} aria-label="Apagar dos meus movimentos" title="Apagar dos meus movimentos"
+                    {x.kind === 'mymotion' && <button onClick={(e) => { e.stopPropagation(); deleteLibItem(x); }} aria-label="Apagar dos meus movimentos" title="Apagar (dá para desfazer)"
                       style={{ position: 'absolute', top: 2, right: 3, background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: 'rgba(255,255,255,0.75)', textShadow: '0 1px 3px #000', padding: 0 }}>✕</button>}
-                    {x.kind === 'myanim' && <button data-myanim-del onClick={(e) => { e.stopPropagation(); if (window.confirm(`Apagar "${x.label}" das suas animações?`)) saveMyAnims(myAnims.filter((a) => a.id !== x.id)); }} aria-label="Apagar das minhas animações"
+                    {x.kind === 'myanim' && <button data-myanim-del onClick={(e) => { e.stopPropagation(); deleteLibItem(x); }} aria-label="Apagar das minhas animações" title="Apagar (dá para desfazer)"
                       style={{ position: 'absolute', top: 2, right: 3, background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: 'rgba(255,255,255,0.75)', textShadow: '0 1px 3px #000', padding: 0 }}>✕</button>}
                     {!x.online && x.kind !== 'mysound' && x.kind !== 'mymotion' && x.kind !== 'myanim' && <button onClick={(e) => { e.stopPropagation(); toggleFav(x.uid); }} aria-label={fav ? 'Tirar dos favoritos' : 'Favoritar'}
                       style={{ position: 'absolute', top: 2, right: 3, background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, color: fav ? '#FACC15' : 'rgba(255,255,255,0.55)', textShadow: '0 1px 3px #000', padding: 0 }}>{fav ? '★' : '☆'}</button>}
@@ -7494,13 +7539,10 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                   <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '5px 6px' }}>
                     <span style={{ flex: 1, fontSize: 11, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.label}</span>
                     {used > 0 && <span data-uses title={`Usada ${used} ${used === 1 ? 'vez' : 'vezes'}`} style={{ fontSize: 9.5, color: C.faint, flex: 'none' }}>{used}×</span>}
+                    {(x.kind === 'myanim' || x.kind === 'mymotion') && x.tags?.length > 0 && <span title={`Etiquetas: ${x.tags.join(', ')}`} style={{ fontSize: 10, flex: 'none' }}>🏷</span>}
                     {(x.kind === 'myanim' || x.kind === 'mymotion') && (
-                      <button data-rename onClick={(e) => { e.stopPropagation(); renameItem(x); }} title="Renomear" aria-label="Renomear"
-                        style={{ width: 20, height: 20, borderRadius: 5, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.06)', color: C.text, cursor: 'pointer', fontSize: 10.5, lineHeight: 1, padding: 0, fontFamily: 'inherit' }}>✎</button>
-                    )}
-                    {(x.kind === 'myanim' || x.kind === 'mymotion') && (
-                      <button data-tag-edit onClick={(e) => { e.stopPropagation(); editTags(x); }} title={x.tags?.length ? `Etiquetas: ${x.tags.join(', ')} — clique para mudar` : 'Pôr em pastas (etiquetas)'} aria-label="Etiquetas"
-                        style={{ width: 20, height: 20, borderRadius: 5, border: `1px solid ${C.border}`, background: x.tags?.length ? 'rgba(124,58,237,0.25)' : 'rgba(255,255,255,0.06)', color: C.text, cursor: 'pointer', fontSize: 10.5, lineHeight: 1, padding: 0, fontFamily: 'inherit' }}>🏷</button>
+                      <button data-item-menu onClick={(e) => { e.stopPropagation(); libItemMenu(e, x); }} title="Renomear, duplicar, etiquetas, apagar" aria-label="Mais opções"
+                        style={{ width: 20, height: 20, borderRadius: 5, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.06)', color: C.text, cursor: 'pointer', fontSize: 12, lineHeight: 1, padding: 0, fontFamily: 'inherit' }}>⋯</button>
                     )}
                     <button onClick={(e) => { e.stopPropagation(); addEffectAt(x, cur); }} title={`Colocar no playhead (${fmtDuration(cur)})`}
                       style={{ width: 20, height: 20, borderRadius: 5, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.06)', color: C.text, cursor: 'pointer', fontSize: 13, lineHeight: 1, padding: 0, fontFamily: 'inherit' }}>+</button>

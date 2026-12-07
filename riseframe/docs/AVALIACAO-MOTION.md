@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.123)
+# Avaliação de motion e interações do editor (v1.113 → v1.124)
 
 ## O que o editor já tinha
 
@@ -114,18 +114,27 @@ Também: botão direito num bloco da timeline não muda mais a seleção no cliq
 | Ideia | Como ficou |
 |---|---|
 | ~~Aviso de novidades da equipe~~ | **Removido na v1.123** junto com a biblioteca da equipe. |
-| Pastas (etiquetas) | Botão **🏷** nos cartões de Minhas animações e Meus movimentos: etiquetas separadas por vírgula (até 8, ex.: "Entradas, Chamadas, Marca X"). A categoria mostra a barra **Pastas** (Todas · Entradas · 3 …) para filtrar, e a busca também procura nas etiquetas. Vão junto no arquivo exportado. |
+| Pastas (etiquetas) | Nos cartões de Minhas animações e Meus movimentos (menu **⋯** → Etiquetas): etiquetas separadas por vírgula (até 8, ex.: "Entradas, Chamadas, Marca X"). A categoria mostra a barra **Pastas** (Todas · Entradas · 3 …) para filtrar, e a busca também procura nas etiquetas. Vão junto no arquivo exportado. |
 
 ## Ideias para depois — feitas na v1.123
 
 | Ideia | Como ficou |
 |---|---|
 | Ordenar e contar uso | Minhas animações e Movimentos ganharam **Ordem**: Padrão, Mais usadas, Usadas por último, Mais novas, A–Z (guardada no navegador). Cada vez que um efeito é aplicado conta um uso; o cartão mostra "3×". Nas minhas animações/movimentos o uso fica no item (vai para a conta e para o arquivo); nos prontos, no navegador. |
-| Renomear | Botão **✎** nos cartões de Minhas animações e Meus movimentos. |
+| Renomear | Nos cartões de Minhas animações e Meus movimentos (hoje pelo menu **⋯**). |
 
 Também: a biblioteca da equipe saiu do editor (ver acima).
 
+## Ideias para depois — feitas na v1.124
+
+| Ideia | Como ficou |
+|---|---|
+| Duplicar | Menu **⋯** (ou botão direito) nos cartões de Minhas animações e Meus movimentos → **Duplicar**: a cópia "… (cópia)" fica logo depois do original, com as mesmas etiquetas e sem a contagem de uso — para renomear, etiquetar ou aplicar e salvar uma variação. |
+| Desfazer ao apagar | Apagar (✕ ou menu) não pede mais confirmação: aparece a barra **"… apagada. Desfazer"** por 10 s, e o item volta no mesmo lugar, com etiquetas e contagem. |
+
+O menu **⋯** reúne Renomear, Duplicar, Etiquetas e Apagar (no lugar dos botões ✎ e 🏷); 🏷 aparece no cartão quando ele tem etiquetas.
+
 ## Ideias para depois
 
-- Duplicar uma animação salva para criar variações.
-- Desfazer ao apagar um item da biblioteca (hoje pede confirmação).
+- Pré-visualizar a animação maior (abrir o cartão em tela cheia) antes de aplicar.
+- Atalhos para aplicar as animações mais usadas (1–9) na camada selecionada.
