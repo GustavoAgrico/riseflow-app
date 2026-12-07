@@ -25,7 +25,7 @@ import { colorAdjFresh, normColorAdj } from '../colorAdj.js';
 import { keyZoomMoments } from '../../../shared/keyMoments.js';
 import { suggestSfx, SFX_STYLES } from '../../../shared/autoMoments.js';
 import { kineticPlan, KINETIC_THEMES, KINETIC_AMOUNT } from '../../../shared/kinetic.js';
-import { VSL_THEMES, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
+import { VSL_THEMES, vslPlan, vslEditorParts, restyleVslMedia, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
 import { explainerPlan, drawExplainer, EXPLAINER_FONT_FILES, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import PromptMotionStudio from './PromptMotionStudio.jsx';
 import MotionRefsPanel from './MotionRefsPanel.jsx';
@@ -4831,13 +4831,16 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   const vslCur = detectVslTheme(textLayers);
   const vslBar = hasVslProgress(textLayers);
   const setVslTheme = (id) => {
-    if (!vslCur || id === vslCur) return;
-    setTextLayers((all) => restyleVsl(all, vslCur, id));
+    if (vslCur && id !== vslCur) setTextLayers((all) => restyleVsl(all, vslCur, id));
+    // fundo e moldura da tela dividida (VSL montado no editor): troca o arquivo, sem gerar de novo
+    if (media.some((m) => m.vslPart)) setMedia((all) => restyleVslMedia(all, id).map((m) => (m.vslPart ? { ...m, previewUrl: elementUrl(m.element) } : m)));
+    if (VSL_THEMES[id]) setVslPick(id);
   };
   const toggleVslBar = (on) => {
     if (!on) { setTextLayers((all) => withoutVslProgress(all)); return; }
     const now = Date.now();
-    const bar = vslProgressLayers(dur, vslCur || 'roxo').map((l, i) => ({ key: `t${now}_p${i}`, ...l }));
+    const chapters = media.filter((m) => m.vslPart === 'frame').map((m) => Number(m.start));
+    const bar = vslProgressLayers(dur, vslCur || 'roxo', chapters).map((l, i) => ({ key: `t${now}_p${i}`, ...l, vsl: true }));
     // por cima de tudo: a barra vai no fim da lista (a ordem do desenho é a da lista)
     if (bar.length) setTextLayers((all) => [...withoutVslProgress(all), ...bar]);
   };
@@ -4859,7 +4862,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
         <input type="checkbox" data-vsl-progress checked={vslBar} onChange={(e) => toggleVslBar(e.target.checked)} />Barra de progresso no topo (segura a atenção até o fim)
       </label>
-      {vslCur && <div style={{ fontSize: 11, color: C.faint }}>Troca as cores e a fonte de destaque dos textos, formas e da barra. O fundo da tela dividida muda ao gerar o vídeo de novo.</div>}
+      {vslCur && <div style={{ fontSize: 11, color: C.faint }}>{media.some((m) => m.vslPart) ? 'Troca as cores e a fonte de destaque dos textos, formas e da barra, e o fundo e a moldura da tela dividida.' : 'Troca as cores e a fonte de destaque dos textos, formas e da barra. O fundo da tela dividida muda ao gerar o vídeo de novo.'}</div>}
     </div>
   ) : null;
   const textBlock = (
@@ -6249,11 +6252,64 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     setSegments((prev) => prev.map((sg) => (sg.words.some((w) => w.khid) ? { ...sg, words: sg.words.map((w) => (w.khid ? { ...w, hidden: false, khid: false } : w)) } : sg)));
     sayAuto(n ? `${n} cenas de motion tiradas (a legenda voltou)` : 'Não havia motion tipográfico.');
   }
-  // "Motion tipográfico" marcado no começo: o vídeo novo já abre com as cenas montadas
+  // ─── Reel VSL no editor: a câmera vira quadros-chave do vídeo, o fundo vai na faixa "por
+  // baixo" e a moldura do card por cima (shared/vslPlan.js → vslEditorParts) — a prévia é o
+  // vídeo final e tudo fica editável; trocar o estilo troca também o fundo, sem gerar de novo
+  const [vslPick, setVslPick] = useState(() => (VSL_THEMES[options?.vslTheme] ? options.vslTheme : 'roxo'));
+  const vslOn = media.some((m) => m.vslPart) || textLayers.some((l) => l.vsl);
+  const vslAr = (FMT_WH[aspectSel]?.[0] || vdim?.w || 1080) / (FMT_WH[aspectSel]?.[1] || vdim?.h || 1920);
+  const vslVertical = vslAr < 0.7;
+  function withoutVsl() {
+    setTextLayers((l) => l.filter((x) => !x.vsl));
+    setMedia((l) => l.filter((m) => !m.vslPart && !m.vslEl));
+    setSfxMoments((l) => l.filter((m) => !m.vsl));
+    setFxMoments((l) => l.filter((f) => !f.vsl));
+    setTransformKeys((k) => (k.some((x) => x.vsl) ? [] : k));
+    setSegments((prev) => prev.map((sg) => (sg.words.some((w) => w.vhid) ? { ...sg, words: sg.words.map((w) => (w.vhid ? { ...w, hidden: false, vhid: false } : w)) } : sg)));
+  }
+  function placeVsl(theme = vslPick) {
+    const id = VSL_THEMES[theme] ? theme : 'roxo';
+    const plan = vslPlan({ segments: smartSegments(), dur, aspect: vslAr, available: sfxAvailable(), theme: id });
+    if (!plan.splits.length && !plan.layers.length) { sayAuto('Não achei falas suficientes para o VSL (precisa de pelo menos alguns segundos de fala).'); return; }
+    const parts = vslEditorParts({ splits: plan.splits, punches: plan.punches, hook: plan.hook, theme: id, focus });
+    const now = Date.now();
+    withoutVsl();
+    setTextLayers((l) => [...l.filter((x) => !x.vsl), ...plan.layers.map((x, i) => ({ key: `t${now}_v${i}`, ...x, vsl: true }))]);
+    setMedia((prev) => {
+      const rest = prev.filter((m) => !m.vslPart && !m.vslEl);
+      const top = rest.reduce((a, m) => Math.max(a, Number(m.layer) || 0), 0) + 1;
+      const label = (e) => (e.vslPart === 'bg' ? 'VSL: fundo' : e.vslPart === 'frame' ? 'VSL: moldura do card' : `VSL: ${e.element}`);
+      const els = [...parts.media, ...plan.elements.map((e) => ({ ...e, vslEl: true }))].map((e, i) => ({
+        key: `v${now}_${i}`, filename: label(e), previewUrl: elementUrl(e.element),
+        srcDuration: 600, volume: 0, opacity: 1, blend: 'normal', offset: 0, fadeIn: 0, fadeOut: 0, px: 0.5, py: 0.5,
+        ...e, layer: e.under ? 0 : e.above ? top + 1 : top,
+      }));
+      return [...rest, ...els];
+    });
+    setTransformKeys(parts.keys.map((k) => ({ ...k, vsl: true })));
+    setFxMoments((l) => [...l.filter((f) => !f.vsl), ...parts.fx.map((f, i) => ({ key: `f${now}_v${i}`, ...f, vsl: true }))].sort((a, b) => a.start - b.start));
+    setSfxMoments((l) => {
+      const keepS = l.filter((m) => !m.vsl);
+      const add = plan.sfx.filter((m) => !keepS.some((x) => Math.abs(x.t - m.t) < 0.12)).map((m, i) => ({ key: `s${now}_v${i}`, t: m.t, type: m.type, volume: m.volume, vsl: true, why: m.why }));
+      return [...keepS, ...add].sort((a, b) => a.t - b.t);
+    });
+    // a legenda some nas telas divididas e nos letreiros (o texto já está na tela) e volta ao tirar
+    const hid = (w) => plan.hide.some((h) => (w.start + w.end) / 2 >= h.start && (w.start + w.end) / 2 <= h.end);
+    setSegments((prev) => prev.map((sg) => ({ ...sg, words: sg.words.map((w) => (!w.hidden && hid(w) ? { ...w, hidden: true, vhid: true } : w)) })));
+    if (laneHide.txt) setLaneHide((h) => ({ ...h, txt: false }));
+    setVslPick(id);
+    sayAuto(`Reel VSL montado: ${plan.splits.length} tela(s) dividida(s), ${plan.punches.length} punch(es)${plan.cta ? `, botão "${plan.cta.text}"` : ''} — dê play para ver; tudo é editável`);
+  }
+  function clearVsl() {
+    withoutVsl();
+    sayAuto('VSL tirado (a legenda e o enquadramento voltaram).');
+  }
+  // "Motion tipográfico" ou "Reel VSL" marcado no começo: o vídeo novo já abre com tudo montado
   const kinAutoRef = useRef(false);
   useEffect(() => {
     if (!restored || kinAutoRef.current) return;
     kinAutoRef.current = true;
+    if (options?.vsl === true && freshRef.current && !vslOn) { if (vslVertical) placeVsl(options.vslTheme); return; }
     if (options?.kinetic === true && freshRef.current && !textLayers.some((l) => l.smart)) placeKinetic();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restored]);
@@ -6357,6 +6413,21 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           ))}
         </div>
       )}
+    </div>
+  );
+  const vslCard = (
+    <div data-vsl-card style={{ ...autoCardStyle, marginBottom: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+        <b style={{ fontSize: 13.5 }}>🎬 Reel VSL</b>
+        <span style={{ fontSize: 11.5, color: C.faint }}>tela cheia ↔ tela dividida com card, letreiros, barra de progresso e botão no fim</span>
+      </div>
+      <span style={{ fontSize: 11, color: C.muted, lineHeight: 1.4 }}>Monta o VSL aqui mesmo: o vídeo ganha os movimentos de câmera (quadros-chave), o fundo e a moldura do card viram mídias, e os textos, sons e efeitos ficam todos editáveis. Só para vídeo vertical (9:16). Substitui os quadros-chave do vídeo principal.</span>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{Object.entries(VSL_THEMES).map(([id, th]) => chip(vslPick === id, () => { if (vslOn && id !== vslPick) setVslTheme(id); else setVslPick(id); }, th.label, `vsl-${id}`))}</div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <button type="button" data-vsl-place onClick={() => placeVsl(vslPick)} disabled={!vslVertical} style={{ ...miniBtn(true, !vslVertical) }}>{vslOn ? 'Refazer o VSL' : 'Montar o VSL'}</button>
+        {vslOn && <button type="button" data-vsl-clear onClick={clearVsl} style={{ ...miniBtn(false, false) }}>Tirar o VSL</button>}
+      </div>
+      {!vslVertical && <span style={{ fontSize: 11, color: C.faint }}>Mude o formato para Vertical 9:16 para montar o VSL.</span>}
     </div>
   );
   const autoMotionCard = (
@@ -9885,7 +9956,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           )}
 
           {tab === 'texto' && textBlock}
-          {tab === 'graficos' && <div style={{ display: 'grid', gap: 12 }}>{promptMotionCard}{autoMotionCard}{textBehindCard}{graficosBlock}</div>}
+          {tab === 'graficos' && <div style={{ display: 'grid', gap: 12 }}>{vslCard}{promptMotionCard}{autoMotionCard}{textBehindCard}{graficosBlock}</div>}
           {tab === 'propriedades' && propsBlockFn()}
 
           {tab === 'cor' && (

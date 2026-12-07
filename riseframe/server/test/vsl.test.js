@@ -241,3 +241,109 @@ test('VSL: ligar e desligar a barra de progresso no editor (sobrevive à limpeza
   assert.equal(vslProgressLayers(0.5).length, 0, 'vídeo curto demais: sem barra');
   assert.equal(detectVslTheme(withoutVslProgress(clean)), null);
 });
+
+test('VSL no editor: quadros-chave da câmera batem com a conta do FFmpeg em todo instante', async () => {
+  const { vslCameraKeys, VSL_SPLIT_SCALE, VSL_CARD, VSL_PUNCH } = await import('../../shared/vslPlan.js');
+  const { keyAt, cleanKeys } = await import('../../shared/transform.js');
+  const focus = { x: 0.46, y: 0.33 };
+  const keys = cleanKeys(vslCameraKeys({ splits: plan.splits, punches: plan.punches, focus }));
+  assert.ok(plan.splits.length >= 1 && keys.length >= 5);
+  // referência: as expressões de server/src/pipeline/vsl.js, em JS (W = H = 1 em frações)
+  const D = VSL_SWITCH;
+  const sm = (p) => { const q = Math.max(0, Math.min(1, p)); return q * q * (3 - 2 * q); };
+  const K = (t) => plan.splits.reduce((a, { start: s, end: e }) => a + sm((t - s) / D) * sm((e + D - t) / D), 0);
+  const P = (t) => VSL_PUNCH + plan.punches.reduce((a, p) => a + (t >= p.start && t <= p.end ? p.scale - VSL_PUNCH : 0), 0);
+  const S0 = VSL_SPLIT_SCALE;
+  const xS = Math.min(Math.max(0.5 - focus.x * S0, VSL_CARD.x + VSL_CARD.w - S0), VSL_CARD.x);
+  const yS = Math.min(Math.max(VSL_CARD.y + VSL_CARD.h * 0.4 - focus.y * S0, VSL_CARD.y + VSL_CARD.h - S0), VSL_CARD.y);
+  const ref = (t) => {
+    const k = K(t); const p = P(t); const S = p + (S0 - p) * k;
+    const cx = (focus.x * (1 - p) + p / 2) * (1 - k) + (xS + S0 / 2) * k;
+    const cy = (focus.y * (1 - p) + p / 2) * (1 - k) + (yS + S0 / 2) * k;
+    return { scale: S, x: cx - 0.5, y: cy - 0.5 };
+  };
+  const probe = [];
+  for (let t = 0; t <= 22; t += 0.05) probe.push(+t.toFixed(2));
+  // pula os instantes colados num punch seco (troca exatamente no quadro)
+  const nearEdge = (t) => plan.punches.some((p) => Math.abs(t - p.start) < 0.06 || Math.abs(t - p.end) < 0.06);
+  for (const t of probe.filter((t) => !nearEdge(t))) {
+    const a = keyAt(keys, t); const b = ref(t);
+    for (const pr of ['scale', 'x', 'y']) assert.ok(Math.abs(a[pr] - b[pr]) < 1e-3, `t ${t} ${pr}: ${a[pr]} × ${b[pr]}`);
+  }
+});
+
+test('VSL no editor: moldura e fundo por estilo, efeitos do gancho e troca de estilo das mídias', async () => {
+  const { vslEditorParts, restyleVslMedia, vslAssets, VSL_ASSET_IDS } = await import('../../shared/vslPlan.js');
+  const { elementFile } = await import('../src/pipeline/elements.js');
+  for (const id of VSL_ASSET_IDS) assert.ok(elementFile(id), `arquivo de ${id}`);
+  const p = vslEditorParts({ splits: plan.splits, punches: plan.punches, hook: plan.hook, theme: 'luxo' });
+  const frames = p.media.filter((m) => m.vslPart === 'frame');
+  const bgs = p.media.filter((m) => m.vslPart === 'bg');
+  assert.equal(frames.length, plan.splits.length);
+  assert.equal(bgs.length, plan.splits.length);
+  assert.ok(bgs.every((m) => m.under && m.element === 'backgrounds/vsl-luxo'));
+  assert.ok(frames.every((m) => !m.under && m.element === 'vsl/frame-luxo' && m.animIn === 'fade' && m.animDur === VSL_SWITCH));
+  frames.forEach((m, i) => { assert.equal(m.start, plan.splits[i].start); assert.ok(Math.abs(m.start + m.duration - plan.splits[i].end - VSL_SWITCH) < 0.002); });
+  assert.deepEqual(p.fx.map((f) => f.effect), ['bw', 'glitch']);
+  const back = restyleVslMedia([...p.media, { kind: 'image', mediaId: 'x' }], 'roxo');
+  assert.ok(back.filter((m) => m.vslPart === 'frame').every((m) => m.element === vslAssets('roxo').frame));
+  assert.ok(back.filter((m) => m.vslPart === 'bg').every((m) => m.element === 'backgrounds/vsl'));
+  assert.deepEqual(back[back.length - 1], { kind: 'image', mediaId: 'x' });
+});
+
+test('VSL: marcas de capítulo na barra de progresso (uma por tela dividida)', async () => {
+  const { isProgressTick, progressAt, vslProgressLayers } = await import('../../shared/vslPlan.js');
+  const ticks = plan.layers.filter(isProgressTick);
+  assert.equal(ticks.length, plan.splits.filter((s) => s.start > 0.3 && s.start < 21.7).length);
+  ticks.forEach((l, i) => assert.ok(Math.abs(l.x - plan.splits[i].start / 22) < 0.001));
+  assert.ok(Math.abs(progressAt(plan.layers, 11) - 0.5) < 0.03, 'as marcas não contam como preenchimento');
+  // desenhadas depois do preenchimento (ficam por cima)
+  const iFill = plan.layers.findLastIndex((l) => l.group === 'vsl-progresso' && !isProgressTick(l));
+  assert.ok(plan.layers.findIndex(isProgressTick) > iFill);
+  assert.equal(cleanTextLayers(ticks, Object.keys(CAPTION_FONTS), 400).length, ticks.length);
+  assert.equal(vslProgressLayers(20, 'roxo', [5, 12]).filter(isProgressTick).length, 2);
+});
+
+test('VSL no editor: o vídeo montado com quadros-chave + fundo + moldura sai igual à câmera do FFmpeg (pixels)', async () => {
+  const { vslCameraKeys, vslAssets } = await import('../../shared/vslPlan.js');
+  const { keyframesVf } = await import('../src/pipeline/motion.js');
+  const W = 180; const H = 320; const fps = 10; const T = 16;
+  const focus = { x: 0.5, y: 0.36 };
+  const splits = plan.splits.filter((s) => s.end + VSL_SWITCH < T);
+  const punches = plan.punches.filter((p) => p.end < T);
+  const A = vslAssets('roxo');
+  const imgs = ['-framerate', String(fps), '-loop', '1', '-t', String(T), '-i', elementFile(A.bg), '-framerate', String(fps), '-loop', '1', '-t', String(T), '-i', elementFile(A.frame)];
+  const src = ['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:d=${T}:r=${fps}`];
+  const raw = (graph) => {
+    const r = spawnSync(ffmpegPath, ['-v', 'error', ...src, ...imgs, '-filter_complex', graph, '-map', '[o]', '-t', String(T), '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1 << 28 });
+    assert.equal(r.status, 0, r.stderr.toString().slice(0, 600));
+    return r.stdout;
+  };
+  // 1) câmera do FFmpeg (auto)
+  // leve desfoque nos dois: compara o encaixe (card, moldura, punch), não o arredondamento de
+  // 1–3 px de cada filtro de escala
+  const a = raw(`${vslCameraParts({ W, H, splits, punches, hook: null, focus }).join(';')};[vout]gblur=sigma=3[o]`);
+  // 2) como o editor manda para o render: quadros-chave no vídeo (bordas transparentes), fundo
+  //    por baixo e a moldura por cima com fade de entrada/saída em cada tela dividida
+  const kf = keyframesVf(vslCameraKeys({ splits, punches, focus }), { width: W, height: H, fps }, { alpha: true });
+  const fr = splits.map((sp) => `fade=t=in:st=${sp.start}:d=${VSL_SWITCH}:alpha=1,fade=t=out:st=${sp.end}:d=${VSL_SWITCH}:alpha=1`);
+  const g = [`[0:v]eq=saturation=1.04:contrast=1.05:brightness=-0.015,format=rgba,${kf}[cam]`, `[1:v]scale=${W}:${H},setsar=1,format=rgba[bg]`, '[bg][cam]overlay=0:0:format=auto[base]',
+    `[2:v]scale=${W}:${H},format=rgba,split=${splits.length}${splits.map((_, i) => `[f${i}]`).join('')}`];
+  let last = '[base]';
+  splits.forEach((sp, i) => { g.push(`[f${i}]${fr[i]}[g${i}]`); const out = `[o${i}]`; g.push(`${last}[g${i}]overlay=0:0:format=auto${out}`); last = out; });
+  g.push(`${last}format=yuv420p,gblur=sigma=3[o]`);
+  const b = raw(g.join(';'));
+  const N = W * H;
+  assert.equal(a.length, b.length);
+  const diff = (t) => { const n = Math.round(t * fps); let s = 0; for (let i = n * N; i < (n + 1) * N; i++) s += Math.abs(a[i] - b[i]); return s / N; };
+  const mid = (sp) => (sp.start + sp.end) / 2;
+  // tela dividida e troca: o encaixe do card e da moldura; tela cheia e punch: o FFmpeg antigo
+  // arredonda a posição do punch (overlay em yuv420p, ~2–3 px neste tamanho), o editor não
+  const moments = [[mid(splits[0]), 5], [splits[0].start + VSL_SWITCH / 2, 5], [2.5, 10], ...punches.map((p) => [(p.start + p.end) / 2, 10]), [splits[0].end + 1.2, 10]];
+  const got = moments.map(([t, lim]) => [t, diff(t), lim]);
+  for (const [t, d, lim] of got) assert.ok(d < lim, `t ${t.toFixed(2)}: diferença média ${d.toFixed(2)} (${got.map(([x, y]) => `${x.toFixed(2)}:${y.toFixed(2)}`).join(' ')})`);
+  // e um erro de verdade (moldura fora do lugar) seria pego: sem a moldura a diferença explode
+  const noFrame = raw(`[0:v]eq=saturation=1.04:contrast=1.05:brightness=-0.015,format=rgba,${kf}[cam];[1:v]scale=${W}:${H},setsar=1,format=rgba[bg];[bg][cam]overlay=0:0:format=auto,format=yuv420p,gblur=sigma=3[o]`);
+  const n = Math.round(mid(splits[0]) * fps); let s2 = 0; for (let i = n * N; i < (n + 1) * N; i++) s2 += Math.abs(a[i] - noFrame[i]);
+  assert.ok(s2 / N > 12, `sem moldura: ${(s2 / N).toFixed(2)}`);
+});

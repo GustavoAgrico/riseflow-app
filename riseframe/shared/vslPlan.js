@@ -163,7 +163,7 @@ export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proo
   }
 
   // barra de progresso fina no topo (retenção): o vídeo todo
-  if (progress) progressLayers(layers, total, C);
+  if (progress) progressLayers(layers, total, C, splits.map((sp) => sp.start));
 
   let cta = null;
   if (ctaChunk) {
@@ -193,11 +193,12 @@ export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proo
  * pedaços que se desenham da esquerda um depois do outro (cada um ≤ 2,5 s, a revelação das formas
  * é linear) — juntos crescem sem parar do começo ao fim do vídeo.
  */
-export const VSL_PROGRESS = { y: 0.0065, h: 0.005, group: 'vsl-progresso' };
+export const VSL_PROGRESS = { y: 0.0065, h: 0.005, group: 'vsl-progresso', tickW: 0.004, tickH: 2.4 };
 const isProgress = (l) => l?.group === VSL_PROGRESS.group;
-function progressLayers(layers, total, C) {
+function progressLayers(layers, total, C, chapters = []) {
   const { y, h, group } = VSL_PROGRESS;
   if (total < 1) return;
+  const tickAt = (chapters || []).map(Number).filter((t) => t > 0.3 && t < total - 0.3);
   layers.push({ kind: 'shape', shape: 'rect', x: 0.5, y, w: 1, h, color: '#FFFFFF', opacity: 0.18, start: 0, end: r3(total), animIn: 'none', animOut: 'none', group });
   // cada pedaço cresce em g s e fica na tela até o fim do vídeo; a entrada vale no máximo metade
   // da camada, então perto do fim os pedaços encolhem (g ≤ metade do que falta) e nenhum passa
@@ -212,11 +213,18 @@ function progressLayers(layers, total, C) {
   }
   // o restinho (< 0,6 s) aparece inteiro no fim (camada de pelo menos 0,25 s)
   if (total - s0 > 0.001) piece(Math.min(s0, total - 0.25), total - s0, false);
+  // marcas dos capítulos (cada tela dividida): tracinhos claros por cima do trilho e do preenchimento
+  for (const t of tickAt) {
+    layers.push({ kind: 'shape', shape: 'rect', x: r3(t / total), y, w: VSL_PROGRESS.tickW, h: r3(h * VSL_PROGRESS.tickH), color: '#FFFFFF', opacity: 0.85,
+      start: 0, end: r3(total), animIn: 'none', animOut: 'none', group });
+  }
 }
+/** É uma marca de capítulo da barra (mais alta que a barra)? Puro. */
+export const isProgressTick = (l) => l?.group === VSL_PROGRESS.group && Math.abs(Number(l.h) - VSL_PROGRESS.h) > 1e-4;
 /** As camadas da barra de progresso para um vídeo de `total` s no estilo `theme` (editor). Puro. */
-export function vslProgressLayers(total, theme = 'roxo') {
+export function vslProgressLayers(total, theme = 'roxo', chapters = []) {
   const layers = [];
-  progressLayers(layers, Number(total) || 0, vslTheme(theme));
+  progressLayers(layers, Number(total) || 0, vslTheme(theme), chapters);
   return layers;
 }
 /** Tem a barra de progresso do VSL? Tira a barra das camadas. Puros. */
@@ -226,7 +234,7 @@ export const withoutVslProgress = (layers) => (layers || []).filter((l) => !isPr
 export function progressAt(layers, t) {
   let w = 0;
   for (const l of layers) {
-    if (!isProgress(l) || l.w >= 0.999 || t < l.start) continue;
+    if (!isProgress(l) || l.w >= 0.999 || isProgressTick(l) || t < l.start) continue;
     const p = l.reveal ? Math.max(0, Math.min(1, (t - l.start) / Math.min(Number(l.animInDur), (l.end - l.start) / 2))) : 1;
     w += (l.w - 0.001) * p;
   }
@@ -267,6 +275,77 @@ export function restyleVsl(layers, from, to) {
     if (wasAccent && A.accent && !B.accent && l.font === A.accent.font) Object.assign(n, { font: 'inter', fontStyle: '900', tracking: -20 });
     return n;
   });
+}
+
+// ── VSL dentro do editor: a câmera vira recursos que o editor já tem ────────────────────
+// (quadros-chave do vídeo principal, fundo na faixa "por baixo", moldura como imagem por cima e
+// efeitos de vídeo no gancho) — assim a prévia é o vídeo final e tudo fica editável.
+export const VSL_SPLIT_SCALE = 0.96; // escala do vídeo dentro do card
+/** Arquivos do fundo e da moldura de cada estilo (já recoloridos, em server/assets/elements). */
+export function vslAssets(theme) {
+  const id = VSL_THEMES[theme] && theme !== 'roxo' ? theme : '';
+  return { bg: id ? `backgrounds/vsl-${id}` : 'backgrounds/vsl', frame: id ? `vsl/frame-${id}` : 'vsl/frame' };
+}
+/** Todos os ids desses arquivos (lista de elementos permitidos no servidor). */
+export const VSL_ASSET_IDS = Object.keys(VSL_THEMES).flatMap((id) => Object.values(vslAssets(id)));
+
+const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+const r4 = (v) => +Number(v).toFixed(4);
+/**
+ * Câmera do VSL como quadros-chave do vídeo principal (escala em torno do centro + deslocamento
+ * em fração da tela, como `shared/transform.js`): tela cheia com punch a partir do rosto, punch
+ * seco nas frases de impacto (Manter) e a troca suave de 0,45 s para o vídeo dentro do card.
+ * A mesma conta do FFmpeg (`server/src/pipeline/vsl.js`). Puro.
+ */
+export function vslCameraKeys({ splits = [], punches = [], focus = null } = {}) {
+  const fx = clampN(focus?.x ?? 0.5, 0.15, 0.85);
+  const fy = clampN(focus?.y ?? 0.36, 0.15, 0.7);
+  const full = (P) => ({ scale: r4(P), x: r4((fx - 0.5) * (1 - P)), y: r4((fy - 0.5) * (1 - P)), rot: 0 });
+  const S = VSL_SPLIT_SCALE;
+  const { x: cx, y: cy, w: cw, h: ch } = VSL_CARD;
+  const xS = clampN(0.5 - fx * S, cx + cw - S, cx);
+  const yS = clampN(cy + ch * 0.4 - fy * S, cy + ch - S, cy);
+  const split = { scale: S, x: r4(xS + S / 2 - 0.5), y: r4(yS + S / 2 - 0.5), rot: 0 };
+  const D = VSL_SWITCH;
+  const keys = [{ t: 0, ...full(VSL_PUNCH), hold: true }];
+  const items = [...splits.map((sp) => ({ ...sp, split: true })), ...punches].sort((a, b) => a.start - b.start);
+  for (const it of items) {
+    const a = r3(it.start);
+    const b = r3(it.end);
+    if (a <= (keys[keys.length - 1].t) + 0.02) continue; // encavalado com o anterior: fica de fora
+    if (it.split) {
+      keys.push({ t: a, ...full(VSL_PUNCH), eo: true }, { t: r3(a + D), ...split, ei: true, hold: true }, { t: b, ...split, eo: true }, { t: r3(b + D), ...full(VSL_PUNCH), ei: true, hold: true });
+    } else {
+      keys.push({ t: a, ...full(it.scale || VSL_PUNCH), hold: true }, { t: b, ...full(VSL_PUNCH), hold: true });
+    }
+  }
+  return keys;
+}
+
+/**
+ * Tudo da câmera do VSL para o editor: quadros-chave, mídias (fundo por baixo e moldura por
+ * cima em cada tela dividida, com a troca em fade) e efeitos do gancho (preto e branco + glitch).
+ * As mídias levam `vslPart` ('bg' | 'frame') para trocar o estilo depois. Puro.
+ */
+export function vslEditorParts({ splits = [], punches = [], hook = null, theme = 'roxo', focus = null } = {}) {
+  const A = vslAssets(theme);
+  const D = VSL_SWITCH;
+  const keys = vslCameraKeys({ splits, punches, focus });
+  const media = [];
+  for (const sp of splits) {
+    const len = r3(sp.end + D - sp.start);
+    media.push({ kind: 'image', element: A.bg, vslPart: 'bg', mode: 'pip', cx: 0.5, cy: 0.5, scale: 1, under: true, layer: 0,
+      start: r3(Math.max(0, sp.start - 0.05)), duration: r3(len + 0.1), animIn: 'none', animOut: 'none', opacity: 1, volume: 0 });
+    media.push({ kind: 'image', element: A.frame, vslPart: 'frame', mode: 'pip', cx: 0.5, cy: 0.5, scale: 1,
+      start: r3(sp.start), duration: len, animIn: 'fade', animOut: 'fade', animDur: D, opacity: 1, volume: 0 });
+  }
+  const fx = hook?.end ? [{ start: 0, end: r3(hook.end), effect: 'bw' }, { start: r3(hook.end), end: r3(hook.end + 0.22), effect: 'glitch' }] : [];
+  return { keys, media, fx };
+}
+/** Troca o fundo e a moldura das mídias do VSL para outro estilo. Puro. */
+export function restyleVslMedia(media, to) {
+  const A = vslAssets(to);
+  return (media || []).map((m) => (m?.vslPart === 'bg' ? { ...m, element: A.bg } : m?.vslPart === 'frame' ? { ...m, element: A.frame } : m));
 }
 
 /** HUD de filmadora no gancho: cantos, REC piscando e o contador de tempo. */

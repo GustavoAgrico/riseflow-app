@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.129)
+# Avaliação de motion e interações do editor (v1.113 → v1.130)
 
 ## O que o editor já tinha
 
@@ -176,7 +176,14 @@ O menu **⋯** reúne Renomear, Duplicar, Etiquetas e Apagar (no lugar dos botõ
 | Barra de progresso no topo | O VSL já sai com uma barra fina no topo: trilho claro e preenchimento na cor de destaque, que cresce sem parar do começo ao fim (pedaços que se desenham da esquerda, um depois do outro, sem passar do fim do vídeo). Conferido pela conta (`progressAt`) e pela prévia (`shapeFrame`). |
 | Trocar o estilo do VSL no editor | Na aba **Texto** aparece **Estilo do VSL** quando o projeto tem um VSL (`detectVslTheme`): um clique recolore textos, formas, botão e barra no novo tema e troca a fonte de destaque (Garamond itálico no luxo) — `restyleVsl`, com desfazer. Ali também se liga/desliga a barra de progresso. O fundo da tela dividida muda ao gerar o vídeo de novo. |
 
+## Ideias para depois — feitas na v1.130
+
+| Ideia | Como ficou |
+|---|---|
+| VSL montado no editor (e o fundo trocado sem gerar de novo) | Antes, ao abrir um VSL pronto na timeline, o editor abria o vídeo original sem nada do VSL — o painel "Estilo do VSL" não aparecia para ninguém. Agora a aba **Gráficos** tem o card **🎬 Reel VSL** (Montar / Refazer / Tirar, com os 5 estilos), e o vídeo criado como VSL já abre montado. A câmera vira **quadros-chave do vídeo principal** (`vslCameraKeys`: punch a partir do rosto, punch seco em "Manter", troca suave de 0,45 s), o **fundo** vai na faixa "por baixo", a **moldura do card** entra por cima com fade em cada tela dividida e o gancho ganha preto e branco + glitch (`vslEditorParts`). Trocar o estilo troca também o fundo e a moldura (arquivos já recoloridos por estilo, `vslAssets`). A prévia é o vídeo final; conferido pelos pixels do vídeo exportado (`server/test/vslEditor.test.js`). A câmera do VSL automático passou a mover o centro do vídeo em linha reta na troca — a mesma conta dos quadros-chave (testada instante a instante). |
+| Marcas de capítulo na barra | Cada tela dividida vira um tracinho claro na barra de progresso, por cima do preenchimento (também ao religar a barra no editor). |
+
 ## Ideias para depois
 
-- VSL: trocar também o fundo da tela dividida no editor (sem gerar de novo).
-- VSL: barra de progresso com marcas nos capítulos (cada tela dividida vira um tracinho).
+- VSL no editor: prints de prova (perfil, resultados) no painel de cima, como no automático.
+- VSL no editor: detectar o rosto do vídeo para a posição do card (hoje usa o foco do Enquadramento).

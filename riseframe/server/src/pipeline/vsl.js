@@ -6,12 +6,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runFfmpeg, x264Fast } from './ffmpeg.js';
 import { elementFile, ELEMENTS_DIR } from './elements.js';
-import { VSL_CARD, VSL_PUNCH, VSL_SWITCH, vslTheme } from '../../../shared/vslPlan.js';
+import { VSL_CARD, VSL_PUNCH, VSL_SWITCH, VSL_SPLIT_SCALE as SPLIT_SCALE, vslTheme } from '../../../shared/vslPlan.js';
 import { log } from '../logger.js';
 
 const f3 = (n) => Number(n).toFixed(3);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const SPLIT_SCALE = 0.96; // escala do vídeo dentro do card
 
 /** Quanto a tela está dividida (0 = tela cheia, 1 = dividida) no tempo t, com curva suave. */
 export function splitAmountExpr(splits, D = VSL_SWITCH) {
@@ -51,11 +50,13 @@ export function vslCameraParts({ W, H, splits = [], punches = [], hook = null, f
   const vh = H * SPLIT_SCALE;
   const xS = clamp(W / 2 - fx * vw, cx1 - vw, cx0);
   const yS = clamp(cy0 + VSL_CARD.h * H * 0.4 - fy * vh, cy1 - vh, cy0);
-  // tela cheia: o punch cresce a partir do rosto (o quadro continua coberto)
-  const xA = `${f3(fx * W)}*(1-${S})`;
-  const yA = `${f3(fy * H)}*(1-${S})`;
-  const X = `(${xA})*(1-${K})+${f3(xS)}*${K}`;
-  const Y = `(${yA})*(1-${K})+${f3(yS)}*${K}`;
+  // tela cheia: o punch cresce a partir do rosto (o quadro continua coberto). Na troca, o
+  // CENTRO do vídeo anda em linha reta entre os dois lugares (igual aos quadros-chave do editor,
+  // vslCameraKeys) e a escala muda junto
+  const cxA = `(${f3(fx * W)}*(1-${P})+${P}*${f3(W / 2)})`;
+  const cyA = `(${f3(fy * H)}*(1-${P})+${P}*${f3(H / 2)})`;
+  const X = `${cxA}*(1-${K})+${f3(xS + vw / 2)}*${K}-${S}*${f3(W / 2)}`;
+  const Y = `${cyA}*(1-${K})+${f3(yS + vh / 2)}*${K}-${S}*${f3(H / 2)}`;
   const look = ['eq=saturation=1.04:contrast=1.05:brightness=-0.015'];
   if (hook?.end) {
     const h = f3(hook.end);
