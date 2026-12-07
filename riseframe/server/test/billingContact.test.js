@@ -27,7 +27,6 @@ contact.__setDnsResolver({
 config.billing.payment = 'pix-links';
 config.billing.pixLinks = { basico: 'https://banco/basico', pro: 'https://banco/pro', premium: 'https://banco/premium' };
 config.billing.adminEmails = ['dono@riseframe.test'];
-config.billing.whatsapp = { url: '', key: '', sessionUserId: '' };
 // E-mail pelo Resend (falso): guarda o que seria enviado.
 config.auth.resendKey = 're_teste';
 config.auth.emailFrom = 'Riseframe <nao-responda@riseframe.test>';

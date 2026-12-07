@@ -7,7 +7,7 @@ import { cloudSave, onCloudReload } from '../cloudSync.js';
 import { findById, findByEmail, listUsers } from './store.js';
 import { pixBrCode, pixTxid } from '../../../shared/pixBrCode.js';
 import { signLink } from './tokens.js';
-import { emailHtml, notifyAdmins, notifyUser, waLink, whatsappReady } from './notify.js';
+import { emailHtml, notifyAdmins, notifyUser, waLink } from './notify.js';
 import { checkEmail, checkEmailCode, checkPhone, formatPhone, newEmailCode } from './contact.js';
 import { canEmailCustomers, sendMail } from './email.js';
 
@@ -875,7 +875,7 @@ function notifyClaim(claim, item) {
   // porque antivírus e o próprio Gmail visitam links de e-mail sozinhos).
   const confirmUrl = `${apiUrl()}/api/billing/pix/email-action?t=${signLink({ c: id }, 14 * 86400)}`;
   const text = `Riseframe: ${claim.name || contactEmail} avisou que pagou o Pix do ${itemLabel(kind, item)} (${brl(item.priceCents)}). Confira no banco e confirme: ${confirmUrl}`;
-  claim.notice = { at: new Date().toISOString(), email: [], whatsapp: null, sending: true };
+  claim.notice = { at: new Date().toISOString(), email: [], sending: true };
   return notifyAdmins({
     subject: `Pix a confirmar: ${itemLabel(kind, item)} — ${brl(item.priceCents)}`,
     text,
@@ -886,7 +886,7 @@ function notifyClaim(claim, item) {
     ], { label: 'Confirmar pagamento', url: confirmUrl }),
   })
     .then((r) => {
-      claim.notice = { at: new Date().toISOString(), email: r.email, whatsapp: r.whatsapp };
+      claim.notice = { at: new Date().toISOString(), email: r.email };
       const failed = r.email.filter((m) => !m.ok);
       if (!r.email.length) log.warn(`aviso do Pix ${id}: nenhum e-mail de admin (defina ADMIN_EMAILS)`);
       else if (failed.length) log.warn(`aviso do Pix ${id} não chegou por e-mail: ${failed.map((m) => `${m.to.split('@')[0].slice(0, 3)}…: ${m.error || 'sem envio configurado'}`).join('; ')}`);
@@ -995,7 +995,7 @@ export async function adminGrant({ email, kind = 'plan', itemId }, admin) {
 }
 
 /**
- * Lembretes de vencimento do plano (e-mail + WhatsApp): `reminderDays` dias antes e no
+ * Lembretes de vencimento do plano (por e-mail): `reminderDays` dias antes e no
  * dia. Cada lembrete sai uma vez por período. Só manda entre 8h e 21h (horário de Brasília).
  */
 export async function sendReminders({ now = Date.now(), force = false } = {}) {
@@ -1037,7 +1037,7 @@ export async function sendReminders({ now = Date.now(), force = false } = {}) {
     );
     e.reminded[key] = new Date(now).toISOString();
     sent.push({ userId, mark, ...r });
-    log.info(`lembrete de vencimento (${when}) para ${u.email}: e-mail ${r.email ? 'ok' : 'não'}, WhatsApp ${r.whatsapp ? 'ok' : 'não'}`);
+    log.info(`lembrete de vencimento (${when}) para ${u.email}: e-mail ${r.email ? 'ok' : 'não'}`);
   }
   persist();
   return sent;

@@ -15,17 +15,20 @@ contact.__setDnsResolver({ mx: async () => [{ exchange: 'mx.test', priority: 10 
 
 config.billing.payment = 'pix-links';
 config.billing.pixLinks = { basico: 'https://banco/basico', pro: 'https://banco/pro', premium: 'https://banco/premium' };
-config.billing.whatsapp = { url: 'https://wa.test', key: 'k', sessionUserId: 'sess' };
 config.billing.adminEmails = [];
 config.auth.appUrl = 'https://riseframe.test';
-
-// WhatsApp falso: guarda as mensagens enviadas.
+// E-mail pelo Resend (falso): guarda o que seria enviado. O Riseframe não manda WhatsApp
+// sozinho (é independente do RiseFlow) — qualquer outra chamada de rede falha o teste.
+config.auth.resendKey = 're_teste';
+config.auth.emailFrom = 'Riseframe <onboarding@resend.dev>'; // remetente de teste: sem código de confirmação
 const whats = [];
+const other = [];
 globalThis.fetch = async (url, init) => {
-  if (String(url).startsWith('https://wa.test/send/text')) {
+  if (String(url) === 'https://api.resend.com/emails') {
     whats.push(JSON.parse(init.body));
-    return new Response('{}', { status: 200 });
+    return new Response('{"id":"x"}', { status: 200 });
   }
+  other.push(String(url));
   return new Response('{}', { status: 404 });
 };
 
@@ -54,7 +57,9 @@ test('"Já paguei" cria aviso pendente (sem duplicar) e o plano só vale depois 
   assert.match(billing.listClaims().pending[0].waLink, /^https:\/\/wa\.me\/5511988887777/);
 
   const r = await billing.approveClaim(c1.id, admin);
-  assert.equal(r.sent.whatsapp, true);
+  assert.equal(r.sent.email, true);
+  assert.equal(r.sent.whatsapp, undefined, 'não envia WhatsApp automático');
+  assert.deepEqual(other, [], 'nenhuma chamada a servidor de WhatsApp (nem do RiseFlow)');
   st = billing.billingStatus(u);
   assert.equal(st.plan.id, 'pro');
   assert.equal(st.plan.credits, 1000);
@@ -62,7 +67,7 @@ test('"Já paguei" cria aviso pendente (sem duplicar) e o plano só vale depois 
   assert.ok(days > 29.9 && days <= 30, 'vale 30 dias');
   assert.equal(st.claims.length, 0);
   assert.match(whats.at(-1).text, /plano Pro está ativo até/);
-  assert.equal(whats.at(-1).userId, 'sess');
+  assert.deepEqual(whats.at(-1).to, ['cliente@example.com']);
   await assert.rejects(billing.approveClaim(c1.id, admin), /já foi decidido/);
 });
 

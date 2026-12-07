@@ -41,7 +41,7 @@ export default function AdminPayments({ plans }) {
     run('load', adminClaims);
   }, []);
 
-  const sentText = (s) => (s ? ` Aviso ao cliente: e-mail ${s.email ? 'enviado' : 'não enviado'}, WhatsApp ${s.whatsapp ? 'enviado' : 'não enviado'}.` : '');
+  const sentText = (s) => (s ? ` Aviso ao cliente: e-mail ${s.email ? 'enviado' : 'não enviado'}.` : '');
 
   return (
     <div style={glass({ padding: 22, marginBottom: 28, borderColor: `${C.orange}55` })}>

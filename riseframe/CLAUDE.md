@@ -20,8 +20,9 @@ Ao trabalhar no Riseframe:
   atendente de IA do RiseFlow. O Riseframe tem as próprias contas, equipes, bibliotecas e API.
 - "Equipe" no Riseframe é a **biblioteca de animações da equipe** (convite por código,
   `server/src/teamLibraryStore.js`) — não tem relação com a equipe/agentes do CRM.
-- A única ligação existente com o RiseFlow é **opcional**: avisos de pagamento por WhatsApp
-  pelo servidor Baileys (`WHATSAPP_API_URL`, `server/src/auth/notify.js`). Não crie outras.
+- **Não há nenhuma ligação com o RiseFlow.** Avisos aos clientes saem só por e-mail; WhatsApp
+  é manual (links wa.me no painel do admin). Não ligue o editor ao servidor Baileys, à API ou
+  ao Supabase do CRM.
 
 ## Estrutura
 
