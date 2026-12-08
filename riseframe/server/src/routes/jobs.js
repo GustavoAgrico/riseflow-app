@@ -27,7 +27,7 @@ import { preciseRemovals, audioAnalysis, detectNoises } from '../pipeline/cutRef
 import { CLIP_GOALS } from '../pipeline/clipSelect.js';
 import { sanitizeHeadline, sanitizeCover, makeCover } from '../pipeline/headline.js';
 import { outputTarget, cleanFitRanges } from '../pipeline/render.js';
-import { brollCandidates, resolveSource, googleConfig, googleReady, download } from '../pipeline/broll.js';
+import { brollCandidates, sortByRelevance, resolveSource, googleConfig, googleReady, download } from '../pipeline/broll.js';
 import { detectFaces, detectFacesAtUrl, isPublicUrl } from '../pipeline/brollFaces.js';
 import { freesoundKey, searchFreesound, searchOpenverse, okSfxUrl, onlineSfxFile, isSoundza, knownSoundza, searchSoundza, soundzaKey } from '../pipeline/sfxOnline.js';
 import { sanitizeColorAdjust, colorFilter, manualAdjustVf, fastColorChain } from '../pipeline/color.js';
@@ -1161,7 +1161,9 @@ jobsRouter.post('/broll/plan', requireAuth, requireVerified, async (req, res) =>
         targetH: meta.height || 1920,
         limit: src === 'mix' ? 9 : 8, unrestricted: google.unrestricted,
       });
-      out.push({ start: m.start, end: m.end, term: m.term || m.query, query: m.query, candidates, ...(m.entity ? { entity: m.entity, entityKind: m.entityKind } : {}) });
+      // os mais coerentes com a busca primeiro (o 1º já vem escolhido na revisão)
+      const sorted = m.entity ? candidates : sortByRelevance(candidates, m.query);
+      out.push({ start: m.start, end: m.end, term: m.term || m.query, query: m.query, candidates: sorted, ...(m.entity ? { entity: m.entity, entityKind: m.entityKind } : {}) });
     }
     res.json({ source: src, moments: out });
   } catch (err) {

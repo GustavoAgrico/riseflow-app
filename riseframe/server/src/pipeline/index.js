@@ -37,7 +37,7 @@ import { kineticPlan } from '../../../shared/kinetic.js';
 import { elementFile } from './elements.js';
 import { explainerPlan, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import { explainerLayers } from './motionRender.js';
-import { vslPlan, vslProofMedia } from '../../../shared/vslPlan.js';
+import { vslPlan, vslProofMedia, brollOutsideVsl } from '../../../shared/vslPlan.js';
 import { applyVslCamera } from './vsl.js';
 import { averageSubjectCenter } from './reframe.js';
 import { cleanTextLayers } from '../../../shared/textLayers.js';
@@ -764,7 +764,19 @@ export async function runPipeline(job, onUpdate = () => {}) {
     // Google "sumiam" com o motion ligado). Pede momentos a mais e fica com os de fora das cenas.
     const scenes = Array.isArray(options.motionScenes) ? options.motionScenes : [];
     const brollMax = options.brollMax ?? 6;
-    analysis = await analyze(transcript, meta, { ...options, ...(scenes.length ? { brollMax: brollMax + scenes.length } : {}), _jobId: job.id });
+    // VSL: o B-roll não entra nas telas divididas nem no gancho (ficaria dentro do card) —
+    // pede momentos a mais e fica com os da tela cheia
+    const extra = scenes.length + (vsl ? vsl.splits.length + 1 : 0);
+    analysis = await analyze(transcript, meta, { ...options, ...(extra ? { brollMax: brollMax + extra } : {}), _jobId: job.id });
+    if (vsl && Array.isArray(analysis.brollMoments)) {
+      const before = analysis.brollMoments.length;
+      analysis.brollMoments = brollOutsideVsl(analysis.brollMoments, vsl).slice(0, brollMax + scenes.length);
+      if (before !== analysis.brollMoments.length) log.info(`VSL: ${before - analysis.brollMoments.length} momento(s) de B-roll fora das telas divididas e do gancho`);
+    }
+    if (vsl && Array.isArray(options.brollPlan) && options.brollPlan.length) {
+      const keep = new Set(brollOutsideVsl(options.brollPlan, vsl));
+      options.brollPlan = options.brollPlan.map((p) => (keep.has(p) ? p : { ...p, remove: true }));
+    }
     if (scenes.length && Array.isArray(analysis.brollMoments)) {
       // motion cobrindo quase tudo: em vez de sumir com o B-roll, abre espaço nas cenas para ele
       const fit = fitBrollWithScenes(analysis.brollMoments, scenes, brollMax);
@@ -908,6 +920,14 @@ export async function runPipeline(job, onUpdate = () => {}) {
   }
   if (motionAfterAspect) await runMotion();
 
+  // VSL: o rosto é achado no vídeo ANTES do B-roll (com o B-roll na tela, o rastreador achava
+  // o rosto no lugar errado e o card cortava a cabeça) — só o rosto, com o tamanho dele
+  let vslFocus = null;
+  if (has('vsl') && vsl) {
+    const s = await averageSubjectCenter(input).catch(() => null);
+    vslFocus = s?.face ? { ...s.face, source: 'face' } : s ? { x: s.x, y: s.y, source: s.source } : null;
+  }
+
   // 6. B-roll
   let brollWindows = []; // momentos do B-roll em tela dividida (timeline deste vídeo) — a legenda centraliza neles
   if (has('broll')) {
@@ -949,7 +969,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
   // 5y. Reel VSL: câmera (punch, tela dividida com o card, gancho com glitch), no formato final.
   if (has('vsl') && vsl) {
     const st = enter('vsl');
-    const focus = await averageSubjectCenter(input).catch(() => null);
+    const focus = vslFocus;
     const r = await applyVslCamera(input, work, meta, vsl, focus, st.onProgress);
     input = r.output;
     st.record({ splits: vsl.splits.length, focus: focus ? focus.source : 'centro' });

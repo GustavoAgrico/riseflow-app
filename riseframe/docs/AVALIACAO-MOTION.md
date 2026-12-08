@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.132)
+# Avaliação de motion e interações do editor (v1.113 → v1.133)
 
 ## O que o editor já tinha
 
@@ -197,7 +197,16 @@ O menu **⋯** reúne Renomear, Duplicar, Etiquetas e Apagar (no lugar dos botõ
 | Arrastar a pessoa dentro do card | No card **Reel VSL**, **Pessoa no card** mostra o card com o quadro do vídeo: arraste e só as telas divididas mudam (a tela cheia e o punch continuam iguais), sem refazer nada e sem deixar borda no card (`nudgeVslSplit`, `vslSplitBounds`). **Todas as telas divididas** ou **Só esta** (a do playhead; ao arrastar fora de uma, o playhead vai para a 1ª). |
 | Escolher a tela de cada print | Com o VSL montado, cada print ganha um seletor **automático / tela 1 (0:03) / tela 2…**; **Refazer o VSL** coloca cada um onde pediu e os automáticos nas melhores telas que sobraram (`vslPlan({ proofSplits })`; cada vaga leva o número do print, `slot.proof`). |
 
+## Ajustes pedidos no VSL (v1.133)
+
+| Pedido | Como ficou |
+|---|---|
+| Sem B-roll dentro do card | O B-roll entrava antes da câmera do VSL, que encolhia o quadro inteiro (com o B-roll) para dentro do card. Agora, no VSL, os momentos de B-roll que caem numa tela dividida (com a troca e uma folga) ou no gancho saem do plano (`brollOutsideVsl`) — o B-roll fica só na tela cheia. No editor, a revisão do B-roll já começa com esses momentos desligados. |
+| Enquadrar só a pessoa, melhor | O rosto é achado no vídeo de ANTES do B-roll e só o rosto conta (não o movimento). O zoom no card segue o tamanho do rosto: a cabeça ocupa ~30 % da altura do card, a 40 % do topo (`vslSplitScale`, igual no automático e no editor). |
+| Imagens coerentes | Os resultados dos bancos agora trazem a descrição (nome do vídeo na URL do Pexels, texto da foto, etiquetas do Pixabay, título da Wikimedia/Google). Entra o que mais combina com a busca; do Pexels/Pixabay, o que não tem nenhuma palavra em comum sai — melhor sem B-roll do que uma imagem aleatória (`rankByRelevance`). Na revisão, os mais coerentes vêm primeiro. |
+| Tirar a linha de cima | A barra de progresso vem desligada; liga na aba Texto → Estilo do VSL, se quiser. |
+
 ## Ideias para depois
 
 - VSL no editor: guardar os prints e as escolhas de tela no projeto (hoje ficam na sessão do editor).
-- VSL: a pessoa no card também por tela dividida direto no palco (arrastando no próprio vídeo).
+- B-roll: a IA conferir a miniatura de cada candidato antes de usar (coerência pela imagem, não só pela descrição).
