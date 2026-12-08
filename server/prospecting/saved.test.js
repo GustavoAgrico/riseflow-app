@@ -8,6 +8,8 @@ describe('Meus leads — chave e linha', () => {
   it('chave: CNPJ > lugar do Maps > telefone > nome+cidade', () => {
     expect(S.leadKey({ cnpj: '11.222.333/0001-81', phone: '11999990000' })).toBe('cnpj:11222333000181')
     expect(S.leadKey({ placeId: 'ChIJ123', phone: '11999990000' })).toBe('place:ChIJ123')
+    expect(S.leadKey({ igUsername: '@Clinica.Bella', phone: '11999990000' })).toBe('ig:clinica.bella') // Instagram: o @ é a chave estável
+    expect(S.toRow({ name: 'x', igUsername: 'x' }, { source: 'instagram' }).source).toBe('instagram')
     expect(S.leadKey({ phone: '(11) 99999-0000' })).toBe('phone:5511999990000')
     expect(S.leadKey({ name: 'Clínica  Sorriso', city: 'São Paulo' })).toBe('name:clinica sorriso|sao paulo')
     expect(S.leadKey({})).toBeNull()

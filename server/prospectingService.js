@@ -72,12 +72,13 @@ async function importLeads(userId, leadsIn, { call = false, source = 'google_map
 
     const str = (v, n = 300) => (v == null || v === '' ? null : String(v).slice(0, n))
     const tier = ['A', 'B', 'C'].includes(l.tier) ? l.tier : null
-    const tags = [source === 'lista' ? 'Prospect Lista' : source === 'cnpj' ? 'Prospect CNPJ' : 'Prospect Maps', ...(tier ? [`Tier ${tier}`] : [])]
+    const tags = [source === 'lista' ? 'Prospect Lista' : source === 'cnpj' ? 'Prospect CNPJ' : source === 'instagram' ? 'Prospect Instagram' : 'Prospect Maps', ...(tier ? [`Tier ${tier}`] : [])]
     const email = str(l.email, 120) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(l.email) ? String(l.email).toLowerCase() : null
     const client = await insertClient(
       { user_id: userId, name, company: name, phone: phone.slice(1), stage: 'lead', status: 'active', tags, value: 0, ...(email ? { email } : {}) },
       {
-        source,
+        // Lead achado no Instagram pela Prospecção ≠ quem chegou pelo Direct: origem própria (relatório de crescimento conta como prospecção).
+        source: source === 'instagram' ? 'prospeccao_instagram' : source,
         source_meta: {
           category: str(l.category, 120), address: str(l.address), city: str(l.city, 120), state: str(l.state, 60),
           website: str(l.website), rating: l.rating ?? null, reviews: l.reviews ?? null,

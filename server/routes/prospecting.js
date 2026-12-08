@@ -21,6 +21,8 @@
 //   Abordagem (Fase 4): GET /outreach?status · GET /outreach/summary · PUT /outreach/settings · POST /outreach/prepare { ids | leads }
 //     PATCH /outreach/:id { message } · POST /outreach/approve|cancel|retry { ids }
 //   Busca automática do Pino: GET /watches · POST /watches · PATCH|DELETE /watches/:id · POST /watches/:id/run
+//   Instagram (API oficial, conta conectada em Integrações): GET /instagram/status → conectado, @, hashtags usadas na semana (limite 30)
+//     POST /instagram/hashtag { hashtag, kind: recent|top } → posts + @perfis citados · POST /instagram/profile { usernames | username } → perfis com nota A/B/C
 // As regras de busca e importação ficam em server/prospectingService.js (também usadas pelos agentes).
 const { Router } = require('express')
 const { supabase, isConfigured } = require('../supabaseClient')
@@ -34,6 +36,7 @@ const saved = require('../prospecting/saved')
 const watcher = require('../prospecting/watcher')
 const diagnose = require('../prospecting/diagnose')
 const outreach = require('../prospecting/outreach')
+const instagram = require('../prospecting/instagram')
 
 const router = Router()
 
@@ -373,6 +376,40 @@ router.post('/outreach/cancel', guard, async (req, res) => {
 })
 router.post('/outreach/retry', guard, async (req, res) => {
   try { res.json(await outreach.retry(req.user.sub, req.body?.ids)) } catch (e) { outFail(res, e, 'Erro ao reenviar.') }
+})
+
+// ── Instagram (Graph API oficial) ─────────────────────────────────────────
+const MAX_IG_CALLS_PER_HOUR = 60
+const recentIg = new Map()
+const igLimited = (userId) => {
+  const now = Date.now()
+  const used = (recentIg.get(userId) || []).filter(t => now - t < 3600_000)
+  if (used.length >= MAX_IG_CALLS_PER_HOUR) { recentIg.set(userId, used); return true }
+  recentIg.set(userId, [...used, now])
+  return false
+}
+const igFail = (res, e, fallback) => {
+  if (!e?.status) console.error('[prospecting/instagram]', fallback, e?.message)
+  res.status(e?.status || 500).json({ error: e?.status ? e.message : fallback, reconnect: Boolean(e?.reconnect), notConnected: Boolean(e?.notConnected) })
+}
+router.get('/instagram/status', guard, async (req, res) => {
+  try { res.json(await instagram.status(req.user.sub)) } catch (e) { igFail(res, e, 'Erro ao verificar o Instagram.') }
+})
+router.post('/instagram/hashtag', guard, async (req, res) => {
+  if (igLimited(req.user.sub)) return res.status(429).json({ error: `Limite de ${MAX_IG_CALLS_PER_HOUR} consultas por hora no Instagram.` })
+  try { res.json(await instagram.searchHashtag(req.user.sub, { hashtag: req.body?.hashtag, kind: req.body?.kind === 'top' ? 'top' : 'recent' })) }
+  catch (e) { igFail(res, e, 'Erro na busca por hashtag.') }
+})
+router.post('/instagram/profile', guard, async (req, res) => {
+  if (igLimited(req.user.sub)) return res.status(429).json({ error: `Limite de ${MAX_IG_CALLS_PER_HOUR} consultas por hora no Instagram.` })
+  const usernames = Array.isArray(req.body?.usernames) ? req.body.usernames : [req.body?.username]
+  try {
+    const out = await instagram.lookupProfiles(req.user.sub, { usernames, foundVia: String(req.body?.foundVia || '').slice(0, 120) || null })
+    // Mesma conferência das outras fontes: já está no CRM? está na lista de exclusão?
+    const screen = await quality.screenFor(req.user.sub, out.leads).catch(() => null)
+    const leads = out.leads.map((l, i) => ({ ...l, inCrm: screen?.[i]?.status === 'no_crm', screen: screen?.[i] || null }))
+    res.json({ leads, failures: out.failures })
+  } catch (e) { igFail(res, e, 'Erro ao consultar os perfis.') }
 })
 
 router.get('/searches', guard, async (req, res) => {

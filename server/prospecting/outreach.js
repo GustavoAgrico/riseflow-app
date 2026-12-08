@@ -78,7 +78,7 @@ function defaultOpening(lead = {}, profile = {}) {
 // Quem pode receber a 1ª mensagem. ctx: { excluded: Map, conversations: Set(phone), contacted: Map(phone → status), optedOut: Set(phone) }
 function eligibility(lead, ctx = {}) {
   const phone = quality.phoneKey(lead.phone || lead.whatsapp)
-  if (!phone) return { ok: false, reason: 'sem telefone' }
+  if (!phone) return { ok: false, reason: lead.source === 'instagram' ? 'sem telefone — aborde pelo Direct do Instagram' : 'sem telefone' }
   if (lead.has_whatsapp === false || lead.hasWhatsapp === false) return { ok: false, reason: 'número sem WhatsApp' }
   if (lead.status === 'descartado') return { ok: false, reason: 'descartado' }
   const ex = ctx.excluded && quality.leadKeys({ ...lead, phone }).find(k => ctx.excluded.has(k))

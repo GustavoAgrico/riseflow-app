@@ -1,11 +1,11 @@
 // "Meus leads": tudo o que foi achado na Prospecção, guardado na conta.
 //   novo → contatado → importado (tem ficha no CRM) | descartado (vai para a lista de exclusão)
-// Sem repetir: a chave é o CNPJ, o lugar do Maps, o telefone ou o nome (nessa ordem).
+// Sem repetir: a chave é o CNPJ, o lugar do Maps, o @ do Instagram, o telefone ou o nome (nessa ordem).
 const { supabase } = require('../supabaseClient')
 const quality = require('./quality')
 
 const STATUSES = ['novo', 'contatado', 'importado', 'descartado']
-const SOURCES = ['cnpj', 'google_maps', 'lista']
+const SOURCES = ['cnpj', 'google_maps', 'lista', 'instagram']
 const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
 const str = (v, n = 300) => (v == null || v === '' ? null : String(v).trim().slice(0, n) || null)
 const httpError = (status, message) => Object.assign(new Error(message), { status })
@@ -15,6 +15,8 @@ function leadKey(l = {}) {
   const cnpj = String(l.cnpj || l.company?.cnpj || '').replace(/\D/g, '')
   if (cnpj.length === 14) return `cnpj:${cnpj}`
   if (l.placeId) return `place:${String(l.placeId).slice(0, 200)}`
+  const ig = String(l.igUsername || '').trim().toLowerCase().replace(/^@/, '')
+  if (/^[a-z0-9._]{1,30}$/.test(ig)) return `ig:${ig}`
   const phone = quality.phoneKey(l.phone || l.whatsapp)
   if (phone) return `phone:${phone}`
   const name = fold(l.name)
@@ -46,6 +48,7 @@ function toRow(l, { source = 'cnpj', status = 'novo', searchLabel = null } = {})
       facebook: str(l.facebook), linkedin: str(l.linkedin), whatsapp: str(l.whatsapp, 20),
       phone2: str(l.phone2, 30), address: str(l.address), rating: l.rating ?? null, reviews: l.reviews ?? null,
       mapsUrl: str(l.mapsUrl, 500), placeId: str(l.placeId, 200),
+      igProfile: l.igProfile && typeof l.igProfile === 'object' ? l.igProfile : null,
       icpReasons: Array.isArray(l.icpReasons) ? l.icpReasons.slice(0, 6).map(r => (typeof r === 'string' ? r : r?.text)).filter(Boolean) : null,
     },
   }
@@ -78,6 +81,7 @@ function toLead(r) {
     city: r.city || '', state: r.state || '', category: r.category || '', address: d.address || '', cnpj: r.cnpj || '',
     company: d.company || null, rating: d.rating ?? null, reviews: d.reviews ?? null, mapsUrl: d.mapsUrl || '',
     hasWhatsapp: r.has_whatsapp ?? undefined, icpScore: r.icp_score, tier: r.tier, icpReasons: d.icpReasons || [],
+    igUsername: d.igProfile?.username || '', igProfile: d.igProfile || null,
   }
 }
 
