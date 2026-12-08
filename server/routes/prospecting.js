@@ -23,6 +23,7 @@
 //   Busca automática do Pino: GET /watches · POST /watches · PATCH|DELETE /watches/:id · POST /watches/:id/run
 //   Instagram (API oficial, conta conectada em Integrações): GET /instagram/status → conectado, @, hashtags usadas na semana (limite 30)
 //     POST /instagram/hashtag { hashtag, kind: recent|top } → posts + @perfis citados · POST /instagram/profile { usernames | username } → perfis com nota A/B/C
+//     POST /instagram/discover { query, limit } → perfis achados por palavra-chave (Apify, crédito grátis; sem conta conectada)
 // As regras de busca e importação ficam em server/prospectingService.js (também usadas pelos agentes).
 const { Router } = require('express')
 const { supabase, isConfigured } = require('../supabaseClient')
@@ -37,6 +38,7 @@ const watcher = require('../prospecting/watcher')
 const diagnose = require('../prospecting/diagnose')
 const outreach = require('../prospecting/outreach')
 const instagram = require('../prospecting/instagram')
+const igDiscover = require('../prospecting/instagramDiscover')
 
 const router = Router()
 
@@ -393,7 +395,16 @@ const igFail = (res, e, fallback) => {
   res.status(e?.status || 500).json({ error: e?.status ? e.message : fallback, reconnect: Boolean(e?.reconnect), notConnected: Boolean(e?.notConnected) })
 }
 router.get('/instagram/status', guard, async (req, res) => {
-  try { res.json(await instagram.status(req.user.sub)) } catch (e) { igFail(res, e, 'Erro ao verificar o Instagram.') }
+  try { res.json({ ...await instagram.status(req.user.sub), discover: igDiscover.isAvailable() }) } catch (e) { igFail(res, e, 'Erro ao verificar o Instagram.') }
+})
+// Busca por palavra-chave no Instagram inteiro (Apify, crédito grátis do mês; não precisa da conta conectada).
+router.post('/instagram/discover', guard, async (req, res) => {
+  if (igLimited(req.user.sub)) return res.status(429).json({ error: `Limite de ${MAX_IG_CALLS_PER_HOUR} consultas por hora no Instagram.` })
+  try {
+    const out = await igDiscover.discover(req.user.sub, { query: req.body?.query, limit: req.body?.limit })
+    const screen = await quality.screenFor(req.user.sub, out.leads).catch(() => null)
+    res.json({ ...out, leads: out.leads.map((l, i) => ({ ...l, inCrm: screen?.[i]?.status === 'no_crm', screen: screen?.[i] || null })) })
+  } catch (e) { igFail(res, e, 'Erro na busca de perfis do Instagram.') }
 })
 router.post('/instagram/hashtag', guard, async (req, res) => {
   if (igLimited(req.user.sub)) return res.status(429).json({ error: `Limite de ${MAX_IG_CALLS_PER_HOUR} consultas por hora no Instagram.` })

@@ -102,7 +102,7 @@ export function Segmented({ options, value, onChange, accent = '#7C3AED', size =
       {opts.map(o => {
         const on = o.id === value
         return (
-          <button key={o.id} data-seg={o.id} aria-pressed={on} onClick={() => onChange(o.id)}
+          <button type="button" key={o.id} data-seg={o.id} aria-pressed={on} onClick={() => onChange(o.id)}
             style={{ border: 'none', cursor: 'pointer', borderRadius: 7, padding: pad, fontSize: fs, fontWeight: 600, fontFamily: "'DM Sans', sans-serif", whiteSpace: 'nowrap', background: !pill && on ? accent : 'transparent', color: on ? '#fff' : 'var(--ink-3)' }}>
             {o.label}
           </button>

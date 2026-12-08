@@ -53,6 +53,43 @@ function extractMentions(text, { exclude = [] } = {}) {
   return out
 }
 
+// Perfis citados SEM @ ("Siga leocbrittoo", "insta: clinica.bella"). Muitas legendas
+// fazem assim; são só sugestões — a consulta do perfil confirma se existem.
+const HINT_STOP = new Set(['nosso', 'nossa', 'nossos', 'nossas', 'para', 'agora', 'tambem', 'também', 'perfil', 'pagina', 'página', 'link',
+  'mais', 'aqui', 'gente', 'todos', 'todas', 'esse', 'essa', 'este', 'esta', 'meu', 'minha', 'seu', 'sua', 'pra', 'nos', 'conta', 'canal', 'dicas', 'conteudo', 'conteúdo', 'profissional'])
+function extractHandleHints(text, { exclude = [] } = {}) {
+  const skip = new Set(exclude.map(normalizeUsername).filter(Boolean))
+  const out = []
+  const re = /(?:^|[^\p{L}])(siga|segue|sigam|seguir|follow|conhe[cç]a|insta(?:gram)?|ig)\s*(?:[:\-–]\s*)?(?:o\s+perfil\s+|a\s+|o\s+)?@?([A-Za-z0-9._]{4,30})(?![\p{L}])/giu
+  for (const m of String(text || '').matchAll(re)) {
+    const u = normalizeUsername(m[2].replace(/\.+$/, ''))
+    if (!u || skip.has(u) || HINT_STOP.has(u) || out.includes(u)) continue
+    // Sem ponto, _ ou número, só vale depois de "siga/segue/follow/insta:" e com 7+ letras
+    // ("Siga leocbrittoo"); "conheça tratamentos" ou "siga firme" não viram perfil.
+    const strong = /^(siga|segue|sigam|seguir|follow|insta|instagram|ig)$/i.test(m[1])
+    if (!/[._\d]/.test(u) && (!strong || u.length < 7)) continue
+    out.push(u)
+  }
+  return out
+}
+
+// Telefone de link do WhatsApp (wa.me/55…, api.whatsapp.com/send?phone=…), inclusive
+// dentro do redirecionador do Instagram (l.instagram.com/?u=<url codificada>).
+function phoneFromLinks(urls = []) {
+  for (const raw of urls) {
+    let u = String(raw || '')
+    const wrapped = u.match(/[?&]u=([^&]+)/)
+    if (wrapped) { try { u = decodeURIComponent(wrapped[1]) } catch { /* segue com o original */ } }
+    const m = u.match(/(?:wa\.me\/|whatsapp\.com\/send\/?\?(?:[^#]*&)?phone=)\+?(\d{10,13})/i)
+    if (!m) continue
+    const d = m[1]
+    if (d.startsWith('55') && (d.length === 12 || d.length === 13)) return `+${d}`
+    if (d.length === 10 || d.length === 11) return `+55${d}`
+  }
+  return null
+}
+const isWhatsappLink = (u) => /wa\.me\/|whatsapp\.com\/|l\.instagram\.com\/\?u=https?%3A%2F%2F(?:wa\.me|api\.whatsapp)/i.test(String(u || ''))
+
 // Telefone (BR) e e-mail escritos na bio — dados que o próprio negócio publicou.
 function contactsFromBio(bio) {
   const text = String(bio || '')
@@ -114,12 +151,15 @@ function scoreProfile(p = {}, icp = {}, now = Date.now()) {
 }
 
 // Resposta do Business Discovery → lead no formato da Prospecção / "Meus leads".
-function profileToLead(bd = {}, { icp = {}, foundVia = null, now = Date.now() } = {}) {
+// `phone` (opcional): número já achado fora da bio, ex.: o link de WhatsApp do perfil.
+function profileToLead(bd = {}, { icp = {}, foundVia = null, now = Date.now(), phone: linkPhone = null } = {}) {
   const username = normalizeUsername(bd.username)
   if (!username) return null
   const media = bd.media?.data || []
   const lastPostAt = media.map(m => m.timestamp).filter(Boolean).sort().pop() || null
-  const { phone, email } = contactsFromBio(bd.biography)
+  const bio = contactsFromBio(bd.biography)
+  const phone = bio.phone || linkPhone || null
+  const email = bio.email
   const p = {
     username, name: bd.name || null, biography: bd.biography || '', website: bd.website || null,
     followers: bd.followers_count ?? null, follows: bd.follows_count ?? null, mediaCount: bd.media_count ?? null,
@@ -140,10 +180,12 @@ function profileToLead(bd = {}, { icp = {}, foundVia = null, now = Date.now() } 
 
 // Post da busca por hashtag → linha da tela.
 function mediaToPost(m = {}, { owner } = {}) {
+  const exclude = owner ? [owner] : []
+  const mentions = extractMentions(m.caption, { exclude })
   return {
     id: String(m.id || ''), permalink: m.permalink || null, caption: String(m.caption || '').slice(0, 400),
     mediaType: m.media_type || null, likes: m.like_count ?? null, comments: m.comments_count ?? null, at: m.timestamp || null,
-    mentions: extractMentions(m.caption, { exclude: owner ? [owner] : [] }),
+    mentions, hints: extractHandleHints(m.caption, { exclude: [...exclude, ...mentions] }),
   }
 }
 
@@ -166,6 +208,14 @@ function mapGraphError(err) {
     return httpError(404, 'Perfil não encontrado ou não é uma conta comercial/criador (o Instagram só mostra dados de contas profissionais).')
   }
   return httpError(502, `Instagram: ${String(g.message || 'erro desconhecido').slice(0, 200)}`)
+}
+
+// Medido em 2026-12-08: 50 posts sempre dá "reduce the amount of data"; 25 leva ~9 s.
+const MEDIA_LIMITS = [25, 10]
+const MEDIA_TIMEOUT = 30_000
+const isTooMuchData = (err) => {
+  const g = err?.response?.data?.error
+  return Boolean(g) && (Number(g.code) === 1 || /reduce the amount of data/i.test(g.message || ''))
 }
 
 // Contador semanal de hashtags: as que já estão na janela de 7 dias não contam de novo.
@@ -252,18 +302,29 @@ async function searchHashtag(userId, { hashtag, kind = 'recent' } = {}, deps = {
   const usage = hashtagWindow(already ? rows : [...rows, { hashtag: tag, used_at: new Date(now).toISOString() }], now)
   if (!hashtagId) return { hashtag: tag, kind, posts: [], candidates: [], usage }
 
+  // A Meta recusa lotes grandes ("Please reduce the amount of data…", código 1)
+  // e é lenta nesta rota: tenta 25 posts e, se recusar, 10.
   let media = []
-  try {
-    const { data } = await http.get(`${GRAPH}/${hashtagId}/${kind === 'top' ? 'top_media' : 'recent_media'}`, {
-      params: { user_id: acc.igId, fields: 'id,caption,media_type,permalink,timestamp,like_count,comments_count', limit: 50, access_token: acc.token }, timeout: TIMEOUT,
-    })
-    media = data?.data || []
-  } catch (e) { throw mapGraphError(e) }
+  for (const limit of MEDIA_LIMITS) {
+    try {
+      const { data } = await http.get(`${GRAPH}/${hashtagId}/${kind === 'top' ? 'top_media' : 'recent_media'}`, {
+        params: { user_id: acc.igId, fields: 'id,caption,media_type,permalink,timestamp,like_count,comments_count', limit, access_token: acc.token }, timeout: MEDIA_TIMEOUT,
+      })
+      media = data?.data || []
+      break
+    } catch (e) {
+      if (isTooMuchData(e) && limit !== MEDIA_LIMITS[MEDIA_LIMITS.length - 1]) continue
+      throw mapGraphError(e)
+    }
+  }
   const posts = media.map(m => mediaToPost(m, { owner: acc.username }))
-  // Candidatos: @perfis citados, do mais citado para o menos.
+  // Candidatos: @perfis citados (e nomes citados sem @, marcados como hint), do mais citado para o menos.
   const count = new Map()
-  for (const p of posts) for (const u of p.mentions) count.set(u, (count.get(u) || 0) + 1)
-  const candidates = [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([username, mentions]) => ({ username, mentions }))
+  const add = (u, hint) => { const c = count.get(u) || { n: 0, hint: true }; c.n += 1; c.hint = c.hint && hint; count.set(u, c) }
+  for (const p of posts) { for (const u of p.mentions) add(u, false); for (const u of p.hints || []) add(u, true) }
+  const candidates = [...count.entries()]
+    .sort((a, b) => (a[1].hint - b[1].hint) || (b[1].n - a[1].n)).slice(0, 40)
+    .map(([username, c]) => ({ username, mentions: c.n, ...(c.hint ? { hint: true } : {}) }))
   return { hashtag: tag, kind, posts, candidates, usage }
 }
 
@@ -301,6 +362,6 @@ async function loadIcp(userId) {
 
 module.exports = {
   HASHTAG_LIMIT, PROFILE_BATCH,
-  normalizeHashtag, normalizeUsername, extractMentions, contactsFromBio, engagementRate, scoreProfile, profileToLead, mediaToPost, mapGraphError, hashtagWindow,
+  normalizeHashtag, normalizeUsername, extractMentions, extractHandleHints, phoneFromLinks, isWhatsappLink, contactsFromBio, engagementRate, scoreProfile, profileToLead, mediaToPost, mapGraphError, hashtagWindow,
   loadAccount, status, searchHashtag, lookupProfiles,
 }

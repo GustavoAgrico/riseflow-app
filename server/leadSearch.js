@@ -95,4 +95,4 @@ async function searchGoogleMaps({ query, location, max, capUsd }) {
   return (Array.isArray(items) ? items : []).map(mapPlace).filter(p => p.name && !p.closed)
 }
 
-module.exports = { isConfigured, estimateUsd, getCredit, searchGoogleMaps, mapPlace, capFor, PRICE_PER_PLACE, APIFY_MIN_CAP_USD }
+module.exports = { isConfigured, estimateUsd, getCredit, searchGoogleMaps, mapPlace, capFor, friendlyApifyError, PRICE_PER_PLACE, APIFY_MIN_CAP_USD }

@@ -124,6 +124,23 @@ describe('Instagram — chamadas', () => {
     expect(db.writes).toEqual([{ table: 'ig_hashtag_usage', row: expect.objectContaining({ user_id: 'u1', hashtag: 'estetica' }) }])
   })
 
+  it('hashtag: quando a Meta pede menos dados, tenta de novo com menos posts', async () => {
+    const tooMuch = Object.assign(new Error('x'), { response: { data: { error: { code: 1, message: "Please reduce the amount of data you're asking for, then retry your request" } } } })
+    const limits = []
+    const get = vi.fn(async (url, { params }) => {
+      if (url.endsWith('/ig_hashtag_search')) return { data: { data: [{ id: 'H1' }] } }
+      limits.push(params.limit)
+      if (params.limit > 10) throw tooMuch
+      return { data: { data: [{ id: 'm1', caption: 'oi @clinica.bella' }] } }
+    })
+    const out = await IG.searchHashtag('u1', { hashtag: 'estetica' }, { supabase: fakeDb(), axios: { get }, now: NOW })
+    expect(limits).toEqual([25, 10])
+    expect(out.candidates).toEqual([{ username: 'clinica.bella', mentions: 1 }])
+    // Se nem com 10 a Meta aceitar, a mensagem de erro chega à tela.
+    const always = vi.fn(async (url) => { if (url.endsWith('/ig_hashtag_search')) return { data: { data: [{ id: 'H1' }] } }; throw tooMuch })
+    await expect(IG.searchHashtag('u1', { hashtag: 'estetica' }, { supabase: fakeDb(), axios: { get: always }, now: NOW })).rejects.toMatchObject({ status: 502 })
+  })
+
   it('hashtag: no limite de 30 bloqueia as novas, mas repetir uma já usada não conta', async () => {
     const usage = Array.from({ length: 30 }, (_, i) => ({ hashtag: `h${i}`, used_at: new Date(NOW - 3600_000).toISOString() }))
     const get = vi.fn(async (url) => (url.endsWith('/ig_hashtag_search') ? { data: { data: [{ id: 'H' }] } } : { data: { data: [] } }))

@@ -150,7 +150,9 @@ describe('catálogo', () => {
     }
     expect(TOOLS.send_whatsapp.risk).toBe('alto')
     expect(TOOLS.queue_ai_call.risk).toBe('alto')
-    expect(toolsForAgent({ kind: 'prospector' }).map(t => t.name)).toContain('search_leads')
+    expect(toolsForAgent({ kind: 'prospector' }).map(t => t.name)).toEqual(expect.arrayContaining(['search_leads', 'search_instagram_leads']))
+    expect(validate(TOOLS.search_instagram_leads.schema, { query: 'estética sp', max: 99, save: true }).value).toEqual({ query: 'estética sp', max: 30, save: true })
+    expect(validate(TOOLS.search_instagram_leads.schema, {}).error).toMatch(/query é obrigatório/)
   })
 })
 

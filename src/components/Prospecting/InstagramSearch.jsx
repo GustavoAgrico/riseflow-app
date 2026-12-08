@@ -1,6 +1,7 @@
-// Prospecção → Instagram (API oficial da Meta, com a conta profissional conectada).
-//   Hashtag: posts recentes/populares + @perfis citados nas legendas (a Meta não informa o autor).
-//   Perfis:  consulta de contas comerciais/criador pelo @ (seguidores, bio, site, engajamento).
+// Prospecção → Instagram.
+//   Palavra-chave: perfis do Instagram inteiro por nicho/cidade (Apify, crédito grátis do mês; não precisa conectar).
+//   Hashtag: posts recentes/populares + perfis citados nas legendas (API oficial; a Meta não informa o autor).
+//   Perfis:  consulta de contas comerciais/criador pelo @ (API oficial: seguidores, bio, site, engajamento).
 // Cada perfil ganha nota A/B/C e pode ir para "Meus leads" (e de lá para Diagnóstico, Abordagem e CRM).
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -42,11 +43,14 @@ const DEMO_LEADS = [
 
 export function InstagramSearch({ demo = false, onSaved }) {
   const [status, setStatus] = useState(demo ? { connected: true, username: 'suaempresa', used: 3, limit: 30 } : null)
-  const [mode, setMode] = useState('hashtag') // hashtag | perfis
+  const [mode, setMode] = useState('palavra') // palavra | hashtag | perfis
+  const [words, setWords] = useState('')
+  const [howMany, setHowMany] = useState('20')
   const [hashtag, setHashtag] = useState('')
   const [kind, setKind] = useState('recent')
   const [names, setNames] = useState('')
-  const [busy, setBusy] = useState('') // '' | 'hashtag' | 'perfis' | 'salvar'
+  const [busy, setBusy] = useState('') // '' | 'palavra' | 'hashtag' | 'perfis' | 'salvar'
+  const [author, setAuthor] = useState({ id: null, value: '' }) // "Analisar autor" de um post da hashtag
   const [err, setErr] = useState('')
   const [notice, setNotice] = useState('')
   const [tagResult, setTagResult] = useState(null) // { hashtag, posts, candidates }
@@ -79,6 +83,29 @@ export function InstagramSearch({ demo = false, onSaved }) {
     } catch (e2) { setErr(errText(e2, 'Erro na busca por hashtag.')) } finally { setBusy('') }
   }
 
+  // Perfis do Instagram inteiro por palavra-chave (nicho + cidade).
+  const searchWords = async (e) => {
+    e?.preventDefault()
+    const query = words.trim()
+    if (query.length < 3) return
+    setErr(''); setNotice('')
+    if (demo) {
+      setLeads(DEMO_LEADS); setFailures([]); setSel(new Set(DEMO_LEADS.filter(l => l.tier !== 'C').map(l => l.key))); setSearchLabel(`Instagram · ${query}`)
+      return
+    }
+    setBusy('palavra')
+    try {
+      const { data } = await api.post('/prospecting/instagram/discover', { query, limit: Number(howMany) })
+      const found = data.leads || []
+      setLeads(found); setFailures([])
+      setSel(new Set(found.filter(l => l.tier !== 'C' && !blocked(l) && !l.inCrm).map(l => l.key)))
+      setSearchLabel(`Instagram · ${data.query || query}`)
+      const credit = data.creditLeftUsd != null ? ` · crédito grátis restante: US$ ${Number(data.creditLeftUsd).toFixed(2).replace('.', ',')}` : ''
+      if (!found.length) setNotice(`Nenhum perfil público encontrado para "${data.query || query}". Tente outras palavras (ex.: o serviço + o bairro ou a cidade).`)
+      else setNotice(`${found.length} perfil(s) encontrados para "${data.query || query}"${credit}.`)
+    } catch (e2) { setErr(errText(e2, 'Erro na busca de perfis.')) } finally { setBusy('') }
+  }
+
   const lookup = async (list, via) => {
     const usernames = list.slice(0, 20)
     if (!usernames.length) return
@@ -109,33 +136,53 @@ export function InstagramSearch({ demo = false, onSaved }) {
     } catch (e2) { setErr(errText(e2, 'Erro ao salvar os leads.')) } finally { setBusy('') }
   }
 
-  if (status && !status.connected) {
-    return (
-      <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }} role="region" aria-label="Instagram não conectado">
-        <Instagram size={28} color={IG} />
-        <div style={{ flex: 1, minWidth: 240 }}>
-          <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 4 }}>Conecte o Instagram para buscar leads</div>
-          <p style={{ margin: '0 0 10px', fontSize: 13, color: 'var(--ink-3)', lineHeight: 1.5 }}>
-            A busca usa a API oficial da Meta com a sua conta profissional do Instagram (vinculada a uma Página do Facebook).
-            Dá para procurar por hashtag e consultar perfis comerciais pelo @.
-          </p>
-          <Link to="/integrations" style={{ ...btn(IG), textDecoration: 'none' }}><Instagram size={15} /> Conectar em Integrações</Link>
-        </div>
-      </div>
-    )
-  }
+  const connected = Boolean(status?.connected)
+  const needsAccount = mode !== 'palavra' && status && !connected
 
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, fontSize: 12.5, color: 'var(--ink-3)', flexWrap: 'wrap' }}>
         <Instagram size={14} color={IG} />
-        {status === null ? 'Verificando o Instagram…' : <>Conta <b style={{ color: 'var(--ink-1)' }}>@{status.username || 'conectada'}</b> · API oficial da Meta · <span style={chip(status.used >= status.limit ? '#EF4444' : IG)}>{usageText}</span></>}
+        {status === null ? 'Verificando o Instagram…'
+          : mode === 'palavra' ? <>Pesquisa no Instagram inteiro · perfis públicos · usa o crédito grátis do mês</>
+            : connected ? <>Conta <b style={{ color: 'var(--ink-1)' }}>@{status.username || 'conectada'}</b> · API oficial da Meta{mode === 'hashtag' && <> · <span style={chip(status.used >= status.limit ? '#EF4444' : IG)}>{usageText}</span></>}</>
+              : <>Instagram não conectado</>}
         <span style={{ marginLeft: 'auto' }}>
-          <Segmented label="Tipo de busca no Instagram" size="sm" accent={IG} options={[['hashtag', 'Por hashtag'], ['perfis', 'Por @perfil']]} value={mode} onChange={setMode} />
+          <Segmented label="Tipo de busca no Instagram" size="sm" accent={IG} options={[['palavra', 'Por palavra-chave'], ['hashtag', 'Por hashtag'], ['perfis', 'Por @perfil']]} value={mode} onChange={setMode} />
         </span>
       </div>
 
-      {mode === 'hashtag' ? (
+      {needsAccount ? (
+        <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }} role="region" aria-label="Instagram não conectado">
+          <Instagram size={28} color={IG} />
+          <div style={{ flex: 1, minWidth: 240 }}>
+            <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 4 }}>Conecte o Instagram para esta busca</div>
+            <p style={{ margin: '0 0 10px', fontSize: 13, color: 'var(--ink-3)', lineHeight: 1.5 }}>
+              A busca por hashtag e a consulta pelo @ usam a API oficial da Meta com a sua conta profissional do Instagram (vinculada a uma Página do Facebook).
+              A busca <b>por palavra-chave</b> funciona sem conectar.
+            </p>
+            <Link to="/integrations" style={{ ...btn(IG), textDecoration: 'none' }}><Instagram size={15} /> Conectar em Integrações</Link>
+          </div>
+        </div>
+      ) : mode === 'palavra' ? (
+        <form onSubmit={searchWords} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 12, alignItems: 'end' }}>
+          <div style={{ minWidth: 0 }}>
+            <label style={label} htmlFor="ig-words">O que procurar</label>
+            <div style={{ position: 'relative' }}>
+              <Search size={14} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--ink-4)' }} />
+              <input id="ig-words" value={words} onChange={e => setWords(e.target.value)} placeholder="clínica de estética são paulo, dentista moema…" style={{ ...input, paddingLeft: 30 }} />
+            </div>
+          </div>
+          <div>
+            <span style={label}>Perfis</span>
+            <Segmented label="Quantos perfis buscar" size="sm" accent={IG} options={[['10', '10'], ['20', '20'], ['30', '30']]} value={howMany} onChange={setHowMany} />
+          </div>
+          <button type="submit" disabled={words.trim().length < 3 || !!busy || (status && status.discover === false)}
+            style={{ ...btn(IG), justifyContent: 'center', opacity: (words.trim().length < 3 || busy || (status && status.discover === false)) ? 0.55 : 1 }}>
+            {busy === 'palavra' ? <Loader2 size={15} className="animate-spin" /> : <Search size={15} />} {busy === 'palavra' ? 'Buscando (até 1 min)…' : 'Buscar perfis'}
+          </button>
+        </form>
+      ) : mode === 'hashtag' ? (
         <form onSubmit={searchTag} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 12, alignItems: 'end' }}>
           <div>
             <label style={label} htmlFor="ig-tag">Hashtag</label>
@@ -162,10 +209,15 @@ export function InstagramSearch({ demo = false, onSaved }) {
           </button>
         </div>
       )}
-      <p style={{ margin: '10px 0 0', fontSize: 11.5, color: 'var(--ink-4)', lineHeight: 1.5 }}>
-        A Meta não informa quem postou na busca por hashtag nem libera busca por palavra-chave ou cidade: use os @ citados nos posts e o link de cada post.
-        A consulta de perfil só funciona com contas comerciais ou de criador. Telefone e e-mail vêm apenas do que o negócio publicou na bio.
-      </p>
+      {!needsAccount && (
+        <p style={{ margin: '10px 0 0', fontSize: 11.5, color: 'var(--ink-4)', lineHeight: 1.5 }}>
+          {mode === 'palavra'
+            ? <>Procura perfis públicos pelo nome, @ e bio (ex.: serviço + cidade ou bairro). Cada perfil custa cerca de US$ 0,003 do crédito grátis do mês. Telefone vem da bio ou do link de WhatsApp do perfil.</>
+            : mode === 'hashtag'
+              ? <>A Meta não informa quem postou na busca por hashtag: aproveitamos os perfis citados nas legendas e, em cada post, você pode abrir o link e colar o @ do autor em “Analisar autor”.</>
+              : <>A consulta pelo @ só funciona com contas comerciais ou de criador. Telefone e e-mail vêm apenas do que o negócio publicou na bio.</>}
+        </p>
+      )}
 
       {err && <p role="alert" style={{ margin: '12px 0 0', padding: '10px 14px', borderRadius: 10, background: '#EF444418', border: '1px solid #EF444455', color: '#F87171', fontSize: 13 }}>{err}</p>}
       {notice && <p style={{ margin: '12px 0 0', padding: '10px 14px', borderRadius: 10, background: '#10B98118', border: '1px solid #10B98155', color: '#34D399', fontSize: 13 }}>{notice}</p>}
@@ -177,26 +229,50 @@ export function InstagramSearch({ demo = false, onSaved }) {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                 <Users size={14} color={IG} />
                 <b style={{ fontSize: 13 }}>{tagResult.candidates.length} perfis citados em #{tagResult.hashtag}</b>
+                {tagResult.candidates.some(c => c.hint) && <span style={{ fontSize: 11.5, color: 'var(--ink-4)' }}>(tracejados: citados sem @, a consulta confirma)</span>}
                 <button type="button" onClick={() => lookup(tagResult.candidates.map(c => c.username), `#${tagResult.hashtag}`)} disabled={!!busy}
                   style={{ ...btn(IG), marginLeft: 'auto', padding: '6px 12px', fontSize: 12, opacity: busy ? 0.55 : 1 }}>
                   {busy === 'perfis' ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} Analisar {Math.min(20, tagResult.candidates.length)} perfis
                 </button>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {tagResult.candidates.slice(0, 20).map(c => <span key={c.username} style={chip(IG)}>@{c.username}{c.mentions > 1 ? ` ×${c.mentions}` : ''}</span>)}
+                {tagResult.candidates.slice(0, 20).map(c => (
+                  <span key={c.username} title={c.hint ? 'Citado sem @ na legenda' : undefined}
+                    style={{ ...chip(IG), ...(c.hint ? { background: 'transparent', border: `1px dashed ${IG}88` } : {}) }}>@{c.username}{c.mentions > 1 ? ` ×${c.mentions}` : ''}</span>
+                ))}
               </div>
             </div>
           )}
           <div style={{ display: 'grid', gap: 8, maxHeight: 320, overflowY: 'auto' }} aria-label={`Posts com #${tagResult.hashtag}`}>
-            {(tagResult.posts || []).slice(0, 30).map(p => (
-              <div key={p.id} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 10, fontSize: 12.5 }}>
-                <span style={{ flex: 1, color: 'var(--ink-2)', lineHeight: 1.45, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{p.caption || '(sem legenda)'}</span>
-                <span style={{ display: 'flex', gap: 8, color: 'var(--ink-4)', whiteSpace: 'nowrap', alignItems: 'center' }}>
-                  <span><Heart size={11} /> {fmtN(p.likes)}</span><span><MessageCircle size={11} /> {fmtN(p.comments)}</span><span>{fmtDay(p.at)}</span>
-                  {p.permalink && p.permalink !== '#' && <a href={p.permalink} target="_blank" rel="noopener noreferrer" aria-label="Abrir post no Instagram" style={{ color: IG }}><ExternalLink size={13} /></a>}
-                </span>
-              </div>
-            ))}
+            {(tagResult.posts || []).slice(0, 30).map(p => {
+              const open = author.id === p.id
+              const authorName = parseUsernames(author.value)[0]
+              return (
+                <div key={p.id} style={{ padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 10, fontSize: 12.5 }}>
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                    <span style={{ flex: '1 1 220px', minWidth: 0, color: 'var(--ink-2)', lineHeight: 1.45, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{p.caption || '(sem legenda)'}</span>
+                    <span style={{ display: 'flex', gap: 8, color: 'var(--ink-4)', whiteSpace: 'nowrap', alignItems: 'center' }}>
+                      <span><Heart size={11} /> {fmtN(p.likes)}</span><span><MessageCircle size={11} /> {fmtN(p.comments)}</span><span>{fmtDay(p.at)}</span>
+                      {p.permalink && p.permalink !== '#' && <a href={p.permalink} target="_blank" rel="noopener noreferrer" aria-label="Abrir post no Instagram" style={{ color: IG }}><ExternalLink size={13} /></a>}
+                      <button type="button" onClick={() => setAuthor(open ? { id: null, value: '' } : { id: p.id, value: '' })} aria-expanded={open}
+                        style={{ background: 'none', border: `1px solid ${IG}55`, color: IG, borderRadius: 8, padding: '2px 8px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+                        <AtSign size={11} style={{ verticalAlign: -1 }} /> Analisar autor
+                      </button>
+                    </span>
+                  </div>
+                  {open && (
+                    <form onSubmit={(e) => { e.preventDefault(); if (authorName) { lookup([authorName], `#${tagResult.hashtag} · autor`); setAuthor({ id: null, value: '' }) } }}
+                      style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <input autoFocus aria-label="@ do autor do post" value={author.value} onChange={e => setAuthor({ id: p.id, value: e.target.value })}
+                        placeholder="abra o post e cole o @ ou o link do perfil de quem postou" style={{ ...input, flex: '1 1 220px', width: 'auto', padding: '6px 10px' }} />
+                      <button type="submit" disabled={!authorName || !!busy} style={{ ...btn(IG), padding: '6px 12px', fontSize: 12, opacity: (!authorName || busy) ? 0.55 : 1 }}>
+                        <Sparkles size={13} /> Analisar
+                      </button>
+                    </form>
+                  )}
+                </div>
+              )
+            })}
           </div>
         </div>
       )}

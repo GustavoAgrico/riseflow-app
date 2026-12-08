@@ -249,6 +249,38 @@ const TOOLS = {
     },
   },
 
+  search_instagram_leads: {
+    risk: 'medio',
+    description: 'Pesquisa perfis no Instagram inteiro por palavra-chave (nicho + cidade, ex.: "clínica de estética são paulo"), sem depender de hashtag nem de seguidores. Cada perfil volta com nota A/B/C, seguidores, engajamento, site e WhatsApp do link da bio. Usa só o crédito grátis do mês (~US$ 0,003 por perfil). Com save=true, guarda os Tier A e B que ainda não estão no CRM em "Meus leads" (Prospecção).',
+    schema: obj({
+      query: str('O que procurar no Instagram, ex.: clínica de estética são paulo'),
+      max: int('Quantos perfis (5 a 30)', { minimum: 5, maximum: 30 }),
+      save: { type: 'boolean', description: 'true para salvar os melhores em "Meus leads"' },
+    }, ['query']),
+    async run(ctx, { query, max = 20, save = false }) {
+      const out = await require('../../prospecting/instagramDiscover').discover(ctx.userId, { query, limit: max })
+      const screen = await require('../../prospecting/quality').screenFor(ctx.userId, out.leads).catch(() => null)
+      const leads = out.leads.map((l, i) => ({ ...l, inCrm: screen?.[i]?.status === 'no_crm', excluded: screen?.[i]?.status === 'excluido' }))
+      let saved = null
+      if (save) {
+        const best = leads.filter(l => l.tier !== 'C' && !l.inCrm && !l.excluded)
+        saved = best.length
+          ? await require('../../prospecting/saved').saveLeads(ctx.userId, best, { source: 'instagram', status: 'novo', searchLabel: `Instagram · ${out.query}`.slice(0, 200) })
+          : { added: 0, updated: 0 }
+      }
+      return {
+        query: out.query, found: leads.length, cost_usd: out.costUsd, free_credit_left_usd: out.creditLeftUsd,
+        saved_to_my_leads: saved ? { added: saved.added || 0, updated: saved.updated || 0 } : undefined,
+        leads: leads.slice(0, 30).map(l => ({
+          instagram: `@${l.igUsername}`, name: l.name, tier: l.tier, score: l.icpScore, followers: l.igProfile?.followers,
+          engagement_pct: l.igProfile?.engagement, phone: l.phone || null, website: l.website || null, email: l.email || null,
+          category: l.igProfile?.category || null, bio: (l.igProfile?.biography || '').slice(0, 140),
+          already_in_crm: l.inCrm, excluded: l.excluded, why: (l.icpReasons || []).slice(0, 3),
+        })),
+      }
+    },
+  },
+
   enrich_leads: {
     risk: 'baixo',
     description: 'Enriquece leads por fontes públicas (sem custo): visita o site de cada empresa e consulta o CNPJ para achar e-mail, Instagram, WhatsApp, redes, situação do CNPJ e sócios (donos). Use depois de search_leads, nos que têm site.',
@@ -418,7 +450,7 @@ const TOOLS = {
 const TOOLS_BY_KIND = {
   comercial: ['search_contacts', 'list_tasks', 'list_pipeline', 'list_hot_leads', 'update_opportunity', 'get_calendar', 'get_goal_progress', 'create_task', 'move_pipeline_stage', 'create_note', 'schedule_meeting', 'queue_ai_call', 'send_whatsapp', 'remember', 'search_memories'],
   atendente: ['search_contacts', 'list_tasks', 'list_hot_leads', 'team_overview', 'create_task', 'create_note', 'send_whatsapp', 'nudge_team_member', 'remember', 'search_memories'],
-  prospector: ['search_leads', 'enrich_leads', 'import_leads', 'scan_conversations_for_leads', 'list_hot_leads', 'search_contacts', 'queue_ai_call', 'remember', 'search_memories'],
+  prospector: ['search_leads', 'search_instagram_leads', 'enrich_leads', 'import_leads', 'scan_conversations_for_leads', 'list_hot_leads', 'search_contacts', 'queue_ai_call', 'remember', 'search_memories'],
   agenda: ['get_calendar', 'list_tasks', 'list_projects', 'create_task', 'schedule_meeting', 'search_contacts', 'remember', 'search_memories'],
   metas: ['get_goal_progress', 'list_pipeline', 'team_overview', 'nudge_team_member', 'search_contacts', 'remember', 'search_memories'],
   analista: ['list_pipeline', 'get_goal_progress', 'list_tasks', 'list_invoices', 'list_projects', 'team_overview', 'search_contacts', 'send_whatsapp', 'remember', 'search_memories'],

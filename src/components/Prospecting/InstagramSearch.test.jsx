@@ -17,6 +17,12 @@ const { api, state } = vi.hoisted(() => {
         { key: 'ig:fraca', igUsername: 'fraca', name: '@fraca', instagram: 'https://www.instagram.com/fraca/', phone: '', tier: 'C', icpScore: 10, icpReasons: [], igProfile: { followers: 120, engagement: 0.2 } },
       ], failures: [{ username: 'sumiu', error: 'Perfil não encontrado' }] } })
     }
+    if (url === '/prospecting/instagram/discover') {
+      return Promise.resolve({ data: { query: body.query, costUsd: 0.054, creditLeftUsd: 4.9, leads: [
+        { key: 'ig:clinica.bella', igUsername: 'clinica.bella', name: 'Clínica Bella', instagram: 'https://www.instagram.com/clinica.bella/', phone: '+5511999990000', tier: 'A', icpScore: 78, icpReasons: [], igProfile: { followers: 4200, engagement: 2.4 } },
+        { key: 'ig:fraca', igUsername: 'fraca', name: '@fraca', instagram: 'https://www.instagram.com/fraca/', phone: '', tier: 'C', icpScore: 12, icpReasons: [], igProfile: { followers: 90, engagement: null } },
+      ] } })
+    }
     if (url === '/prospecting/saved') return Promise.resolve({ data: { added: body.leads.length, updated: 0 } })
     return Promise.resolve({ data: {} })
   }
@@ -35,16 +41,36 @@ describe('Prospecção → Instagram', () => {
     expect(parseUsernames('@Clinica.Bella, instagram.com/estetica_sp/\n@clinica.bella  %%% ')).toEqual(['clinica.bella', 'estetica_sp'])
   })
 
-  it('sem Instagram conectado, manda para Integrações', async () => {
-    state.status = { connected: false }
+  it('sem Instagram conectado: palavra-chave funciona, hashtag manda para Integrações', async () => {
+    state.status = { connected: false, discover: true }
     wrap(<InstagramSearch />)
-    expect(await screen.findByText('Conecte o Instagram para buscar leads')).toBeTruthy()
+    expect(await screen.findByLabelText('O que procurar')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /Conectar em Integrações/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Por hashtag' }))
+    expect(await screen.findByText('Conecte o Instagram para esta busca')).toBeTruthy()
     expect(screen.getByRole('link', { name: /Conectar em Integrações/ }).getAttribute('href')).toBe('/integrations')
+  })
+
+  it('palavra-chave → perfis com nota → salva os escolhidos', async () => {
+    const onSaved = vi.fn()
+    wrap(<InstagramSearch onSaved={onSaved} />)
+    fireEvent.change(await screen.findByLabelText('O que procurar'), { target: { value: 'clínica de estética são paulo' } })
+    fireEvent.click(screen.getByRole('button', { name: '30' }))
+    fireEvent.click(screen.getByRole('button', { name: /Buscar perfis/ }))
+    expect(await screen.findByText('Perfis qualificados')).toBeTruthy()
+    expect(state.calls.find(c => c.url === '/prospecting/instagram/discover').body).toEqual({ query: 'clínica de estética são paulo', limit: 30 })
+    expect(screen.getByText(/2 perfil\(s\) encontrados .*US\$ 4,90/)).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: 'Selecionar @clinica.bella' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('checkbox', { name: 'Selecionar @fraca' }).getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(screen.getByRole('button', { name: /Salvar em Meus leads/ }))
+    await waitFor(() => expect(onSaved).toHaveBeenCalled())
+    expect(state.calls.find(c => c.url === '/prospecting/saved').body.searchLabel).toBe('Instagram · clínica de estética são paulo')
   })
 
   it('hashtag → perfis citados → analisa → salva só os escolhidos em Meus leads', async () => {
     const onSaved = vi.fn()
     wrap(<InstagramSearch onSaved={onSaved} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Por hashtag' }))
     expect(await screen.findByText('2 de 30 hashtags nesta semana')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Hashtag'), { target: { value: '#estetica' } })
     fireEvent.click(screen.getByRole('button', { name: /Buscar hashtag/ }))
@@ -69,8 +95,20 @@ describe('Prospecção → Instagram', () => {
     expect(screen.getByText(/1 novo\(s\) em "Meus leads"/)).toBeTruthy()
   })
 
+  it('hashtag: "Analisar autor" consulta o @ colado no post', async () => {
+    wrap(<InstagramSearch />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Por hashtag' }))
+    fireEvent.change(await screen.findByLabelText('Hashtag'), { target: { value: 'estetica' } })
+    fireEvent.click(screen.getByRole('button', { name: /Buscar hashtag/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Analisar autor/ }))
+    fireEvent.change(screen.getByLabelText('@ do autor do post'), { target: { value: 'https://www.instagram.com/Dona.Do.Post/' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Analisar$/ }))
+    await waitFor(() => expect(state.calls.find(c => c.url === '/prospecting/instagram/profile')?.body).toEqual({ usernames: ['dona.do.post'], foundVia: '#estetica · autor' }))
+  })
+
   it('modo demo: mostra exemplos e não chama o servidor', async () => {
     wrap(<InstagramSearch demo />)
+    fireEvent.click(screen.getByRole('button', { name: 'Por hashtag' }))
     fireEvent.change(screen.getByLabelText('Hashtag'), { target: { value: 'clinicaestetica' } })
     fireEvent.click(screen.getByRole('button', { name: /Buscar hashtag/ }))
     fireEvent.click(await screen.findByRole('button', { name: /Analisar 3 perfis/ }))
