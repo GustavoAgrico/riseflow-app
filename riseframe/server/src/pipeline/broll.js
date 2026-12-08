@@ -95,6 +95,42 @@ export function pickVaried(list, top = 5) {
   return list[Math.floor(Math.random() * n)];
 }
 
+// ── Coerência: o resultado do banco tem a ver com a busca? ─────────────────────────────
+// Pexels (nome do vídeo na URL / texto da foto) e Pixabay (etiquetas) descrevem o conteúdo;
+// o primeiro resultado nem sempre tem a ver ("mindset brain" → um sol de energia). Pontua cada
+// um pelas palavras da busca na descrição e prefere os que batem.
+const REL_STOP = new Set(['the', 'and', 'with', 'for', 'from', 'into', 'over', 'that', 'this', 'are', 'its', 'his', 'her', 'their', 'man', 'woman', 'person', 'people', 'free', 'stock', 'video', 'photo', 'image', 'footage', 'de', 'da', 'do', 'das', 'dos', 'com', 'para', 'por', 'uma', 'um', 'que', 'em', 'no', 'na', 'nos', 'nas', 'e', 'o', 'a', 'os', 'as']);
+const relWords = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !REL_STOP.has(w));
+/** Nome do vídeo/foto na URL do Pexels ("/video/brain-scan-animation-123/" → "brain scan animation"). Puro. */
+export function pexelsSlug(url) {
+  const m = String(url || '').match(/pexels\.com\/(?:[a-z-]+\/)?(?:video|photo)\/([a-z0-9-]+?)(?:-\d+)?\/?$/i);
+  return m ? m[1].replace(/-/g, ' ') : '';
+}
+/** Quantas palavras da busca aparecem na descrição (por radical: "work" ↔ "worker"). Puro. */
+export function relevanceScore(desc, query) {
+  const d = relWords(desc);
+  if (!d.length) return null; // sem descrição: não dá para saber
+  const q = [...new Set(relWords(query))];
+  const stem = (w) => w.slice(0, Math.max(4, Math.min(6, w.length - 2)));
+  return q.filter((w) => d.some((x) => x.startsWith(stem(w)) || w.startsWith(x.slice(0, Math.max(4, x.length - 2))))).length;
+}
+/**
+ * Ordena os candidatos pela coerência com a busca (estável). Banco de vídeo/foto (Pexels,
+ * Pixabay) com descrição que não tem NADA a ver sai da lista — melhor sem B-roll do que uma
+ * imagem aleatória; Google/Wikimedia (buscas por nome/frase) só reordenam. Puro.
+ */
+export function rankByRelevance(cands, query) {
+  const scored = (cands || []).map((c, i) => ({ c, i, s: relevanceScore(c.desc, query) }));
+  const strict = (c) => c.source === 'pexels' || c.source === 'pixabay';
+  const kept = scored.filter((x) => !(x.s === 0 && strict(x.c)));
+  return kept.sort((a, b) => (b.s ?? 0.5) - (a.s ?? 0.5) || a.i - b.i).map((x) => ({ ...x.c, score: x.s }));
+}
+/** Para a tela de revisão: todos os candidatos, os mais coerentes primeiro (nada some). Puro. */
+export function sortByRelevance(cands, query) {
+  return (cands || []).map((c, i) => ({ c, i, s: relevanceScore(c.desc, query) }))
+    .sort((a, b) => (b.s ?? 0.5) - (a.s ?? 0.5) || a.i - b.i).map((x) => ({ ...x.c, score: x.s }));
+}
+
 /**
  * Escolhe o melhor arquivo de vídeo de um resultado do Pexels: mp4 com altura
  * mais próxima do alvo, sem passar muito da resolução (evita baixar 4K à toa).
@@ -193,7 +229,7 @@ export async function pixabayCandidates(query, { key, orientation = 'portrait', 
       const pick = sizes.find((f) => (f.height || 0) >= targetH * 0.7) || sizes[sizes.length - 1];
       if (!pick) continue;
       const thumb = v.medium?.thumbnail || v.small?.thumbnail || v.tiny?.thumbnail || (h.picture_id ? `https://i.vimeocdn.com/video/${h.picture_id}_640x360.jpg` : null);
-      out.push({ id: `px${h.id}`, link: pick.url, thumb: thumb || pick.url, kind: 'video', source: 'pixabay', credit: h.user ? `Pixabay · ${h.user}` : 'Pixabay' });
+      out.push({ id: `px${h.id}`, link: pick.url, thumb: thumb || pick.url, kind: 'video', source: 'pixabay', credit: h.user ? `Pixabay · ${h.user}` : 'Pixabay', desc: String(h.tags || '') });
     }
   }
   const orient = orientation === 'portrait' ? 'vertical' : 'horizontal';
@@ -202,7 +238,7 @@ export async function pixabayCandidates(query, { key, orientation = 'portrait', 
     const d = await rp.json();
     for (const h of d.hits || []) {
       const link = h.largeImageURL || h.webformatURL;
-      if (link) out.push({ id: `pi${h.id}`, link, thumb: h.webformatURL || h.previewURL || link, kind: 'image', source: 'pixabay', credit: h.user ? `Pixabay · ${h.user}` : 'Pixabay' });
+      if (link) out.push({ id: `pi${h.id}`, link, thumb: h.webformatURL || h.previewURL || link, kind: 'image', source: 'pixabay', credit: h.user ? `Pixabay · ${h.user}` : 'Pixabay', desc: String(h.tags || '') });
     }
   }
   return out;
@@ -247,7 +283,7 @@ export async function wikimediaCandidates(query, { kind = 'image', limit = 6 } =
     if (isVideo && (ii.size || 0) > 60e6) continue; // original enorme (4K): demoraria a baixar e processar
     const artist = String(ii.extmetadata?.Artist?.value || '').replace(/<[^>]+>/g, '').trim().slice(0, 60);
     // Foto: a versão de 1600 px (a original pode ter 8000 px e dezenas de MB).
-    out.push({ id: `w${pg.pageid}`, link: isVideo ? ii.url : (ii.thumburl || ii.url), thumb: ii.thumburl || ii.url, kind: isVideo ? 'video' : 'image', source: 'wikimedia', credit: `${lic}${artist ? ` · ${artist}` : ''} · Wikimedia Commons`, ...(logo ? { logo: true } : {}) });
+    out.push({ id: `w${pg.pageid}`, link: isVideo ? ii.url : (ii.thumburl || ii.url), thumb: ii.thumburl || ii.url, kind: isVideo ? 'video' : 'image', source: 'wikimedia', credit: `${lic}${artist ? ` · ${artist}` : ''} · Wikimedia Commons`, desc: String(pg.title || '').replace(/^File:|\.[a-z0-9]+$/gi, ''), ...(logo ? { logo: true } : {}) });
     if (out.length >= limit) break;
   }
   return out;
@@ -287,7 +323,7 @@ export async function googleImageCandidates(query, google, limit = 6, { minWidth
     if (res?.ok) {
       const d = await res.json();
       for (const it of d.items || []) {
-        if (isPhotoUrl(it.link)) out.push({ id: `g${it.link}`, link: it.link, thumb: it.image?.thumbnailLink || it.link, kind: 'image', source: 'google' });
+        if (isPhotoUrl(it.link)) out.push({ id: `g${it.link}`, link: it.link, thumb: it.image?.thumbnailLink || it.link, kind: 'image', source: 'google', desc: String(it.title || '') });
       }
     }
   }
@@ -301,7 +337,7 @@ export async function googleImageCandidates(query, google, limit = 6, { minWidth
       const d = await res.json();
       for (const it of d.images || []) {
         if (!isPhotoUrl(it.imageUrl) || (it.imageWidth && it.imageWidth < minWidth)) continue;
-        out.push({ id: `g${it.imageUrl}`, link: it.imageUrl, thumb: it.thumbnailUrl || it.imageUrl, kind: 'image', source: 'google', credit: it.domain || it.source || null });
+        out.push({ id: `g${it.imageUrl}`, link: it.imageUrl, thumb: it.thumbnailUrl || it.imageUrl, kind: 'image', source: 'google', credit: it.domain || it.source || null, desc: String(it.title || '') });
       }
     } else if (res) log.warn(`Serper respondeu ${res.status}`);
   }
@@ -315,7 +351,7 @@ export async function googleImageCandidates(query, google, limit = 6, { minWidth
       for (const it of d.results || []) {
         const link = it.properties?.url || it.url;
         if (!isPhotoUrl(link)) continue;
-        out.push({ id: `g${link}`, link, thumb: it.thumbnail?.src || link, kind: 'image', source: 'google', credit: it.source || null });
+        out.push({ id: `g${link}`, link, thumb: it.thumbnail?.src || link, kind: 'image', source: 'google', credit: it.source || null, desc: String(it.title || '') });
       }
     } else if (res) log.warn(`Brave Search respondeu ${res.status}`);
   }
@@ -472,7 +508,7 @@ export async function brollCandidates(query, opts = {}) {
         const d = await rv.json();
         for (const v of d.videos || []) {
           const f = pickBestVideoFile(v.video_files, targetH);
-          if (f) out.push({ id: String(v.id), link: f.link, thumb: v.image, kind: 'video', source: 'pexels' });
+          if (f) out.push({ id: String(v.id), link: f.link, thumb: v.image, kind: 'video', source: 'pexels', desc: pexelsSlug(v.url) });
         }
       }
       const rp = await http(`https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&per_page=${limit}&orientation=${orientation}${loc}`, { headers: { Authorization: apiKey } });
@@ -480,7 +516,7 @@ export async function brollCandidates(query, opts = {}) {
         const d = await rp.json();
         for (const p of d.photos || []) {
           const link = pickBestPhotoFile(p.src);
-          if (link) out.push({ id: `p${p.id}`, link, thumb: p.src?.medium || link, kind: 'image', source: 'pexels' });
+          if (link) out.push({ id: `p${p.id}`, link, thumb: p.src?.medium || link, kind: 'image', source: 'pexels', desc: String(p.alt || pexelsSlug(p.url)) });
         }
       }
     }
@@ -651,9 +687,13 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
       // Nome citado (marca/pessoa/lugar): o resultado mais certeiro, sem sortear. Cena
       // genérica: vídeo (movimento) quando houver entre os primeiros; senão uma foto,
       // variando entre as mais relevantes.
-      const hit = m.entity ? cands[0] : cands.slice(0, 4).find((c) => c.kind === 'video') || pickVaried(cands);
+      // Cena genérica: só o que combina com a busca; entre os melhores, vídeo (movimento) primeiro
+      const ranked = m.entity ? cands : rankByRelevance(cands, m.query);
+      const bestScore = ranked[0]?.score ?? null;
+      const top = m.entity ? [] : ranked.filter((c) => (c.score ?? 0.5) >= (bestScore ?? 0.5));
+      const hit = m.entity ? cands[0] : top.slice(0, 4).find((c) => c.kind === 'video') || pickVaried(top);
       if (!hit || late()) {
-        if (!hit) { miss.none++; log.info(`sem B-roll para "${m.query}"`); } else miss.late++;
+        if (!hit) { miss.none++; log.info(cands.length ? `sem B-roll que combine com "${m.query}" (${cands.length} resultado(s) sem relação)` : `sem B-roll para "${m.query}"`); } else miss.late++;
         return null;
       }
       usedIds.add(hit.id);

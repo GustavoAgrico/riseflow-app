@@ -3219,13 +3219,19 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     try {
       const src = typeof srcOverride === 'string' ? srcOverride : imageSource;
       const plan = await fetchBrollPlan(sourceId, trOverride || currentTranscript(), { ...options, ...cap, broll: true, imageSource: src });
+      // VSL montado: B-roll nas telas divididas (dentro do card) e no gancho começa desligado
+      const vslBlock = [
+        ...media.filter((m) => m.vslPart === 'frame').map((m) => ({ start: Number(m.start) - 0.4, end: Number(m.start) + Number(m.duration) + 0.4 })),
+        ...fxMoments.filter((f) => f.vsl && f.effect === 'bw').map((f) => ({ start: 0, end: Number(f.end) + 0.3 })),
+      ];
+      const inVsl = (m) => vslBlock.some((w) => m.start < w.end && m.end > w.start);
       const moments = (plan.moments || []).map((m, i) => ({
         // sem fx/fy: o enquadramento sai pelo rosto da imagem (brollFocusOf); arrastar define
         key: `b${i}_${Date.now()}`, zoom: 1,
         start: m.start, end: m.end, term: m.term, query: m.query,
         candidates: m.candidates || [],
         pick: (m.candidates || []).length ? 0 : -1, // índice do candidato escolhido (-1 = nenhum)
-        removed: (m.candidates || []).length === 0, // sem candidato → começa removido
+        removed: (m.candidates || []).length === 0 || inVsl(m), // sem candidato (ou dentro do VSL) → começa removido
         myThumb: null, myMediaId: null, myKind: null,
       }));
       setBrollReview({ source: plan.source, moments });
@@ -6265,7 +6271,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   // posição do card: o rosto achado no vídeo (como o automático); foco arrastado à mão na tela
   // dividida decide; o foco do Enquadramento é o ponto do zoom, não o rosto — não serve aqui
   const srcAr = vdim?.w && vdim?.h ? vdim.w / vdim.h : null;
-  const vslFace = splitManual ? { x: focus.x, y: focus.y } : subject && srcAr && Math.abs(srcAr - vslAr) < 0.03 ? { x: subject.x, y: subject.y } : null;
+  const vslFace = splitManual ? { x: focus.x, y: focus.y } : subject && srcAr && Math.abs(srcAr - vslAr) < 0.03 ? { x: subject.x, y: subject.y, ...(subject.h ? { h: subject.h } : {}) } : null;
   // prints de prova (perfil, resultados): os do assistente de criação + os escolhidos aqui
   const [vslProofs, setVslProofs] = useState(() => (Array.isArray(options?.vslProofs) ? options.vslProofs.filter((p) => p && p.mediaId).slice(0, 8) : []));
   const [vslProofPick, setVslProofPick] = useState(false);
@@ -6541,7 +6547,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       {vslOn && vslPose && (() => {
         const PW = 190;
         const PH = Math.round(PW * (VSL_CARD.h / VSL_CARD.w) / vslAr);
-        const S = VSL_SPLIT_SCALE;
+        const S = Number(vslPose.scale) || VSL_SPLIT_SCALE;
         const vw = (S / VSL_CARD.w) * PW;
         const vh = (S / VSL_CARD.h) * PH;
         const left = ((0.5 + vslPose.x - S / 2 - VSL_CARD.x) / VSL_CARD.w) * PW;

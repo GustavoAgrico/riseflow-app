@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runFfmpeg, x264Fast } from './ffmpeg.js';
 import { elementFile, ELEMENTS_DIR } from './elements.js';
-import { VSL_CARD, VSL_PUNCH, VSL_SWITCH, VSL_SPLIT_SCALE as SPLIT_SCALE, vslTheme } from '../../../shared/vslPlan.js';
+import { VSL_CARD, VSL_PUNCH, VSL_SWITCH, vslSplitScale, vslTheme } from '../../../shared/vslPlan.js';
 import { log } from '../logger.js';
 
 const f3 = (n) => Number(n).toFixed(3);
@@ -38,6 +38,8 @@ export function vslCameraParts({ W, H, splits = [], punches = [], hook = null, f
   const recolor = tf ? `,${tf}` : '';
   const fx = clamp(focus?.x ?? 0.5, 0.15, 0.85);
   const fy = clamp(focus?.y ?? 0.36, 0.15, 0.7);
+  // escala do vídeo no card pelo tamanho do rosto (igual a vslCameraKeys do editor)
+  const SPLIT_SCALE = vslSplitScale(focus?.h);
   const K = `(${splitAmountExpr(splits)})`;
   const P = `(${punchExpr(punches)})`;
   const S = `(${P}+(${SPLIT_SCALE}-${P})*${K})`;
@@ -98,7 +100,7 @@ export async function applyVslCamera(input, work, meta, plan, focus, onProgress)
   if (meta.hasAudio) args.push('-map', '0:a', '-c:a', 'copy');
   args.push(...x264Fast(), '-movflags', '+faststart', '-t', f3(dur), '-y', output);
   await runFfmpeg(args, { label: 'vsl', totalDuration: dur, onProgress });
-  log.ok(`Reel VSL (${vslTheme(plan.theme).label}): ${plan.splits.length} telas divididas, ${plan.punches.length} punch(es) de impacto${plan.cta ? `, chamada "${plan.cta.text}"` : ''}`);
+  log.ok(`Reel VSL (${vslTheme(plan.theme).label}): ${plan.splits.length} telas divididas [${plan.splits.map((s) => `${s.start}–${s.end}`).join(', ')}], ${plan.punches.length} punch(es) de impacto${plan.cta ? `, chamada "${plan.cta.text}"` : ''}`);
   return { output };
 }
 

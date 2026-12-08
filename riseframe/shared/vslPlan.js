@@ -66,7 +66,7 @@ function leftText(text, { left, y, size, font, fontStyle, widthFont, tracking = 
  * @returns {{splits:Array<{start,end}>, punches:Array<{start,end,scale}>, hook:{end:number}|null,
  *   layers:Array, elements:Array, sfx:Array, hide:Array<{start,end}>}}
  */
-export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proofs = 0, proofSplits = null, theme = 'roxo', premium = true, progress = premium } = {}) {
+export function vslPlan({ segments, dur, aspect = 9 / 16, available = null, proofs = 0, proofSplits = null, theme = 'roxo', premium = true, progress = false } = {}) {
   const total = Number(dur) || 0;
   const C = vslTheme(theme);
   const themeId = VSL_THEMES[theme] ? theme : 'roxo';
@@ -301,6 +301,31 @@ export function vslAssets(theme) {
 export const VSL_ASSET_IDS = Object.keys(VSL_THEMES).flatMap((id) => Object.values(vslAssets(id)));
 
 const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+/**
+ * Escala do vídeo dentro do card pelo TAMANHO do rosto (`faceH` = altura do rosto em fração do
+ * quadro): a cabeça ocupa ~30 % da altura do card — pessoa longe ganha zoom, perto fica como
+ * estava. Sem rosto: a escala padrão. Puro.
+ */
+export function vslSplitScale(faceH) {
+  const h = Number(faceH);
+  if (!(h > 0.02)) return VSL_SPLIT_SCALE;
+  return r4(clampN((0.3 * VSL_CARD.h) / h, VSL_SPLIT_SCALE, 1.6));
+}
+/**
+ * Janelas em que o B-roll NÃO entra no VSL: as telas divididas (com a troca e uma folga — o B-roll
+ * ficaria dentro do card) e o gancho. O B-roll fica só na tela cheia. Puro.
+ */
+export function vslBrollBlocked(plan) {
+  const out = [];
+  if (plan?.hook?.end) out.push({ start: 0, end: r3(plan.hook.end + 0.3) });
+  for (const sp of plan?.splits || []) out.push({ start: r3(Math.max(0, sp.start - 0.4)), end: r3(sp.end + VSL_SWITCH + 0.4) });
+  return out;
+}
+/** Tira os momentos de B-roll que encostam nas janelas bloqueadas do VSL. Puro. */
+export function brollOutsideVsl(moments, plan) {
+  const bl = vslBrollBlocked(plan);
+  return (moments || []).filter((m) => !bl.some((w) => Number(m.start) < w.end && Number(m.end) > w.start));
+}
 const r4 = (v) => +Number(v).toFixed(4);
 /**
  * Câmera do VSL como quadros-chave do vídeo principal (escala em torno do centro + deslocamento
@@ -312,7 +337,7 @@ export function vslCameraKeys({ splits = [], punches = [], focus = null } = {}) 
   const fx = clampN(focus?.x ?? 0.5, 0.15, 0.85);
   const fy = clampN(focus?.y ?? 0.36, 0.15, 0.7);
   const full = (P) => ({ scale: r4(P), x: r4((fx - 0.5) * (1 - P)), y: r4((fy - 0.5) * (1 - P)), rot: 0 });
-  const S = VSL_SPLIT_SCALE;
+  const S = vslSplitScale(focus?.h);
   const { x: cx, y: cy, w: cw, h: ch } = VSL_CARD;
   const xS = clampN(0.5 - fx * S, cx + cw - S, cx);
   const yS = clampN(cy + ch * 0.4 - fy * S, cy + ch - S, cy);
@@ -325,7 +350,7 @@ export function vslCameraKeys({ splits = [], punches = [], focus = null } = {}) 
     const b = r3(it.end);
     if (a <= (keys[keys.length - 1].t) + 0.02) continue; // encavalado com o anterior: fica de fora
     if (it.split) {
-      keys.push({ t: a, ...full(VSL_PUNCH), eo: true }, { t: r3(a + D), ...split, ei: true, hold: true }, { t: b, ...split, eo: true }, { t: r3(b + D), ...full(VSL_PUNCH), ei: true, hold: true });
+      keys.push({ t: a, ...full(VSL_PUNCH), eo: true }, { t: r3(a + D), ...split, ei: true, hold: true, split: true }, { t: b, ...split, eo: true, split: true }, { t: r3(b + D), ...full(VSL_PUNCH), ei: true, hold: true });
     } else {
       keys.push({ t: a, ...full(it.scale || VSL_PUNCH), hold: true }, { t: b, ...full(VSL_PUNCH), hold: true });
     }
@@ -373,17 +398,16 @@ export function vslProofMedia(slots, proofs, aspect = 9 / 16) {
   return out;
 }
 /** Limites do vídeo na tela dividida (centro, em fração da tela): ele sempre cobre o card. */
-export function vslSplitBounds() {
-  const S = VSL_SPLIT_SCALE;
+export function vslSplitBounds(S = VSL_SPLIT_SCALE) {
   const { x: cx, y: cy, w: cw, h: ch } = VSL_CARD;
   return { x: [r4(cx + cw - S + S / 2 - 0.5), r4(cx + S / 2 - 0.5)], y: [r4(cy + ch - S + S / 2 - 0.5), r4(cy + S / 2 - 0.5)] };
 }
-const isSplitKey = (k) => Math.abs(Number(k?.scale) - VSL_SPLIT_SCALE) < 1e-4;
+const isSplitKey = (k) => k?.split === true || Math.abs(Number(k?.scale) - VSL_SPLIT_SCALE) < 1e-4;
 /** As telas divididas nos quadros-chave: [{ a, b, x, y }] (a/b = tempo dos quadros parados). Puro. */
 export function vslSplitPoses(keys) {
   const out = [];
   const ks = (keys || []).filter(isSplitKey);
-  for (let i = 0; i + 1 < ks.length; i += 2) out.push({ a: ks[i].t, b: ks[i + 1].t, x: ks[i].x, y: ks[i].y });
+  for (let i = 0; i + 1 < ks.length; i += 2) out.push({ a: ks[i].t, b: ks[i + 1].t, x: ks[i].x, y: ks[i].y, scale: ks[i].scale });
   return out;
 }
 /**
@@ -392,12 +416,12 @@ export function vslSplitPoses(keys) {
  * dividida que contém esse tempo (null = todas). Puro.
  */
 export function nudgeVslSplit(keys, dx, dy, at = null) {
-  const B = vslSplitBounds();
   const poses = vslSplitPoses(keys);
   const hit = at == null ? null : poses.find((p) => at >= p.a - VSL_SWITCH - 0.05 && at <= p.b + VSL_SWITCH + 0.05) || null;
   if (at != null && !hit) return keys;
   return (keys || []).map((k) => {
     if (!isSplitKey(k) || (hit && (k.t < hit.a - 1e-6 || k.t > hit.b + 1e-6))) return k;
+    const B = vslSplitBounds(k.scale);
     return { ...k, x: r4(clampN(k.x + dx, B.x[0], B.x[1])), y: r4(clampN(k.y + dy, B.y[0], B.y[1])) };
   });
 }

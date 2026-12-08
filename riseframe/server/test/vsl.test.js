@@ -25,7 +25,7 @@ const SEGS = [
   seg(17.4, 'depois foque no resultado'),
   seg(19.6, 'e comenta aqui embaixo'),
 ];
-const plan = vslPlan({ segments: SEGS, dur: 22, available: new Set(Object.keys(SFX_LIBRARY)) });
+const plan = vslPlan({ segments: SEGS, dur: 22, available: new Set(Object.keys(SFX_LIBRARY)), progress: true });
 
 test('VSL: gancho, telas divididas de 2 s ou mais, separadas por tela cheia', () => {
   assert.ok(plan.hook && plan.hook.end >= 0.8 && plan.hook.end <= 1.6);
@@ -416,4 +416,52 @@ test('VSL: arrastar o vídeo dentro do card mexe só nas telas divididas, sem de
   assert.notEqual(one[0].y, poses[0].y);
   assert.equal(one[1].y, poses[1].y);
   assert.equal(nudgeVslSplit(keys, 0, 0.01, 0.2), keys, 'fora de tela dividida: nada muda');
+});
+
+test('VSL: sem a linha de progresso no topo por padrão (liga no editor)', () => {
+  const plain = vslPlan({ segments: SEGS, dur: 22, available: new Set(Object.keys(SFX_LIBRARY)) });
+  assert.equal(plain.layers.filter((l) => l.group === 'vsl-progresso').length, 0);
+  assert.ok(plain.layers.every((l) => !(l.kind === 'shape' && l.y < 0.02)), 'nada encostado no topo');
+});
+
+test('VSL: B-roll só na tela cheia — fora das telas divididas (do card) e do gancho', async () => {
+  const { brollOutsideVsl, vslBrollBlocked } = await import('../../shared/vslPlan.js');
+  const bl = vslBrollBlocked(plan);
+  assert.equal(bl.length, plan.splits.length + 1);
+  const sp = plan.splits[0];
+  const moments = [
+    { start: 0.5, end: 2, query: 'gancho' },
+    { start: sp.start + 0.5, end: sp.start + 2, query: 'dentro do card' },
+    { start: sp.end + 0.2, end: sp.end + 1.5, query: 'na troca' },
+    { start: sp.end + VSL_SWITCH + 0.6, end: sp.end + VSL_SWITCH + 2, query: 'tela cheia' },
+  ];
+  assert.deepEqual(brollOutsideVsl(moments, plan).map((m) => m.query), ['tela cheia']);
+});
+
+test('VSL: o card enquadra a pessoa pelo tamanho do rosto (automático e editor iguais)', async () => {
+  const { vslSplitScale, vslCameraKeys, vslSplitPoses, nudgeVslSplit, vslSplitBounds, VSL_SPLIT_SCALE, VSL_CARD } = await import('../../shared/vslPlan.js');
+  assert.equal(vslSplitScale(undefined), VSL_SPLIT_SCALE, 'sem rosto: como antes');
+  assert.equal(vslSplitScale(0.4), VSL_SPLIT_SCALE, 'rosto grande: não encolhe');
+  const S = vslSplitScale(0.1);
+  assert.ok(S > 1.3 && S <= 1.6, `pessoa longe ganha zoom: ${S}`);
+  // a cabeça ocupa ~30 % da altura do card
+  assert.ok(Math.abs((0.1 * S) / VSL_CARD.h - 0.3) < 0.01);
+  const focus = { x: 0.42, y: 0.3, h: 0.1 };
+  const keys = vslCameraKeys({ splits: plan.splits, punches: plan.punches, focus });
+  const poses = vslSplitPoses(keys);
+  assert.equal(poses.length, plan.splits.length);
+  assert.ok(poses.every((p) => p.scale === S));
+  // o rosto cai no card, a 40 % da altura dele, e o vídeo cobre o card inteiro
+  const p = poses[0];
+  const top = 0.5 + p.y - S / 2;
+  const left = 0.5 + p.x - S / 2;
+  assert.ok(Math.abs(top + focus.y * S - (VSL_CARD.y + VSL_CARD.h * 0.4)) < 0.002);
+  assert.ok(left <= VSL_CARD.x + 1e-3 && left + S >= VSL_CARD.x + VSL_CARD.w - 1e-3);
+  assert.ok(top <= VSL_CARD.y + 1e-3 && top + S >= VSL_CARD.y + VSL_CARD.h - 1e-3);
+  // arrastar respeita os limites dessa escala
+  const B = vslSplitBounds(S);
+  assert.ok(vslSplitPoses(nudgeVslSplit(keys, 1, 1)).every((q) => q.x === B.x[1] && q.y === B.y[1]));
+  // a câmera do FFmpeg usa a mesma escala
+  const parts = vslCameraParts({ W: 360, H: 640, splits: plan.splits, punches: plan.punches, focus });
+  assert.ok(parts.join(';').includes(`(${S}-(`), 'escala do card na expressão do FFmpeg');
 });
