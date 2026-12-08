@@ -22,6 +22,7 @@ import CaptionGallery, { FontPicker, ColorSwatches, TextStyleBar } from './Capti
 import VoicePanel, { voiceOf } from './VoicePanel.jsx';
 import { MOTION_Z, motionAt, demoMotion, volumeAt, playWhoosh, playSfxUrl, LOOK_CSS, colorAdjustCss } from '../livePreview.js';
 import { colorAdjFresh, normColorAdj } from '../colorAdj.js';
+import ErrorBoundary from './ErrorBoundary.jsx';
 import { keyZoomMoments } from '../../../shared/keyMoments.js';
 import { suggestSfx, SFX_STYLES } from '../../../shared/autoMoments.js';
 import { kineticPlan, KINETIC_THEMES, KINETIC_AMOUNT } from '../../../shared/kinetic.js';
@@ -773,7 +774,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   const histSet = {
     segments: setSegments, cuts: setCuts, videoCrop: setVideoCrop, cropRanges: setCropRanges, fitRanges: setFitRanges, blanks: setBlanks, projMediaIds: setProjMediaIds, avLinked: setAvLinked, keptPauses: setKeptPauses, keptNoises: setKeptNoises, gains: setGains, media: setMedia,
     brollReview: setBrollReview, brollOn: setBrollOn, zoomMoments: setZoomMoments, headline: setHeadline,
-    cover: setCover, colorLook: setColorLook, colorAdj: setColorAdj, cap: setCap, fx: setFx, voice: setVoice,
+    cover: setCover, colorLook: setColorLook, colorAdj: (v) => setColorAdj(normColorAdj(v)), cap: setCap, fx: setFx, voice: setVoice,
     audioVolume: setAudioVolume, audioMute: setAudioMute, speed: setSpeed, cutBreaths: setCutBreaths, brollLayoutSel: setBrollLayoutSel, imageSource: setImageSource, volKeys: setVolKeys, pauseAuto: setPauseAuto, aiCleaned: setAiCleaned, lead: setLead, v1Gaps: setV1Gaps,
     cutCoughs: setCutCoughs, aspectSel: setAspectSel, quality: setQuality, reframeMode: setReframeMode,
     splitSwap: setSplitSwap, framingMode: setFramingMode, focus: setFocus, zoom: setZoom, splitManual: setSplitManual,
@@ -3067,7 +3068,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     };
     if (d.cap) setCap((c) => ({ ...c, ...d.cap }));
     if (d.colorLook !== undefined) setColorLook(d.colorLook);
-    if (d.colorAdj) setColorAdj(d.colorAdj);
+    if (d.colorAdj) setColorAdj(normColorAdj(d.colorAdj)); // modelo de versão antiga: completa (rodas etc.)
     if (d.fx) setFx((f) => ({ ...f, ...d.fx }));
     if (d.voice) setVoice((v) => ({ ...v, ...d.voice }));
     if (d.audioVolume !== undefined) setAudioVolume(d.audioVolume);
@@ -9605,7 +9606,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                 {cap.captions ? 'Aplicar' : 'Gerar legendas'}
               </button>
             </div>
-          ) : (<>
+          ) : (<ErrorBoundary resetKey={tab} label={`a aba ${TABS.find((t) => t.id === tab)?.label || tab}`}>
 
           {/* Enquadramento na tela dividida */}
           {/* Controle de efeitos (como no Premiere): movimento, recorte, opacidade e áudio do item
@@ -10128,15 +10129,15 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                 <div style={{ fontSize: 11.5, color: C.faint, fontWeight: 700, letterSpacing: 0.8, marginBottom: 8 }}>RODAS DE COR</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(128px, 1fr))', gap: 12 }}>
                   {COLOR_WHEELS.map((w) => (
-                    <ColorWheel key={w.id} label={w.label} value={colorAdj.wheels[w.id]}
-                      onChange={(v) => setColorAdj((a) => ({ ...a, wheels: { ...a.wheels, [w.id]: v } }))} />
+                    <ColorWheel key={w.id} label={w.label} value={colorAdj.wheels?.[w.id] || { x: 0, y: 0, m: 0 }}
+                      onChange={(v) => setColorAdj((a) => ({ ...a, wheels: { ...(a.wheels || {}), [w.id]: v } }))} />
                   ))}
                 </div>
               </div>
               {COLOR_SLIDERS.map((sl) => (
                 <CapRow key={sl.id} label={sl.hint ? `${sl.label} (${sl.hint})` : sl.label}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <input type="range" min="-100" max="100" step="1" value={colorAdj[sl.id]}
+                    <input type="range" min="-100" max="100" step="1" value={colorAdj[sl.id] ?? 0}
                       onChange={(e) => setColorAdj((a) => ({ ...a, [sl.id]: Number(e.target.value) }))} style={{ flex: 1 }} />
                     <span style={{ width: 38, textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontSize: 12.5 }}>{colorAdj[sl.id] > 0 ? '+' : ''}{colorAdj[sl.id]}</span>
                   </div>
@@ -10609,7 +10610,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               )}
             </div>
           )}
-          </>)}
+          </ErrorBoundary>)}
         </div>
           )}
 
