@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.133)
+# Avaliação de motion e interações do editor (v1.113 → v1.133.1)
 
 ## O que o editor já tinha
 
@@ -205,6 +205,10 @@ O menu **⋯** reúne Renomear, Duplicar, Etiquetas e Apagar (no lugar dos botõ
 | Enquadrar só a pessoa, melhor | O rosto é achado no vídeo de ANTES do B-roll e só o rosto conta (não o movimento). O zoom no card segue o tamanho do rosto: a cabeça ocupa ~30 % da altura do card, a 40 % do topo (`vslSplitScale`, igual no automático e no editor). |
 | Imagens coerentes | Os resultados dos bancos agora trazem a descrição (nome do vídeo na URL do Pexels, texto da foto, etiquetas do Pixabay, título da Wikimedia/Google). Entra o que mais combina com a busca; do Pexels/Pixabay, o que não tem nenhuma palavra em comum sai — melhor sem B-roll do que uma imagem aleatória (`rankByRelevance`). Na revisão, os mais coerentes vêm primeiro. |
 | Tirar a linha de cima | A barra de progresso vem desligada; liga na aba Texto → Estilo do VSL, se quiser. |
+
+## Correção (v1.133.1): aba Cor deixava o app com a tela vazia
+
+Projetos (e rascunhos/modelos) salvos antes das rodas de cor guardavam os ajustes sem `wheels`. Ao abrir a aba **Cor**, o editor lia `colorAdj.wheels.lift` e o erro apagava o app inteiro. Agora o valor restaurado passa por `normColorAdj` (projeto, rascunho e modelo), a aba lê as rodas com segurança e há uma proteção de erro: um problema numa aba mostra um aviso só nela ("Tentar de novo" / "Recarregar o app"), e no app inteiro um aviso com "Recarregar", em vez da tela vazia.
 
 ## Ideias para depois
 
