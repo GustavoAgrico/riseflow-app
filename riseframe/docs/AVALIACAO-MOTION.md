@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.133.1)
+# Avaliação de motion e interações do editor (v1.113 → v1.134)
 
 ## O que o editor já tinha
 
@@ -210,7 +210,18 @@ O menu **⋯** reúne Renomear, Duplicar, Etiquetas e Apagar (no lugar dos botõ
 
 Projetos (e rascunhos/modelos) salvos antes das rodas de cor guardavam os ajustes sem `wheels`. Ao abrir a aba **Cor**, o editor lia `colorAdj.wheels.lift` e o erro apagava o app inteiro. Agora o valor restaurado passa por `normColorAdj` (projeto, rascunho e modelo), a aba lê as rodas com segurança e há uma proteção de erro: um problema numa aba mostra um aviso só nela ("Tentar de novo" / "Recarregar o app"), e no app inteiro um aviso com "Recarregar", em vez da tela vazia.
 
+## Motion "como o Claude faria" (v1.134) — a partir da referência do dono
+
+A referência (Reel de criador, 17 s) foi analisada quadro a quadro e pelo áudio: tipografia sobre a pessoa (palavra-chave grande em limão com brilho, ligações pequenas brancas encaixadas), texto atrás da pessoa, risco vermelho no assunto da fala negativa, ícone desenhado, zoom forte no rosto com anel de luz e balão, visor de gravação (REC + cantos) com cartões de alerta vermelhos; no som, música baixa o tempo todo (aparece nas pausas), silêncio curto e impacto forte na entrada do momento principal, voz em −15 LUFS.
+
+| Peça | Como ficou |
+|---|---|
+| **Estilo "🎬 Criador (limão, câmera e som)"** | Novo visual do Motion tipográfico (`shared/creatorMotion.js`, em camadas editáveis): blocos da fala com a chave limão com brilho (`palavras-escala`) e as pequenas brancas (`palavras-desfoque`); **risco vermelho** que se desenha no assunto quando a fala é negativa ("seu conteúdo nunca funciona" → risca "conteúdo"; nunca risca a palavra negativa); **zoom no rosto** nos blocos mais fortes (quadros-chave do vídeo com o rosto parado no lugar, escala pelo tamanho do rosto) com **anel de luz** (contorno + halo) em volta da cabeça, **desfoque de movimento** na ida e na volta e o texto saindo de cima do rosto; **perguntas** viram **cartões de alerta** vermelhos de vidro empilhados (! e ×, texto digitando) com o **visor REC** e cantos; **seta desenhada** em limão apontando a palavra; sons de ar/batida/risco/alerta. No editor (Gráficos → Motion tipográfico → Visual), no assistente de criação e no automático (o rosto é achado no vídeo). |
+| **Trilha sonora original** | `shared/soundtrack.js`: música sintetizada pelo próprio app (sem direitos autorais) em 4 estilos — Pulso cinematográfico (100 bpm), Lo-fi (82), Tech/negócios (118), Épico (90) — com harmonia, baixo, bateria, reverb; **sobe (riser) antes de cada cena, para um tempo antes da entrada (drop), bate (impacto) na entrada e recomeça o compasso ali**; intro só com a harmonia e saída suave. Card **🎵 Trilha sonora** (Gráficos e Áudio) gera a faixa na biblioteca, batendo nas cenas do motion, telas divididas do VSL e cenas premium; o ducking da mistura abaixa a música quando a pessoa fala. No assistente: "Trilha sonora" junto do Motion e do VSL (`options.soundtrack`). Conferido medindo o áudio (riser por cima da música, impacto na entrada) e no vídeo final (música nas pausas, voz na frente). |
+
 ## Ideias para depois
 
 - VSL no editor: guardar os prints e as escolhas de tela no projeto (hoje ficam na sessão do editor).
+- Criador: texto atrás da pessoa automático na palavra mais forte (usa o recorte do "Texto atrás da pessoa").
+- Criador: balão de notificação ao lado do anel no zoom (como na referência).
 - B-roll: a IA conferir a miniatura de cada candidato antes de usar (coerência pela imagem, não só pela descrição).
