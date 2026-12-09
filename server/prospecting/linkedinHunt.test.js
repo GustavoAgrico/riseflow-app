@@ -91,6 +91,16 @@ describe('caçada no LinkedIn: job', () => {
     expect(b.notes.join(' ')).toMatch(/orçamento/)
   })
 
+  it('teto de buscas por lead depende do filtro (A/B 15, WhatsApp 20, todos 4)', async () => {
+    const slow = { ...web({}, 900), search: () => new Promise(() => {}) }
+    expect((await H.start('t1', { niche: 'vendas', target: 20 }, deps(slow))).maxSearches).toBe(300)
+    expect((await H.start('t2', { niche: 'vendas', target: 20, only: 'whatsapp' }, deps(slow))).maxSearches).toBe(400)
+    expect((await H.start('t3', { niche: 'vendas', target: 20, only: 'todos' }, deps(slow))).maxSearches).toBe(80)
+    // Nunca passa do que sobra no mês (menos a reserva).
+    expect((await H.start('t4', { niche: 'vendas', target: 100 }, deps({ ...slow, usage: () => ({ used: 0, limit: 900, left: 120 }) }))).maxSearches).toBe(100)
+    for (const u of ['t1', 't2', 't3', 't4']) H.cancel(u)
+  })
+
   it('erros claros: sem nicho, sem chave, crédito acabando e caçada repetida', async () => {
     await expect(H.start('u5', {}, deps(web({})))).rejects.toMatchObject({ status: 400 })
     await expect(H.start('u5', { niche: 'vendas' }, { web: { isAvailable: () => false } })).rejects.toMatchObject({ status: 503 })

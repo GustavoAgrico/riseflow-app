@@ -31,6 +31,8 @@ const ONLY = {
   whatsapp: 'só com WhatsApp',
   todos: 'todos que citam a oferta',
 }
+// Teto de buscas por lead pedido, conforme o filtro (quanto mais exigente, mais buscas por lead).
+const PER_LEAD = { bons: 15, whatsapp: 20, todos: 4 }
 const CACHE_DIR = path.join(__dirname, '..', '.cache', 'li-hunt')
 
 // ── Funções puras (testadas) ────────────────────────────────────────────────
@@ -127,10 +129,11 @@ async function start(userId, input = {}, deps = {}) {
   const terms = expandTerms(input)
   if (!terms.length) throw httpError(400, 'Diga o nicho (ex.: vendas, finanças) ou os cargos (ex.: mentora de carreira).')
   const target = clampInt(input.target, 1, MAX_TARGET, 50)
-  const left = Number(webApi.usage().left) || 0
-  const budget = Math.min(left - RESERVE, clampInt(input.maxSearches, 10, 800, target * 8))
-  if (budget < 5) throw httpError(429, `O crédito grátis de buscas do mês está acabando (${left} restantes). A caçada volta no dia 1º.`)
   const only = ONLY[input.only] ? input.only : 'bons'
+  const left = Number(webApi.usage().left) || 0
+  // Teste real (2026-12-09): no filtro A/B sai ~1 lead bom a cada 10–15 buscas (perfil + Instagram).
+  const budget = Math.min(left - RESERVE, clampInt(input.maxSearches, 10, 800, target * PER_LEAD[only]))
+  if (budget < 5) throw httpError(429, `O crédito grátis de buscas do mês está acabando (${left} restantes). A caçada volta no dia 1º.`)
   const city = String(input.city || '').replace(/"/g, '').trim().slice(0, 80)
   const used0 = Number(webApi.usage().used) || 0
   const job = {

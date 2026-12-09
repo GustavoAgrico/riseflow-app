@@ -116,7 +116,7 @@ export function LinkedInHunt({ demo = false, onSaved }) {
           <p style={{ margin: '10px 0 0', fontSize: 11.5, color: 'var(--ink-4)', lineHeight: 1.5 }}>
             Roda no servidor (pode fechar a tela) e salva cada lote em “Meus leads”. Do nicho, monta os cargos que as pessoas usam (mentor, mentora, mentoria, consultor, especialista).
             Continua de onde a última caçada parou, pula quem já está salvo e funcionários, e procura o WhatsApp no Instagram da pessoa.
-            Grátis{usage ? `: ${usage.left} buscas restantes no mês` : ''}. “Tier A e B” gasta mais buscas por lead (cerca de 6 a 8) do que “Todos”.
+            Grátis{usage ? `: ${usage.left} buscas restantes no mês` : ''}. “Tier A e B” gasta até 15 buscas por lead e “Só com WhatsApp” até 20; “Todos” gasta bem menos, mas inclui perfis sem contato.
           </p>
         </form>
       )}
