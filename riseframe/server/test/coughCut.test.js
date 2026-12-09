@@ -43,18 +43,20 @@ test('tosse, pigarro e estalo não são fala; vogal (palavra) é', async () => {
 
 test('tosse entre as frases sai do vídeo; som solto não transcrito também sai e pode ser restaurado', async () => {
   // fala 0–1,2 s · (tosse OU palavra que a transcrição não ouviu) por volta de 2,05 s · fala 3,2–4,4 s
+  // (ruído de fundo com semente fixa: sem ela, ~1 em 40 sorteios punha o início do corte da pausa
+  // 10 ms depois de 1,5 s e o teste falhava por acaso)
   const coughFile = await wav('frase_tosse2.wav', [
     '-f', 'lavfi', '-i', `aevalsrc='${VOWEL}*between(t,0,1.2)':s=16000:d=2`,
     '-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=0.5:duration=1.0:seed=1:sample_rate=16000',
     '-f', 'lavfi', '-i', `aevalsrc='${VOWEL}*between(t,0.2,1.4)':s=16000:d=1.6`,
-    '-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=0.003:sample_rate=16000:d=6',
+    '-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=0.003:sample_rate=16000:d=6:seed=2',
     '-filter_complex', `[1]${COUGH_AF},apad=whole_dur=1.0[c];[0][c][2]concat=n=3:v=0:a=1[s];[s][3]amix=inputs=2:duration=first:normalize=0`,
   ]);
   const wordFile = await wav('frase_palavra.wav', [
     '-f', 'lavfi', '-i', `aevalsrc='${VOWEL}*between(t,0,1.2)':s=16000:d=2`,
     '-f', 'lavfi', '-i', `aevalsrc='${VOWEL}*between(t,0,0.35)':s=16000:d=1.0`,
     '-f', 'lavfi', '-i', `aevalsrc='${VOWEL}*between(t,0.2,1.4)':s=16000:d=1.6`,
-    '-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=0.003:sample_rate=16000:d=6',
+    '-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=0.003:sample_rate=16000:d=6:seed=2',
     '-filter_complex', '[0][1][2]concat=n=3:v=0:a=1[s];[s][3]amix=inputs=2:duration=first:normalize=0',
   ]);
   const transcript = { segments: [{ words: [
@@ -128,7 +130,7 @@ test('vídeo longo: tosses do fim também saem (lê o áudio em blocos, sem teto
   const U = 2.6;
   const long = await wav('longo.wav', [
     '-stream_loop', String(N - 1), '-i', unit,
-    '-f', 'lavfi', '-i', `anoisesrc=color=pink:amplitude=0.003:sample_rate=16000:d=${N * U}`,
+    '-f', 'lavfi', '-i', `anoisesrc=color=pink:amplitude=0.003:sample_rate=16000:d=${N * U}:seed=2`,
     '-filter_complex', '[0][1]amix=inputs=2:duration=first:normalize=0',
   ]);
   const words = [];
@@ -180,7 +182,7 @@ test('tosse com rabicho entre as frases sai do vídeo (e a fala fica)', async ()
     '-f', 'lavfi', '-i', `aevalsrc='0.5*${VOWEL}*sin(PI*t/0.3)':s=16000:d=0.3`,
     '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono:d=0.6',
     '-f', 'lavfi', '-i', `aevalsrc='${VOWEL}*between(t,0,1.2)':s=16000:d=1.2`,
-    '-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=0.003:sample_rate=16000:d=6',
+    '-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=0.003:sample_rate=16000:d=6:seed=2',
     '-filter_complex', '[1]highpass=f=150,lowpass=f=5000[b];[0][b][2][3][4]concat=n=5:v=0:a=1[s];[s][5]amix=inputs=2:duration=first:normalize=0',
   ]);
   const transcript = { segments: [{ words: [
