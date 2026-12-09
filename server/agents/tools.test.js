@@ -263,3 +263,24 @@ describe('esquema das ferramentas no Groq/OpenAI', () => {
     expect(s.properties.list.items.properties.x.type).toEqual(['integer', 'null'])
   })
 })
+
+describe('status da caçada para o Pino', () => {
+  const hunt = require('../prospecting/linkedinHunt')
+  const base = { id: 'x', target: 10, terms: ['mentor de vendas'], stats: { salvos: 3 }, found: [], notes: [], searches: 2, maxSearches: 150 }
+  const ask = () => TOOLS.hunt_linkedin_leads.run({ userId: 'st1' }, { status: true })
+  it('pausada: explica o motivo, a hora da volta (Brasília) e que não precisa reativar', async () => {
+    hunt._jobs.set('st1', { ...base, status: 'pausado', pauseUntil: '2026-12-09T14:25:00.000Z', pauseReason: 'A Meta limitou as consultas ao Instagram (limite por hora). A caçada espera e volta sozinha.', seen: new Set() })
+    const out = await ask()
+    expect(out.status).toBe('pausado')
+    expect(out.pause_until).toBe('11:25')
+    expect(out.status_explained).toMatch(/Meta limitou/)
+    expect(out.status_explained).toMatch(/Volta sozinha às 11:25 \(horário de Brasília\)/)
+    expect(out.status_explained).toMatch(/Não precisa reativar/)
+    expect(out.status_explained).toMatch(/3 de 10/)
+  })
+  it('concluída antes do alvo: diz o motivo', async () => {
+    hunt._jobs.set('st1', { ...base, status: 'concluido', notes: ['Parei no orçamento de 150 buscas desta caçada.'], seen: new Set() })
+    expect((await ask()).status_explained).toBe('Concluída antes do alvo: 3 de 10 salvos. Motivo: Parei no orçamento de 150 buscas desta caçada.')
+    hunt._jobs.delete('st1')
+  })
+})

@@ -219,8 +219,9 @@ async function run(job, deps = {}) {
           if (job.pauses >= MAX_PAUSES) { acc = null; job.notes.push('A Meta limitou as consultas várias vezes; segui sem procurar WhatsApp.'); continue }
           job.pauses++
           job.status = 'pausado'; job.pauseUntil = new Date(nowFn() + PAUSE_MS).toISOString()
+          job.pauseReason = 'A Meta limitou as consultas ao Instagram (limite por hora). A caçada espera e volta sozinha.'
           await waitOrCancel(PAUSE_MS)
-          job.status = 'rodando'; job.pauseUntil = null
+          job.status = 'rodando'; job.pauseUntil = null; job.pauseReason = null
         }
       }
 

@@ -13,6 +13,27 @@ const str = (description, extra = {}) => ({ type: 'string', description, ...extr
 const int = (description, extra = {}) => ({ type: 'integer', description, ...extra })
 const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false })
 
+// Hora no fuso de Brasília (o servidor roda em UTC).
+const brTime = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })
+// Frase pronta sobre o andamento de uma busca em segundo plano (caçada/varredura), para o agente
+// repassar sem inventar: na pausa da Meta ela volta SOZINHA; não é para reativar nem começar outra.
+function explainJob(job, done) {
+  const of = `${done} de ${job.target}`
+  if (job.status === 'rodando') return `Rodando agora: ${of} salvos. Não precisa fazer nada; peça o status de novo mais tarde.`
+  if (job.status === 'pausado') {
+    return `Pausada temporariamente: ${job.pauseReason || 'a Meta limitou as consultas ao Instagram (limite por hora).'} ` +
+      `Volta sozinha${job.pauseUntil ? ` às ${brTime(job.pauseUntil)} (horário de Brasília)` : ' em alguns minutos'}, com ${of} salvos até agora. ` +
+      'Não precisa reativar nem começar outra: começar outra agora daria erro, porque esta ainda está em andamento.'
+  }
+  if (job.status === 'concluido') {
+    const why = (job.notes || []).slice(-1)[0]
+    return done >= job.target ? `Concluída: ${of} salvos.` : `Concluída antes do alvo: ${of} salvos.${why ? ` Motivo: ${why}` : ''}`
+  }
+  if (job.status === 'cancelado') return `Parada pelo usuário: ${of} salvos.`
+  if (job.status === 'erro') return `Parou com erro: ${job.error || 'erro desconhecido'}. ${of} salvos.`
+  return `${job.status}: ${of}.`
+}
+
 function notFound(what = 'Lead') { return Object.assign(new Error(`${what} não encontrado nesta conta.`), { expected: true }) }
 
 // Texto do usuário dentro de um filtro .or() do PostgREST: tira o que quebra a sintaxe.
@@ -328,7 +349,8 @@ const TOOLS = {
       if (!job) return { status: 'nenhuma caçada ainda' }
       const usage = require('../../prospecting/webSearch').usage()
       return {
-        status: job.status, saved: job.stats?.salvos || 0, target: job.target, filter: job.onlyLabel, terms: job.terms,
+        status: job.status, status_explained: explainJob(job, job.stats?.salvos || 0), pause_until: job.pauseUntil ? brTime(job.pauseUntil) : undefined,
+        saved: job.stats?.salvos || 0, target: job.target, filter: job.onlyLabel, terms: job.terms,
         profiles_read: job.stats?.perfis || 0, with_whatsapp: (job.found || []).filter(f => f.phone).length,
         skipped: { ja_salvos: job.stats?.ja_salvos, sem_oferta: job.stats?.sem_oferta, funcionario: job.stats?.funcionario, homonimos: job.stats?.homonimos, fora_do_filtro: job.stats?.fora_do_filtro, no_crm: job.stats?.no_crm },
         searches_used: job.searches, search_budget: job.maxSearches, free_searches_left_month: usage.left,
@@ -355,7 +377,7 @@ const TOOLS = {
       const crawl = require('../../prospecting/instagramCrawl')
       const job = status ? crawl.get(ctx.userId) : await crawl.start(ctx.userId, { seeds, hashtags, target, rules: { minFollowers: min_followers, maxFollowers: max_followers, offer } })
       if (!job) return { status: 'nenhuma varredura ainda' }
-      return { status: job.status, approved: job.stats?.qualificados || 0, gold: job.stats?.ouro || 0, target: job.target, profiles_read: job.lookups, queued: job.queued,
+      return { status: job.status, status_explained: explainJob(job, job.stats?.qualificados || 0), pause_until: job.pauseUntil ? brTime(job.pauseUntil) : undefined, approved: job.stats?.qualificados || 0, gold: job.stats?.ouro || 0, target: job.target, profiles_read: job.lookups, queued: job.queued,
         saved_to_my_leads: job.saved?.added || 0, notes: (job.notes || []).slice(-3), last_approved: (job.qualified || []).slice(-10).map(q => ({ instagram: `@${q.username}`, followers: q.followers, gold: q.gold, offer: q.offer })) }
     },
   },
