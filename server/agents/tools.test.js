@@ -248,3 +248,18 @@ describe('provedores gratuitos', () => {
     expect(orderFor(['claude'], { groq_key: 'g', anthropic_key: 'a' }, all)).toEqual(['claude', 'groq', 'groq_qwen', 'groq_fast'])
   })
 })
+
+describe('esquema das ferramentas no Groq/OpenAI', () => {
+  const { allowNullOptionals } = require('./providers/openai')
+  it('campo opcional aceita null (o Groq recusava "city": null); obrigatório continua igual', () => {
+    const s = allowNullOptionals({ type: 'object', required: ['q'], properties: {
+      q: { type: 'string' }, city: { type: 'string' }, only: { type: 'string', enum: ['a', 'b'] },
+      list: { type: 'array', items: { type: 'object', required: [], properties: { x: { type: 'integer' } } } },
+    } })
+    expect(s.properties.q.type).toBe('string')
+    expect(s.properties.city.type).toEqual(['string', 'null'])
+    expect(s.properties.only.enum).toEqual(['a', 'b', null])
+    expect(s.properties.list.type).toEqual(['array', 'null'])
+    expect(s.properties.list.items.properties.x.type).toEqual(['integer', 'null'])
+  })
+})

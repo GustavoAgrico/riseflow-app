@@ -18,6 +18,25 @@ function retryAfter(e) {
   return m ? Number(m[1]) : null
 }
 
+// Campos opcionais aceitam null: modelos (ex.: no Groq) mandam "city": null quando não há valor, e o
+// Groq valida a chamada contra o esquema e recusa o turno inteiro. O executor já trata null como ausente.
+function allowNullOptionals(schema) {
+  if (!schema || typeof schema !== 'object') return schema
+  if (schema.type === 'object' && schema.properties) {
+    const req = new Set(schema.required || [])
+    const properties = {}
+    for (const [k, sub] of Object.entries(schema.properties)) {
+      const s = allowNullOptionals(sub)
+      properties[k] = !req.has(k) && typeof s.type === 'string'
+        ? { ...s, type: [s.type, 'null'], ...(s.enum ? { enum: [...s.enum, null] } : {}) }
+        : s
+    }
+    return { ...schema, properties }
+  }
+  if (schema.type === 'array' && schema.items) return { ...schema, items: allowNullOptionals(schema.items) }
+  return schema
+}
+
 function createAdapter({ name, label, url, model, extraBody = {}, wait = sleep }) {
   async function post(http, apiKey, body, retried = false) {
     try {
@@ -37,7 +56,7 @@ function createAdapter({ name, label, url, model, extraBody = {}, wait = sleep }
   }
 
   async function run({ apiKey, system, messages, tools = [], execute, http = axios, maxSteps = MAX_STEPS }) {
-    const apiTools = tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } }))
+    const apiTools = tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: allowNullOptionals(t.schema) } }))
     const convo = [{ role: 'system', content: system }, ...messages]
     const usage = { in: 0, out: 0 }
     let steps = 0
@@ -83,4 +102,4 @@ const groq = createAdapter({ name: 'groq', label: 'Groq', url: GROQ_URL, model: 
 const groqQwen = createAdapter({ name: 'groq_qwen', label: 'Groq Qwen', url: GROQ_URL, model: 'qwen/qwen3.8-27b' })
 const groqFast = createAdapter({ name: 'groq_fast', label: 'Groq 20B', url: GROQ_URL, model: 'openai/gpt-oss-20b', extraBody: { reasoning_effort: 'medium' } })
 
-module.exports = { openai, groq, groqQwen, groqFast, createAdapter, retryAfter }
+module.exports = { openai, groq, groqQwen, groqFast, createAdapter, retryAfter, allowNullOptionals }
