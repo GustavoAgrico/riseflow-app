@@ -46,8 +46,11 @@ function parseResult(r = {}) {
   const cut = title.search(/\s[-–—]\s/)
   const name = (cut > 0 ? title.slice(0, cut) : title).trim()
   const headline = cut > 0 ? title.slice(cut).replace(/^\s*[-–—]\s*/, '').trim() : ''
-  const desc = String(r.description || '')
-  const city = (desc.match(/(?:Localiza[cç][aã]o|Location)\s*:\s*([^·|\n]+)/i) || [])[1]?.trim() || null
+  // Resumo + trechos extras do buscador (o "Sobre" e a experiência costumam vir aí).
+  const extra = (Array.isArray(r.extra) ? r.extra : []).filter(x => x && !String(r.description || '').includes(x))
+  const desc = [String(r.description || ''), ...extra].join(' · ')
+  const city = (desc.match(/(?:Localiza[cç][aã]o|Location)\s*:\s*([^·|\n]+)/i) || [])[1]?.trim() ||
+    (desc.match(/([A-ZÀ-Ý][A-Za-zÀ-ÿ' ]{1,40}?),\s*([A-ZÀ-Ý][A-Za-zÀ-ÿ ]{1,30}?),\s*Bra[sz]il\b/) || []).slice(1, 3).join(', ').replace(/^\s*(?:\d+\s+)?(?:months?|years?|meses|anos?|mos?|yrs?)\s+/i, '') || null
   const igHandle = ig.normalizeUsername((desc.match(/instagram\.com\/([A-Za-z0-9._]+)/i) || [])[1] || '') ||
     ig.extractMentions(desc).find(u => u.length >= 4) || null
   const site = (desc.match(/\bhttps?:\/\/(?!(?:www\.)?(?:linkedin|instagram|facebook)\.com)[^\s)]+/i) || [])[0] || null
@@ -55,7 +58,7 @@ function parseResult(r = {}) {
     slug: p.slug, linkedin: p.url, name: name || null, headline: headline || null, city,
     followers: parseFollowers(desc) ?? parseFollowers(title),
     phone: ig.contactsFromBio(desc).phone || ig.phoneFromLinks([desc]) || null,
-    igHandle, website: site, snippet: desc.slice(0, 300),
+    igHandle, website: site, snippet: desc.slice(0, 600),
   }
 }
 
@@ -135,19 +138,28 @@ async function find(userId, { terms = [], city = '', limit = 30, crossInstagram 
     let checks = 0
     for (const p of out) {
       if (p.phone || checks >= MAX_CROSS) continue
-      let handle = p.igHandle
-      if (!handle && webApi.usage().left > 0) {
+      let handles = p.igHandle ? [p.igHandle] : []
+      if (!handles.length && webApi.usage().left > 0) {
         try {
           const rows = await webApi.search(`site:instagram.com "${p.name}"`, { count: 5 }, deps)
           stats.buscas++
-          handle = rows.map(r => ig.normalizeUsername(r.url)).find(Boolean) || null
+          handles = [...new Set(rows.map(r => ig.normalizeUsername(r.url)).filter(Boolean))].slice(0, 3)
         } catch { /* sem busca extra */ }
       }
-      if (!handle) continue
+      if (!handles.length) continue
       checks++
       try {
-        const bd = await igApi.discoverRaw(acc, handle, deps)
-        if (!bd || !sameName(p.name, `${bd.name || ''} ${bd.username || ''}`)) continue
+        // Até 3 candidatos: o primeiro resultado nem sempre é a pessoa.
+        let bd = null
+        for (const h of handles) {
+          const cand = await igApi.discoverRaw(acc, h, deps).catch(e => { if (e.status === 429) throw e; return null })
+          if (!cand || !sameName(p.name, `${cand.name || ''} ${cand.username || ''}`)) continue
+          // Mesmo nome não basta (homônimos): o Instagram também tem que falar da oferta.
+          const igHay = fold(`${cand.name || ''} ${cand.username || ''} ${cand.biography || ''}`)
+          if (!offerList.some(t => igHay.includes(t))) { stats.homonimos = (stats.homonimos || 0) + 1; continue }
+          bd = cand; break
+        }
+        if (!bd) continue
         stats.cruzados_instagram++
         p.igUsername = bd.username
         p.igFollowers = bd.followers_count ?? null

@@ -48,6 +48,31 @@ describe('busca completa', () => {
     expect(out.leads[0].liProfile.phoneVia).toBe('instagram')
     expect(out.stats.sem_oferta).toBe(1)
   })
+  it('homônimo no Instagram (mesmo nome, outro assunto) não empresta o WhatsApp', async () => {
+    const pages = [[{ url: 'https://br.linkedin.com/in/joao', title: 'João Lima - Consultor Financeiro | LinkedIn', description: '' }]]
+    const ig = { ...IG, loadAccount: async () => ({ igId: '1', token: 't' }), discoverRaw: async () => ({ username: 'joaolima.cantor', name: 'João Lima', biography: 'Cantor sertanejo · (11) 98888-7777' }) }
+    const out = await L.find('u1', { terms: ['consultor financeiro'], limit: 10 }, { web: web(pages), ig })
+    expect(out.leads[0]).toMatchObject({ phone: '', igUsername: '' })
+    expect(out.stats.homonimos).toBe(1)
+  })
+  it('testa até 3 @ candidatos e fica com o que é a pessoa', async () => {
+    const pages = [[{ url: 'https://br.linkedin.com/in/joao', title: 'João Lima - Consultor Financeiro | LinkedIn', description: '' }]]
+    const w = { ...web(pages), search: async (q) => (q.startsWith('site:instagram.com') ? [{ url: 'https://www.instagram.com/outro.joao/' }, { url: 'https://www.instagram.com/joao.consultor/' }] : pages[0]) }
+    const perfis = { 'outro.joao': { username: 'outro.joao', name: 'Pedro Alves', biography: 'Consultoria' }, 'joao.consultor': { username: 'joao.consultor', name: 'João Lima', biography: 'Consultoria financeira · (11) 98888-7777' } }
+    const ig = { ...IG, loadAccount: async () => ({ igId: '1', token: 't' }), discoverRaw: async (_a, h) => perfis[h] }
+    const out = await L.find('u1', { terms: ['consultor financeiro'], limit: 10 }, { web: w, ig })
+    expect(out.leads[0]).toMatchObject({ igUsername: 'joao.consultor', phone: '+5511988887777' })
+  })
+  it('usa os trechos extras do buscador (Sobre, experiência, cidade)', () => {
+    const p = L.parseResult({
+      url: 'https://br.linkedin.com/in/osvi', title: 'Osvi da Silva - Consultor de vendas | LinkedIn',
+      description: 'Experience: Grupo Açotubo Consultor de vendas Nov 2024 - Present 9 months Joinville, Santa Catarina, Brasil',
+      extra: ['Mentoria de vendas para PMEs. WhatsApp (47) 99999-1234'],
+    })
+    expect(p.city).toBe('Joinville, Santa Catarina')
+    expect(p.phone).toBe('+5547999991234')
+    expect(p.snippet).toMatch(/Mentoria de vendas/)
+  })
   it('sem chave do buscador explica o que fazer', async () => {
     await expect(L.find('u1', { terms: ['x y z'] }, { web: { isAvailable: () => false } })).rejects.toMatchObject({ status: 503 })
   })
