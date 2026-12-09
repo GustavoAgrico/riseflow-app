@@ -283,7 +283,7 @@ const TOOLS = {
 
   search_linkedin_leads: {
     risk: 'medio',
-    description: 'Busca RÁPIDA (responde na hora, até 40 perfis) de pessoas com perfil PÚBLICO no LinkedIn pelo cargo/oferta (ex.: "mentora de carreira", "consultor financeiro"), sem login e sem custo (crédito grátis mensal do Brave Search). Traz nome, cargo, cidade e, quando acha, o WhatsApp pelo Instagram da pessoa. Com save=true, guarda os Tier A e B novos em "Meus leads". Para juntar MAIS de 40 leads ou "achar N leads e salvar", use hunt_linkedin_leads.',
+    description: 'Busca RÁPIDA (responde na hora, até 40 perfis) de pessoas com perfil PÚBLICO no LinkedIn pelo cargo/oferta (ex.: "mentora de carreira", "consultor financeiro"), sem login e sem custo (crédito grátis mensal do Brave Search). Traz nome, cargo, cidade e, quando acha, o WhatsApp pelo Instagram da pessoa. Serve para OLHAR perfis agora. NÃO use quando o usuário pedir uma quantidade de leads ou para salvar: para isso use hunt_linkedin_leads (qualquer quantidade, salva até completar).',
     schema: obj({
       terms: { type: 'array', maxItems: 6, items: str('Cargo ou oferta, ex.: mentora de carreira'), description: 'Cargos/ofertas a procurar' },
       city: str('Cidade (opcional)'),
@@ -312,7 +312,7 @@ const TOOLS = {
 
   hunt_linkedin_leads: {
     risk: 'medio',
-    description: 'Começa uma CAÇADA de leads no LinkedIn em segundo plano (grátis, sem login): junta a quantidade pedida (até 300), salvando cada lote em "Meus leads". Basta o nicho (ex.: "vendas", "finanças", "carreira") que ela monta as variações de cargo (mentor/mentora/mentoria/consultor/especialista); ou passe os cargos exatos em terms. Continua de onde a última caçada parou (não repete gente já salva), pula funcionários (vendedor, analista) e procura o WhatsApp no Instagram da pessoa. Use status=true para ver o andamento e stop=true para parar.',
+    description: 'Use SEMPRE que o usuário pedir para buscar/achar N leads de pessoas (mentores, consultores, especialistas) ou para salvá-los. Começa uma CAÇADA de leads no LinkedIn em segundo plano (grátis, sem login): junta a quantidade pedida (1 a 300), salvando cada lote em "Meus leads". Basta o nicho (ex.: "vendas", "finanças", "carreira") que ela monta as variações de cargo (mentor/mentora/mentoria/consultor/especialista); ou passe os cargos exatos em terms. Continua de onde a última caçada parou (não repete gente já salva), pula funcionários (vendedor, analista) e procura o WhatsApp no Instagram da pessoa. Use status=true para ver o andamento e stop=true para parar.',
     schema: obj({
       niche: { type: 'array', maxItems: 6, items: str('Nicho, ex.: vendas'), description: 'Nichos; viram as variações de cargo automaticamente' },
       terms: { type: 'array', maxItems: 10, items: str('Cargo exato, ex.: mentora de carreira'), description: 'Cargos exatos (opcional, além dos nichos)' },
