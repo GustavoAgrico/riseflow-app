@@ -5,7 +5,7 @@ const { supabase } = require('../supabaseClient')
 const quality = require('./quality')
 
 const STATUSES = ['novo', 'contatado', 'importado', 'descartado']
-const SOURCES = ['cnpj', 'google_maps', 'lista', 'instagram']
+const SOURCES = ['cnpj', 'google_maps', 'lista', 'instagram', 'linkedin']
 const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
 const str = (v, n = 300) => (v == null || v === '' ? null : String(v).trim().slice(0, n) || null)
 const httpError = (status, message) => Object.assign(new Error(message), { status })
@@ -17,6 +17,8 @@ function leadKey(l = {}) {
   if (l.placeId) return `place:${String(l.placeId).slice(0, 200)}`
   const ig = String(l.igUsername || '').trim().toLowerCase().replace(/^@/, '')
   if (/^[a-z0-9._]{1,30}$/.test(ig)) return `ig:${ig}`
+  const li = String(l.linkedin || '').match(/linkedin\.com\/in\/([^/?#]+)/i)?.[1]
+  if (li) return `li:${li.toLowerCase().slice(0, 120)}`
   const phone = quality.phoneKey(l.phone || l.whatsapp)
   if (phone) return `phone:${phone}`
   const name = fold(l.name)
@@ -49,6 +51,7 @@ function toRow(l, { source = 'cnpj', status = 'novo', searchLabel = null } = {})
       phone2: str(l.phone2, 30), address: str(l.address), rating: l.rating ?? null, reviews: l.reviews ?? null,
       mapsUrl: str(l.mapsUrl, 500), placeId: str(l.placeId, 200),
       igProfile: l.igProfile && typeof l.igProfile === 'object' ? l.igProfile : null,
+      liProfile: l.liProfile && typeof l.liProfile === 'object' ? l.liProfile : null,
       icpReasons: Array.isArray(l.icpReasons) ? l.icpReasons.slice(0, 6).map(r => (typeof r === 'string' ? r : r?.text)).filter(Boolean) : null,
     },
   }
@@ -81,7 +84,7 @@ function toLead(r) {
     city: r.city || '', state: r.state || '', category: r.category || '', address: d.address || '', cnpj: r.cnpj || '',
     company: d.company || null, rating: d.rating ?? null, reviews: d.reviews ?? null, mapsUrl: d.mapsUrl || '',
     hasWhatsapp: r.has_whatsapp ?? undefined, icpScore: r.icp_score, tier: r.tier, icpReasons: d.icpReasons || [],
-    igUsername: d.igProfile?.username || '', igProfile: d.igProfile || null,
+    igUsername: d.igProfile?.username || '', igProfile: d.igProfile || null, liProfile: d.liProfile || null,
   }
 }
 
@@ -112,7 +115,11 @@ async function saveLeads(userId, leads, opts = {}) {
     const byKey = new Map((olds || []).map(o => [o.key, o]))
     const fresh = part.filter(r => !byKey.has(r.key)).map(r => ({ ...r, user_id: userId }))
     if (fresh.length) {
-      const { error: e2 } = await supabase.from('prospect_leads').upsert(fresh, { onConflict: 'user_id,key', ignoreDuplicates: true })
+      let { error: e2 } = await supabase.from('prospect_leads').upsert(fresh, { onConflict: 'user_id,key', ignoreDuplicates: true })
+      // Banco sem a migração prospecting_linkedin.sql: a origem "linkedin" ainda não é aceita → salva como lista.
+      if (e2 && String(e2.code) === '23514' && fresh.some(r => r.source === 'linkedin')) {
+        ({ error: e2 } = await supabase.from('prospect_leads').upsert(fresh.map(r => (r.source === 'linkedin' ? { ...r, source: 'lista' } : r)), { onConflict: 'user_id,key', ignoreDuplicates: true }))
+      }
       if (e2) throw e2
       added += fresh.length
     }

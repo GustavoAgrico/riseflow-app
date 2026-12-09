@@ -24,6 +24,8 @@
 //   Instagram (API oficial, conta conectada em Integrações): GET /instagram/status → conectado, @, hashtags usadas na semana (limite 30)
 //     POST /instagram/hashtag { hashtag, kind: recent|top } → posts + @perfis citados · POST /instagram/profile { usernames | username } → perfis com nota A/B/C
 //     POST /instagram/discover { query, limit } → perfis achados por palavra-chave (Apify, crédito grátis; sem conta conectada)
+//     GET|POST|DELETE /instagram/crawl → varredura em rede grátis (segue @menções; salva em Meus leads)
+//   LinkedIn (perfis públicos via API do Brave Search, sem login): GET /linkedin/status · POST /linkedin/search { terms, city, limit, crossInstagram }
 // As regras de busca e importação ficam em server/prospectingService.js (também usadas pelos agentes).
 const { Router } = require('express')
 const { supabase, isConfigured } = require('../supabaseClient')
@@ -39,6 +41,9 @@ const diagnose = require('../prospecting/diagnose')
 const outreach = require('../prospecting/outreach')
 const instagram = require('../prospecting/instagram')
 const igDiscover = require('../prospecting/instagramDiscover')
+const igCrawl = require('../prospecting/instagramCrawl')
+const liFind = require('../prospecting/linkedinFind')
+const webSearch = require('../prospecting/webSearch')
 
 const router = Router()
 
@@ -421,6 +426,33 @@ router.post('/instagram/profile', guard, async (req, res) => {
     const leads = out.leads.map((l, i) => ({ ...l, inCrm: screen?.[i]?.status === 'no_crm', screen: screen?.[i] || null }))
     res.json({ leads, failures: out.failures })
   } catch (e) { igFail(res, e, 'Erro ao consultar os perfis.') }
+})
+
+// Varredura em rede (grátis, API oficial): segue as @menções a partir de perfis/hashtags do nicho,
+// em segundo plano, e salva os aprovados em "Meus leads". Um job por usuário.
+router.get('/instagram/crawl', guard, (req, res) => res.json({ job: igCrawl.get(req.user.sub) }))
+router.post('/instagram/crawl', guard, async (req, res) => {
+  const b = req.body || {}
+  try { res.json({ job: await igCrawl.start(req.user.sub, { seeds: b.seeds, hashtags: b.hashtags, target: b.target, maxLookups: b.maxLookups, rules: b.rules, label: b.label }) }) }
+  catch (e) { igFail(res, e, 'Erro ao começar a varredura.') }
+})
+router.delete('/instagram/crawl', guard, (req, res) => {
+  try { res.json({ job: igCrawl.cancel(req.user.sub) }) } catch (e) { igFail(res, e, 'Erro ao parar a varredura.') }
+})
+
+// LinkedIn: perfis públicos achados pela API do Brave Search (crédito grátis do mês) +
+// WhatsApp cruzado pelo Instagram oficial. Sem login no LinkedIn.
+router.get('/linkedin/status', guard, (req, res) => res.json({ available: webSearch.isAvailable(), usage: webSearch.usage() }))
+router.post('/linkedin/search', guard, async (req, res) => {
+  const b = req.body || {}
+  try {
+    const out = await liFind.find(req.user.sub, { terms: b.terms, city: b.city, limit: b.limit, crossInstagram: b.crossInstagram !== false, offer: b.offer })
+    const screen = await quality.screenFor(req.user.sub, out.leads).catch(() => null)
+    res.json({ ...out, leads: out.leads.map((l, i) => ({ ...l, inCrm: screen?.[i]?.status === 'no_crm', screen: screen?.[i] || null })) })
+  } catch (e) {
+    if (!e?.status) console.error('[prospecting/linkedin]', e?.message)
+    res.status(e?.status || 500).json({ error: e?.status ? e.message : 'Erro na busca do LinkedIn.' })
+  }
 })
 
 router.get('/searches', guard, async (req, res) => {

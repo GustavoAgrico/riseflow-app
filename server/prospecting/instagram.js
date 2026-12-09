@@ -356,6 +356,19 @@ async function lookupProfiles(userId, { usernames = [], foundVia = null } = {}, 
   return { leads, failures }
 }
 
+// Um perfil cru do Business Discovery (com legendas, para seguir as @menções).
+// Usado pela varredura em rede (instagramCrawl.js); erros já saem traduzidos.
+const BD_CRAWL_FIELDS = 'username,name,biography,website,followers_count,follows_count,media_count,profile_picture_url,media.limit(12){caption,like_count,comments_count,timestamp,permalink}'
+async function discoverRaw(acc, username, deps = {}) {
+  const http = deps.axios || axios
+  try {
+    const { data } = await http.get(`${GRAPH}/${acc.igId}`, {
+      params: { fields: `business_discovery.username(${username}){${BD_CRAWL_FIELDS}}`, access_token: acc.token }, timeout: TIMEOUT,
+    })
+    return data?.business_discovery || null
+  } catch (e) { throw mapGraphError(e) }
+}
+
 async function loadIcp(userId) {
   try { return (await require('./quality').getProfile(userId))?.profile || {} } catch { return {} }
 }
@@ -363,5 +376,5 @@ async function loadIcp(userId) {
 module.exports = {
   HASHTAG_LIMIT, PROFILE_BATCH,
   normalizeHashtag, normalizeUsername, extractMentions, extractHandleHints, phoneFromLinks, isWhatsappLink, contactsFromBio, engagementRate, scoreProfile, profileToLead, mediaToPost, mapGraphError, hashtagWindow,
-  loadAccount, status, searchHashtag, lookupProfiles,
+  loadAccount, requireAccount, discoverRaw, status, searchHashtag, lookupProfiles,
 }

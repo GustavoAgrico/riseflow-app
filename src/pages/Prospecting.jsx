@@ -13,6 +13,7 @@ import { DEFAULT_PROFILE, scoreLead, TIER_COLORS } from '@lib/icp'
 import { parseLeadList } from '@lib/leadList'
 import { CnpjSearch } from '@components/Prospecting/CnpjSearch'
 import { InstagramSearch } from '@components/Prospecting/InstagramSearch'
+import { LinkedInSearch } from '@components/Prospecting/LinkedInSearch'
 import { SavedLeads } from '@components/Prospecting/SavedLeads'
 import { PinoWatches, PinoWatchForm } from '@components/Prospecting/PinoWatches'
 import { RiserAvatar } from '@components/Agents/RiserAvatar'
@@ -92,7 +93,7 @@ const StatusChip = ({ p }) => {
 
 export const Prospecting = () => {
   const { isDemoMode } = useAuth()
-  const [source, setSource] = useState('cnpj') // cnpj | maps | lista | instagram
+  const [source, setSource] = useState('cnpj') // cnpj | maps | lista | instagram | linkedin
   const [query, setQuery] = useState('')
   const [location, setLocation] = useState('São Paulo, Brasil')
   const [max, setMax] = useState(20)
@@ -515,11 +516,13 @@ export const Prospecting = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
           <h3 className="rf-section-title">Encontrar leads</h3>
           <span style={{ marginLeft: 'auto' }}>
-            <Segmented label="De onde vêm os leads" size="sm" accent="#FF6B35" options={[['cnpj', 'Base CNPJ'], ['maps', 'Google Maps'], ['instagram', 'Instagram'], ['lista', 'Importar lista']]} value={source} onChange={setSource} />
+            <Segmented label="De onde vêm os leads" size="sm" accent="#FF6B35" options={[['cnpj', 'Base CNPJ'], ['maps', 'Google Maps'], ['instagram', 'Instagram'], ['linkedin', 'LinkedIn'], ['lista', 'Importar lista']]} value={source} onChange={setSource} />
           </span>
         </div>
 
-        {source === 'instagram' ? (
+        {source === 'linkedin' ? (
+          <LinkedInSearch demo={isDemoMode} onSaved={() => setSavedRefresh(n => n + 1)} />
+        ) : source === 'instagram' ? (
           <InstagramSearch demo={isDemoMode} onSaved={() => setSavedRefresh(n => n + 1)} />
         ) : source === 'cnpj' ? (
           <CnpjSearch onSearch={(params, meta) => searchCnpj(params, meta)} searching={searching} disabled={isDemoMode} />
@@ -642,7 +645,7 @@ export const Prospecting = () => {
       {notice && <p style={{ margin: '0 0 16px', padding: '10px 14px', borderRadius: 10, background: '#10B98118', border: '1px solid #10B98155', color: '#34D399', fontSize: 13 }}>{notice}</p>}
 
       {/* ── Resultados ── (o Instagram mostra os próprios resultados acima) */}
-      {results && source !== 'instagram' && (
+      {results && source !== 'instagram' && source !== 'linkedin' && (
         <div className="rf-panel" style={{ padding: 20, marginBottom: 20 }}>
           <div className="rf-cards" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 120px), 1fr))', gap: 10, marginBottom: 16 }}>
             {[

@@ -1,0 +1,173 @@
+// Prospecção no LinkedIn sem custo e sem login: perfis PÚBLICOS achados por busca na web
+// (API oficial do Brave Search, crédito grátis do mês — ver webSearch.js).
+//   1. Busca  → site:linkedin.com/in "<termo>" → nome, cargo (headline), cidade e seguidores
+//               vêm do título e do resumo que o buscador mostra. Nada de abrir o LinkedIn.
+//   2. Filtro → a oferta (mentoria, curso, consultoria…) tem que aparecer no cargo/resumo.
+//   3. Contato → o LinkedIn quase nunca mostra telefone. Se o resumo trouxer @instagram, site
+//               ou WhatsApp, usamos; senão (opcional) procuramos o Instagram da pessoa e lemos
+//               o WhatsApp pela API oficial da Meta (bio ou link da bio) — também grátis.
+const web = require('./webSearch')
+const ig = require('./instagram')
+const crawl = require('./instagramCrawl')
+
+const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+const httpError = (status, message) => Object.assign(new Error(message), { status })
+const MAX_TERMS = 6
+const MAX_LIMIT = 100
+const MAX_CROSS = 40
+
+// ── Funções puras (testadas) ────────────────────────────────────────────────
+function profileUrl(url) {
+  const m = String(url || '').match(/^https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/in\/([^/?#]+)/i)
+  if (!m) return null
+  let slug = m[1]
+  try { slug = decodeURIComponent(slug) } catch { /* mantém */ }
+  slug = slug.toLowerCase()
+  return { slug, url: `https://www.linkedin.com/in/${encodeURIComponent(slug)}` }
+}
+
+// "26 mil seguidores", "26K followers", "1.234 seguidores" → número
+function parseFollowers(text) {
+  const m = String(text || '').match(/([\d][\d.,]*)\s*(mil|k|mi|m)?\s*(?:seguidores|followers)/i)
+  if (!m) return null
+  const unit = (m[2] || '').toLowerCase()
+  let n = unit ? Number(m[1].replace(',', '.')) : Number(m[1].replace(/[.,]/g, ''))
+  if (!Number.isFinite(n)) return null
+  if (unit === 'mil' || unit === 'k') n *= 1000
+  if (unit === 'mi' || unit === 'm') n *= 1_000_000
+  return Math.round(n)
+}
+
+// Resultado do buscador → pessoa. Título típico: "Nome Sobrenome - Cargo | Empresa | LinkedIn".
+function parseResult(r = {}) {
+  const p = profileUrl(r.url)
+  if (!p) return null
+  const title = String(r.title || '').replace(/\s*[|·-]\s*LinkedIn\s*$/i, '').trim()
+  const cut = title.search(/\s[-–—]\s/)
+  const name = (cut > 0 ? title.slice(0, cut) : title).trim()
+  const headline = cut > 0 ? title.slice(cut).replace(/^\s*[-–—]\s*/, '').trim() : ''
+  const desc = String(r.description || '')
+  const city = (desc.match(/(?:Localiza[cç][aã]o|Location)\s*:\s*([^·|\n]+)/i) || [])[1]?.trim() || null
+  const igHandle = ig.normalizeUsername((desc.match(/instagram\.com\/([A-Za-z0-9._]+)/i) || [])[1] || '') ||
+    ig.extractMentions(desc).find(u => u.length >= 4) || null
+  const site = (desc.match(/\bhttps?:\/\/(?!(?:www\.)?(?:linkedin|instagram|facebook)\.com)[^\s)]+/i) || [])[0] || null
+  return {
+    slug: p.slug, linkedin: p.url, name: name || null, headline: headline || null, city,
+    followers: parseFollowers(desc) ?? parseFollowers(title),
+    phone: ig.contactsFromBio(desc).phone || ig.phoneFromLinks([desc]) || null,
+    igHandle, website: site, snippet: desc.slice(0, 300),
+  }
+}
+
+function buildQuery(term, { city } = {}) {
+  const t = String(term || '').replace(/"/g, '').trim()
+  const c = String(city || '').replace(/"/g, '').trim()
+  return `site:linkedin.com/in "${t}"${c ? ` "${c}"` : ''}`
+}
+
+// Nota 0–100 com a mesma régua do resto da Prospecção (A 70+, B 45–69).
+function scorePerson(p = {}, { offerHit } = {}) {
+  let score = 0
+  const reasons = []
+  if (offerHit) { score += 30; reasons.push(`oferece "${offerHit}"`) }
+  if (p.phone) { score += 30; reasons.push(p.phoneVia === 'instagram' ? 'WhatsApp achado no Instagram' : 'telefone/WhatsApp público') }
+  if (p.igUsername) { score += 10; reasons.push('Instagram encontrado') }
+  const f = Number(p.followers) || 0
+  if (f >= 20000) { score += 25; reasons.push('20 mil+ seguidores no LinkedIn') }
+  else if (f >= 5000) { score += 15; reasons.push('5 mil+ seguidores no LinkedIn') }
+  if (p.website) { score += 5; reasons.push('tem site') }
+  score = Math.min(100, score)
+  return { score, tier: score >= 70 ? 'A' : score >= 45 ? 'B' : 'C', reasons }
+}
+
+// Nome do LinkedIn bate com o nome do perfil do Instagram? (evita pegar o WhatsApp de outra pessoa)
+function sameName(a, b) {
+  const words = (s) => fold(s).replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(w => w.length >= 3)
+  const A = words(a), B = new Set(words(b))
+  if (!A.length || !B.size) return false
+  const hits = A.filter(w => B.has(w)).length
+  return hits >= Math.min(2, A.length)
+}
+
+// ── Busca ───────────────────────────────────────────────────────────────────
+async function find(userId, { terms = [], city = '', limit = 30, crossInstagram = true, offer } = {}, deps = {}) {
+  const webApi = deps.web || web
+  const igApi = deps.ig || ig
+  if (!webApi.isAvailable()) throw httpError(503, 'Busca no LinkedIn desligada: crie a chave grátis do Brave Search (api-dashboard.search.brave.com) e coloque BRAVE_SEARCH_KEY no server/.env.')
+  const list = [...new Set((Array.isArray(terms) ? terms : String(terms).split(/[,;\n]/)).map(t => String(t).trim()).filter(t => t.length >= 3))].slice(0, MAX_TERMS)
+  if (!list.length) throw httpError(400, 'Diga o que procurar, ex.: mentora de carreira, consultor financeiro.')
+  const max = Math.max(1, Math.min(MAX_LIMIT, Number(limit) || 30))
+  const offerList = crawl.offerTerms(offer || crawl.DEFAULT_RULES.offer)
+
+  const people = new Map()
+  const stats = { buscas: 0, resultados: 0, sem_oferta: 0, cruzados_instagram: 0, whatsapp_instagram: 0 }
+  // Rodízio entre os termos, uma página (20) por vez, até juntar o pedido ou esgotar (10 páginas/termo).
+  for (let page = 0; page < 10 && people.size < max; page++) {
+    let gotAny = false
+    for (const term of list) {
+      if (people.size >= max) break
+      let rows
+      try { rows = await webApi.search(buildQuery(term, { city }), { count: 20, offset: page }, deps) } catch (e) {
+        if (!people.size) throw e
+        stats.parou = e.message; break
+      }
+      stats.buscas++
+      for (const r of rows) {
+        const p = parseResult(r)
+        if (!p || people.has(p.slug)) continue
+        stats.resultados++
+        gotAny = true
+        const hay = fold(`${p.headline || ''} ${p.snippet || ''}`)
+        const offerHit = offerList.find(t => hay.includes(t)) || null
+        if (!offerHit) { stats.sem_oferta++; continue }
+        people.set(p.slug, { ...p, offerHit, term })
+        if (people.size >= max) break
+      }
+    }
+    if (!gotAny || stats.parou) break
+  }
+
+  // Contato pelo Instagram (grátis, API oficial): handle do resumo ou uma busca "nome site:instagram.com".
+  const out = [...people.values()]
+  let acc = null
+  if (crossInstagram) acc = await igApi.loadAccount(userId, deps).catch(() => null)
+  if (acc) {
+    let checks = 0
+    for (const p of out) {
+      if (p.phone || checks >= MAX_CROSS) continue
+      let handle = p.igHandle
+      if (!handle && webApi.usage().left > 0) {
+        try {
+          const rows = await webApi.search(`site:instagram.com "${p.name}"`, { count: 5 }, deps)
+          stats.buscas++
+          handle = rows.map(r => ig.normalizeUsername(r.url)).find(Boolean) || null
+        } catch { /* sem busca extra */ }
+      }
+      if (!handle) continue
+      checks++
+      try {
+        const bd = await igApi.discoverRaw(acc, handle, deps)
+        if (!bd || !sameName(p.name, `${bd.name || ''} ${bd.username || ''}`)) continue
+        stats.cruzados_instagram++
+        p.igUsername = bd.username
+        p.igFollowers = bd.followers_count ?? null
+        if (!p.website && bd.website) p.website = bd.website
+        const wa = await crawl.whatsappFor(bd, deps)
+        if (wa.phone) { p.phone = wa.phone; p.phoneVia = 'instagram'; stats.whatsapp_instagram++ }
+      } catch (e) { if (e.status === 429) break }
+    }
+  }
+
+  const leads = out.map(p => {
+    const s = scorePerson(p, { offerHit: p.offerHit })
+    return {
+      key: `li:${p.slug}`, name: p.name || p.slug, phone: p.phone || '', email: '', website: p.website || '',
+      linkedin: p.linkedin, instagram: p.igUsername ? `https://www.instagram.com/${p.igUsername}/` : '', igUsername: p.igUsername || '',
+      city: p.city || '', category: p.offerHit, icpScore: s.score, tier: s.tier, icpReasons: s.reasons,
+      liProfile: { headline: p.headline, followers: p.followers, snippet: p.snippet, term: p.term, phoneVia: p.phoneVia || (p.phone ? 'linkedin' : null), igFollowers: p.igFollowers ?? null },
+    }
+  }).sort((a, b) => b.icpScore - a.icpScore)
+  return { terms: list, city: city || null, leads, stats, usage: webApi.usage() }
+}
+
+module.exports = { profileUrl, parseFollowers, parseResult, buildQuery, scorePerson, sameName, find, MAX_LIMIT }

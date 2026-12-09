@@ -11,6 +11,7 @@ import {
 import api from '@services/api'
 import { Segmented } from '@components/motion'
 import { TIER_COLORS } from '@lib/icp'
+import { InstagramCrawl } from './InstagramCrawl'
 
 const IG = '#E1306C'
 const input = { width: '100%', boxSizing: 'border-box', padding: '9px 12px', border: '1px solid var(--border)', borderRadius: 10, fontSize: 13, outline: 'none', color: 'var(--ink-1)', background: 'var(--card)', fontFamily: 'inherit' }
@@ -43,7 +44,7 @@ const DEMO_LEADS = [
 
 export function InstagramSearch({ demo = false, onSaved }) {
   const [status, setStatus] = useState(demo ? { connected: true, username: 'suaempresa', used: 3, limit: 30 } : null)
-  const [mode, setMode] = useState('palavra') // palavra | hashtag | perfis
+  const [mode, setMode] = useState('palavra') // palavra | varredura | hashtag | perfis
   const [words, setWords] = useState('')
   const [howMany, setHowMany] = useState('20')
   const [hashtag, setHashtag] = useState('')
@@ -148,7 +149,7 @@ export function InstagramSearch({ demo = false, onSaved }) {
             : connected ? <>Conta <b style={{ color: 'var(--ink-1)' }}>@{status.username || 'conectada'}</b> · API oficial da Meta{mode === 'hashtag' && <> · <span style={chip(status.used >= status.limit ? '#EF4444' : IG)}>{usageText}</span></>}</>
               : <>Instagram não conectado</>}
         <span style={{ marginLeft: 'auto' }}>
-          <Segmented label="Tipo de busca no Instagram" size="sm" accent={IG} options={[['palavra', 'Por palavra-chave'], ['hashtag', 'Por hashtag'], ['perfis', 'Por @perfil']]} value={mode} onChange={setMode} />
+          <Segmented label="Tipo de busca no Instagram" size="sm" accent={IG} options={[['palavra', 'Por palavra-chave'], ['varredura', 'Varredura grátis'], ['hashtag', 'Por hashtag'], ['perfis', 'Por @perfil']]} value={mode} onChange={setMode} />
         </span>
       </div>
 
@@ -159,11 +160,13 @@ export function InstagramSearch({ demo = false, onSaved }) {
             <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 4 }}>Conecte o Instagram para esta busca</div>
             <p style={{ margin: '0 0 10px', fontSize: 13, color: 'var(--ink-3)', lineHeight: 1.5 }}>
               A busca por hashtag e a consulta pelo @ usam a API oficial da Meta com a sua conta profissional do Instagram (vinculada a uma Página do Facebook).
-              A busca <b>por palavra-chave</b> funciona sem conectar.
+              A busca <b>por palavra-chave</b> funciona sem conectar; a <b>varredura grátis</b> também usa a conta conectada.
             </p>
             <Link to="/integrations" style={{ ...btn(IG), textDecoration: 'none' }}><Instagram size={15} /> Conectar em Integrações</Link>
           </div>
         </div>
+      ) : mode === 'varredura' ? (
+        <InstagramCrawl demo={demo} onSaved={onSaved} />
       ) : mode === 'palavra' ? (
         <form onSubmit={searchWords} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 12, alignItems: 'end' }}>
           <div style={{ minWidth: 0 }}>
@@ -209,7 +212,7 @@ export function InstagramSearch({ demo = false, onSaved }) {
           </button>
         </div>
       )}
-      {!needsAccount && (
+      {!needsAccount && mode !== 'varredura' && (
         <p style={{ margin: '10px 0 0', fontSize: 11.5, color: 'var(--ink-4)', lineHeight: 1.5 }}>
           {mode === 'palavra'
             ? <>Procura perfis públicos pelo nome, @ e bio (ex.: serviço + cidade ou bairro). Cada perfil custa cerca de US$ 0,003 do crédito grátis do mês. Telefone vem da bio ou do link de WhatsApp do perfil.</>

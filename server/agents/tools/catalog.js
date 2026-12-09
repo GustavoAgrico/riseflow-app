@@ -281,6 +281,56 @@ const TOOLS = {
     },
   },
 
+  search_linkedin_leads: {
+    risk: 'medio',
+    description: 'Pesquisa pessoas com perfil PÚBLICO no LinkedIn pelo cargo/oferta (ex.: "mentora de carreira", "consultor financeiro"), sem login e sem custo (crédito grátis mensal do Brave Search). Traz nome, cargo, cidade, seguidores e, quando acha, o WhatsApp pelo Instagram da pessoa. Com save=true, guarda os Tier A e B novos em "Meus leads".',
+    schema: obj({
+      terms: { type: 'array', maxItems: 6, items: str('Cargo ou oferta, ex.: mentora de carreira'), description: 'Cargos/ofertas a procurar' },
+      city: str('Cidade (opcional)'),
+      max: int('Quantos perfis (10 a 100)', { minimum: 10, maximum: 100 }),
+      save: { type: 'boolean', description: 'true para salvar os melhores em "Meus leads"' },
+    }, ['terms']),
+    async run(ctx, { terms, city = '', max = 30, save = false }) {
+      const out = await require('../../prospecting/linkedinFind').find(ctx.userId, { terms, city, limit: max })
+      const screen = await require('../../prospecting/quality').screenFor(ctx.userId, out.leads).catch(() => null)
+      const leads = out.leads.map((l, i) => ({ ...l, inCrm: screen?.[i]?.status === 'no_crm', excluded: screen?.[i]?.status === 'excluido' }))
+      let saved = null
+      if (save) {
+        const best = leads.filter(l => l.tier !== 'C' && !l.inCrm && !l.excluded)
+        saved = best.length
+          ? await require('../../prospecting/saved').saveLeads(ctx.userId, best, { source: 'linkedin', status: 'novo', searchLabel: `LinkedIn · ${out.terms.join(', ')}`.slice(0, 200) })
+          : { added: 0, updated: 0 }
+      }
+      return {
+        found: leads.length, with_whatsapp: leads.filter(l => l.phone).length, free_searches_left: out.usage?.left,
+        saved_to_my_leads: saved ? { added: saved.added || 0, updated: saved.updated || 0 } : undefined,
+        leads: leads.slice(0, 30).map(l => ({ name: l.name, headline: l.liProfile?.headline, city: l.city || null, followers: l.liProfile?.followers ?? null, tier: l.tier, score: l.icpScore,
+          phone: l.phone || null, instagram: l.igUsername ? `@${l.igUsername}` : null, linkedin: l.linkedin, already_in_crm: l.inCrm, excluded: l.excluded })),
+      }
+    },
+  },
+
+  start_instagram_crawl: {
+    risk: 'medio',
+    description: 'Começa uma varredura GRÁTIS no Instagram (API oficial, conta conectada): parte de @perfis de referência e/ou hashtags do nicho, lê cada perfil, aplica as regras (seguidores, oferta na bio, WhatsApp) e segue as @menções dos posts. Roda em segundo plano e salva os aprovados em "Meus leads". Use status=true para ver o andamento.',
+    schema: obj({
+      seeds: { type: 'array', maxItems: 50, items: str('@perfil de referência'), description: '@perfis grandes do nicho' },
+      hashtags: { type: 'array', maxItems: 10, items: str('hashtag sem #'), description: 'Hashtags do nicho (contam no limite de 30/semana da Meta)' },
+      target: int('Quantos leads aprovados (1 a 300)', { minimum: 1, maximum: 300 }),
+      min_followers: int('Mínimo de seguidores'),
+      max_followers: int('Máximo de seguidores'),
+      offer: str('Palavras que a bio precisa citar, separadas por vírgula (padrão: mentoria, curso, consultoria…)'),
+      status: { type: 'boolean', description: 'true só para consultar o andamento da varredura atual' },
+    }, []),
+    async run(ctx, { seeds = [], hashtags = [], target = 50, min_followers, max_followers, offer, status = false }) {
+      const crawl = require('../../prospecting/instagramCrawl')
+      const job = status ? crawl.get(ctx.userId) : await crawl.start(ctx.userId, { seeds, hashtags, target, rules: { minFollowers: min_followers, maxFollowers: max_followers, offer } })
+      if (!job) return { status: 'nenhuma varredura ainda' }
+      return { status: job.status, approved: job.stats?.qualificados || 0, gold: job.stats?.ouro || 0, target: job.target, profiles_read: job.lookups, queued: job.queued,
+        saved_to_my_leads: job.saved?.added || 0, notes: (job.notes || []).slice(-3), last_approved: (job.qualified || []).slice(-10).map(q => ({ instagram: `@${q.username}`, followers: q.followers, gold: q.gold, offer: q.offer })) }
+    },
+  },
+
   enrich_leads: {
     risk: 'baixo',
     description: 'Enriquece leads por fontes públicas (sem custo): visita o site de cada empresa e consulta o CNPJ para achar e-mail, Instagram, WhatsApp, redes, situação do CNPJ e sócios (donos). Use depois de search_leads, nos que têm site.',
@@ -450,7 +500,7 @@ const TOOLS = {
 const TOOLS_BY_KIND = {
   comercial: ['search_contacts', 'list_tasks', 'list_pipeline', 'list_hot_leads', 'update_opportunity', 'get_calendar', 'get_goal_progress', 'create_task', 'move_pipeline_stage', 'create_note', 'schedule_meeting', 'queue_ai_call', 'send_whatsapp', 'remember', 'search_memories'],
   atendente: ['search_contacts', 'list_tasks', 'list_hot_leads', 'team_overview', 'create_task', 'create_note', 'send_whatsapp', 'nudge_team_member', 'remember', 'search_memories'],
-  prospector: ['search_leads', 'search_instagram_leads', 'enrich_leads', 'import_leads', 'scan_conversations_for_leads', 'list_hot_leads', 'search_contacts', 'queue_ai_call', 'remember', 'search_memories'],
+  prospector: ['search_leads', 'search_instagram_leads', 'search_linkedin_leads', 'start_instagram_crawl', 'enrich_leads', 'import_leads', 'scan_conversations_for_leads', 'list_hot_leads', 'search_contacts', 'queue_ai_call', 'remember', 'search_memories'],
   agenda: ['get_calendar', 'list_tasks', 'list_projects', 'create_task', 'schedule_meeting', 'search_contacts', 'remember', 'search_memories'],
   metas: ['get_goal_progress', 'list_pipeline', 'team_overview', 'nudge_team_member', 'search_contacts', 'remember', 'search_memories'],
   analista: ['list_pipeline', 'get_goal_progress', 'list_tasks', 'list_invoices', 'list_projects', 'team_overview', 'search_contacts', 'send_whatsapp', 'remember', 'search_memories'],

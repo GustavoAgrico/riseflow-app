@@ -4,7 +4,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  Loader2, Search, CheckSquare, Square, Download, ShieldCheck, Ban, Trash2, PhoneCall, Inbox, ExternalLink, MapPin, Database, Map as MapIcon, FileText, Wand2, Send, Instagram,
+  Loader2, Search, CheckSquare, Square, Download, ShieldCheck, Ban, Trash2, PhoneCall, Inbox, ExternalLink, MapPin, Database, Map as MapIcon, FileText, Wand2, Send, Instagram, Linkedin,
 } from 'lucide-react'
 import api from '@services/api'
 import { Segmented } from '@components/motion'
@@ -19,7 +19,7 @@ export const STATUS = {
   importado: ['No CRM', '#22C55E'],
   descartado: ['Descartado', '#94A3B8'],
 }
-const SOURCE = { cnpj: ['Base CNPJ', Database, '#38BDF8'], google_maps: ['Maps', MapIcon, '#FF6B35'], instagram: ['Instagram', Instagram, '#E1306C'], lista: ['Lista', FileText, '#A78BFA'] }
+const SOURCE = { cnpj: ['Base CNPJ', Database, '#38BDF8'], google_maps: ['Maps', MapIcon, '#FF6B35'], instagram: ['Instagram', Instagram, '#E1306C'], linkedin: ['LinkedIn', Linkedin, '#0A66C2'], lista: ['Lista', FileText, '#A78BFA'] }
 
 const chip = (color) => ({ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700, color, background: color + '1A', borderRadius: 999, padding: '2px 9px', whiteSpace: 'nowrap' })
 const btn = (bg, color = '#fff', off = false) => ({ background: bg, color, border: bg === 'transparent' ? '1px solid var(--border)' : 'none', borderRadius: 10, padding: '8px 12px', fontSize: 12.5, fontWeight: 700, cursor: off ? 'default' : 'pointer', opacity: off ? 0.5 : 1, fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' })
