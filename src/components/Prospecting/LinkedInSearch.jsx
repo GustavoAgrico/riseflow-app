@@ -7,6 +7,7 @@ import { Linkedin, Search, Loader2, Phone, Instagram, Save, CheckSquare, Square,
 import api from '@services/api'
 import { Segmented } from '@components/motion'
 import { TIER_COLORS } from '@lib/icp'
+import { LinkedInHunt } from './LinkedInHunt'
 
 const LI = '#0A66C2'
 const input = { width: '100%', boxSizing: 'border-box', padding: '9px 12px', border: '1px solid var(--border)', borderRadius: 10, fontSize: 13, outline: 'none', color: 'var(--ink-1)', background: 'var(--card)', fontFamily: 'inherit' }
@@ -35,6 +36,7 @@ export function LinkedInSearch({ demo = false, onSaved }) {
   const [leads, setLeads] = useState([])
   const [sel, setSel] = useState(new Set())
   const [labelText, setLabelText] = useState('')
+  const [mode, setMode] = useState('cacada')
 
   useEffect(() => {
     if (demo) return
@@ -93,7 +95,11 @@ export function LinkedInSearch({ demo = false, onSaved }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, fontSize: 12.5, color: 'var(--ink-3)', flexWrap: 'wrap' }}>
         <Linkedin size={14} color={LI} />
         {status === null ? 'Verificando…' : <>Perfis públicos do LinkedIn · sem login · <span style={chip(LI)}>{status.usage?.left ?? '—'} buscas grátis restantes no mês</span></>}
+        <span style={{ marginLeft: 'auto' }}>
+          <Segmented label="Modo da busca no LinkedIn" size="sm" accent={LI} options={[['cacada', 'Caçada (segundo plano)'], ['rapida', 'Busca rápida']]} value={mode} onChange={setMode} />
+        </span>
       </div>
+      {mode === 'cacada' ? <LinkedInHunt demo={demo} onSaved={onSaved} /> : <>
       <form onSubmit={search} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 12, alignItems: 'end' }}>
         <div style={{ minWidth: 0 }}>
           <label style={label} htmlFor="li-terms">Cargo ou oferta (separe por vírgula)</label>
@@ -175,7 +181,9 @@ export function LinkedInSearch({ demo = false, onSaved }) {
       )}
       <p style={{ margin: '10px 0 0', fontSize: 11.5, color: 'var(--ink-4)', lineHeight: 1.5 }}>
         Só usa o que aparece publicamente na busca (nome, cargo, cidade). Nada de entrar no LinkedIn com conta. O LinkedIn raramente mostra telefone; por isso o WhatsApp vem do Instagram ou do site da pessoa.
+        Para juntar muitos leads de uma vez, use a Caçada.
       </p>
+      </>}
     </div>
   )
 }

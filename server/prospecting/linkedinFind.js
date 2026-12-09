@@ -92,6 +92,58 @@ function sameName(a, b) {
   return hits >= Math.min(2, A.length)
 }
 
+// Cargo de funcionário (vendedor de loja, analista…): não é especialista com oferta própria.
+const EMPLOYEE = /\b(vendedora?|representante comercial|analista|assistente|auxiliar|estagi[aá]ri[oa]|operadora?|atendente|recepcionista|promotora? de vendas|caixa|propagandista|sdr|bdr|executiv[oa] de (?:vendas|contas))\b/i
+function isEmployee(headline = '') {
+  const h = String(headline || '')
+  // "Mentora | Analista" ainda vale: só descarta quando não há sinal de oferta própria no cargo.
+  if (/mentor|mentoria|fundador|founder|ceo|s[oó]ci[oa]|criador|palestrante|coach|autor/i.test(h)) return false
+  return EMPLOYEE.test(h)
+}
+
+// Procura o Instagram da pessoa e lê o WhatsApp de lá (bio, link ou página do link).
+// Devolve true se gastou uma checagem (achou candidatos). Erro 429 da Meta sobe para quem chamou.
+async function crossInstagram1(acc, p, { offerList, stats, deps = {}, webApi = web, igApi = ig } = {}) {
+  let handles = p.igHandle ? [p.igHandle] : []
+  if (!handles.length && webApi.usage().left > 0) {
+    try {
+      const rows = await webApi.search(`site:instagram.com "${p.name}"`, { count: 5 }, deps)
+      stats.buscas = (stats.buscas || 0) + 1
+      handles = [...new Set(rows.map(r => ig.normalizeUsername(r.url)).filter(Boolean))].slice(0, 3)
+    } catch (e) { if (e.status === 429) throw e }
+  }
+  if (!handles.length) return false
+  // Até 3 candidatos: o primeiro resultado nem sempre é a pessoa.
+  let bd = null
+  for (const h of handles) {
+    const cand = await igApi.discoverRaw(acc, h, deps).catch(e => { if (e.status === 429) throw e; return null })
+    if (!cand || !sameName(p.name, `${cand.name || ''} ${cand.username || ''}`)) continue
+    // Mesmo nome não basta (homônimos): o Instagram também tem que falar da oferta.
+    const igHay = fold(`${cand.name || ''} ${cand.username || ''} ${cand.biography || ''}`)
+    if (!offerList.some(t => igHay.includes(t))) { stats.homonimos = (stats.homonimos || 0) + 1; continue }
+    bd = cand; break
+  }
+  if (!bd) return true
+  stats.cruzados_instagram = (stats.cruzados_instagram || 0) + 1
+  p.igUsername = bd.username
+  p.igFollowers = bd.followers_count ?? null
+  if (!p.website && bd.website) p.website = bd.website
+  const wa = await crawl.whatsappFor(bd, deps)
+  if (wa.phone) { p.phone = wa.phone; p.phoneVia = 'instagram'; stats.whatsapp_instagram = (stats.whatsapp_instagram || 0) + 1 }
+  return true
+}
+
+// Pessoa achada → lead no formato da Prospecção.
+function personToLead(p) {
+  const s = scorePerson(p, { offerHit: p.offerHit })
+  return {
+    key: `li:${p.slug}`, name: p.name || p.slug, phone: p.phone || '', email: '', website: p.website || '',
+    linkedin: p.linkedin, instagram: p.igUsername ? `https://www.instagram.com/${p.igUsername}/` : '', igUsername: p.igUsername || '',
+    city: p.city || '', category: p.offerHit, icpScore: s.score, tier: s.tier, icpReasons: s.reasons,
+    liProfile: { headline: p.headline, followers: p.followers, snippet: p.snippet, term: p.term, phoneVia: p.phoneVia || (p.phone ? 'linkedin' : null), igFollowers: p.igFollowers ?? null },
+  }
+}
+
 // ── Busca ───────────────────────────────────────────────────────────────────
 async function find(userId, { terms = [], city = '', limit = 30, crossInstagram = true, offer } = {}, deps = {}) {
   const webApi = deps.web || web
@@ -123,6 +175,7 @@ async function find(userId, { terms = [], city = '', limit = 30, crossInstagram 
         const hay = fold(`${p.headline || ''} ${p.snippet || ''}`)
         const offerHit = offerList.find(t => hay.includes(t)) || null
         if (!offerHit) { stats.sem_oferta++; continue }
+        if (isEmployee(p.headline)) { stats.funcionario = (stats.funcionario || 0) + 1; continue }
         people.set(p.slug, { ...p, offerHit, term })
         if (people.size >= max) break
       }
@@ -138,48 +191,14 @@ async function find(userId, { terms = [], city = '', limit = 30, crossInstagram 
     let checks = 0
     for (const p of out) {
       if (p.phone || checks >= MAX_CROSS) continue
-      let handles = p.igHandle ? [p.igHandle] : []
-      if (!handles.length && webApi.usage().left > 0) {
-        try {
-          const rows = await webApi.search(`site:instagram.com "${p.name}"`, { count: 5 }, deps)
-          stats.buscas++
-          handles = [...new Set(rows.map(r => ig.normalizeUsername(r.url)).filter(Boolean))].slice(0, 3)
-        } catch { /* sem busca extra */ }
-      }
-      if (!handles.length) continue
-      checks++
       try {
-        // Até 3 candidatos: o primeiro resultado nem sempre é a pessoa.
-        let bd = null
-        for (const h of handles) {
-          const cand = await igApi.discoverRaw(acc, h, deps).catch(e => { if (e.status === 429) throw e; return null })
-          if (!cand || !sameName(p.name, `${cand.name || ''} ${cand.username || ''}`)) continue
-          // Mesmo nome não basta (homônimos): o Instagram também tem que falar da oferta.
-          const igHay = fold(`${cand.name || ''} ${cand.username || ''} ${cand.biography || ''}`)
-          if (!offerList.some(t => igHay.includes(t))) { stats.homonimos = (stats.homonimos || 0) + 1; continue }
-          bd = cand; break
-        }
-        if (!bd) continue
-        stats.cruzados_instagram++
-        p.igUsername = bd.username
-        p.igFollowers = bd.followers_count ?? null
-        if (!p.website && bd.website) p.website = bd.website
-        const wa = await crawl.whatsappFor(bd, deps)
-        if (wa.phone) { p.phone = wa.phone; p.phoneVia = 'instagram'; stats.whatsapp_instagram++ }
+        if (await crossInstagram1(acc, p, { offerList, stats, deps, webApi, igApi })) checks++
       } catch (e) { if (e.status === 429) break }
     }
   }
 
-  const leads = out.map(p => {
-    const s = scorePerson(p, { offerHit: p.offerHit })
-    return {
-      key: `li:${p.slug}`, name: p.name || p.slug, phone: p.phone || '', email: '', website: p.website || '',
-      linkedin: p.linkedin, instagram: p.igUsername ? `https://www.instagram.com/${p.igUsername}/` : '', igUsername: p.igUsername || '',
-      city: p.city || '', category: p.offerHit, icpScore: s.score, tier: s.tier, icpReasons: s.reasons,
-      liProfile: { headline: p.headline, followers: p.followers, snippet: p.snippet, term: p.term, phoneVia: p.phoneVia || (p.phone ? 'linkedin' : null), igFollowers: p.igFollowers ?? null },
-    }
-  }).sort((a, b) => b.icpScore - a.icpScore)
+  const leads = out.map(personToLead).sort((a, b) => b.icpScore - a.icpScore)
   return { terms: list, city: city || null, leads, stats, usage: webApi.usage() }
 }
 
-module.exports = { profileUrl, parseFollowers, parseResult, buildQuery, scorePerson, sameName, find, MAX_LIMIT }
+module.exports = { profileUrl, parseFollowers, parseResult, buildQuery, scorePerson, sameName, isEmployee, crossInstagram1, personToLead, find, MAX_LIMIT, MAX_TERMS }

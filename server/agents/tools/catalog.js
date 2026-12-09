@@ -283,15 +283,15 @@ const TOOLS = {
 
   search_linkedin_leads: {
     risk: 'medio',
-    description: 'Pesquisa pessoas com perfil PÚBLICO no LinkedIn pelo cargo/oferta (ex.: "mentora de carreira", "consultor financeiro"), sem login e sem custo (crédito grátis mensal do Brave Search). Traz nome, cargo, cidade, seguidores e, quando acha, o WhatsApp pelo Instagram da pessoa. Com save=true, guarda os Tier A e B novos em "Meus leads".',
+    description: 'Busca RÁPIDA (responde na hora, até 40 perfis) de pessoas com perfil PÚBLICO no LinkedIn pelo cargo/oferta (ex.: "mentora de carreira", "consultor financeiro"), sem login e sem custo (crédito grátis mensal do Brave Search). Traz nome, cargo, cidade e, quando acha, o WhatsApp pelo Instagram da pessoa. Com save=true, guarda os Tier A e B novos em "Meus leads". Para juntar MAIS de 40 leads ou "achar N leads e salvar", use hunt_linkedin_leads.',
     schema: obj({
       terms: { type: 'array', maxItems: 6, items: str('Cargo ou oferta, ex.: mentora de carreira'), description: 'Cargos/ofertas a procurar' },
       city: str('Cidade (opcional)'),
-      max: int('Quantos perfis (10 a 100)', { minimum: 10, maximum: 100 }),
+      max: int('Quantos perfis (10 a 40)', { minimum: 10, maximum: 40 }),
       save: { type: 'boolean', description: 'true para salvar os melhores em "Meus leads"' },
     }, ['terms']),
     async run(ctx, { terms, city = '', max = 30, save = false }) {
-      const out = await require('../../prospecting/linkedinFind').find(ctx.userId, { terms, city, limit: max })
+      const out = await require('../../prospecting/linkedinFind').find(ctx.userId, { terms, city, limit: Math.min(40, Number(max) || 30) })
       const screen = await require('../../prospecting/quality').screenFor(ctx.userId, out.leads).catch(() => null)
       const leads = out.leads.map((l, i) => ({ ...l, inCrm: screen?.[i]?.status === 'no_crm', excluded: screen?.[i]?.status === 'excluido' }))
       let saved = null
@@ -306,6 +306,35 @@ const TOOLS = {
         saved_to_my_leads: saved ? { added: saved.added || 0, updated: saved.updated || 0 } : undefined,
         leads: leads.slice(0, 30).map(l => ({ name: l.name, headline: l.liProfile?.headline, city: l.city || null, followers: l.liProfile?.followers ?? null, tier: l.tier, score: l.icpScore,
           phone: l.phone || null, instagram: l.igUsername ? `@${l.igUsername}` : null, linkedin: l.linkedin, already_in_crm: l.inCrm, excluded: l.excluded })),
+      }
+    },
+  },
+
+  hunt_linkedin_leads: {
+    risk: 'medio',
+    description: 'Começa uma CAÇADA de leads no LinkedIn em segundo plano (grátis, sem login): junta a quantidade pedida (até 300), salvando cada lote em "Meus leads". Basta o nicho (ex.: "vendas", "finanças", "carreira") que ela monta as variações de cargo (mentor/mentora/mentoria/consultor/especialista); ou passe os cargos exatos em terms. Continua de onde a última caçada parou (não repete gente já salva), pula funcionários (vendedor, analista) e procura o WhatsApp no Instagram da pessoa. Use status=true para ver o andamento e stop=true para parar.',
+    schema: obj({
+      niche: { type: 'array', maxItems: 6, items: str('Nicho, ex.: vendas'), description: 'Nichos; viram as variações de cargo automaticamente' },
+      terms: { type: 'array', maxItems: 10, items: str('Cargo exato, ex.: mentora de carreira'), description: 'Cargos exatos (opcional, além dos nichos)' },
+      city: str('Cidade (opcional)'),
+      target: int('Quantos leads salvar (1 a 300)', { minimum: 1, maximum: 300 }),
+      only: { type: 'string', enum: ['bons', 'whatsapp', 'todos'], description: 'bons = Tier A/B (padrão); whatsapp = só com WhatsApp; todos = todos que citam a oferta' },
+      status: { type: 'boolean', description: 'true só para consultar o andamento da caçada atual' },
+      stop: { type: 'boolean', description: 'true para parar a caçada atual' },
+    }, []),
+    async run(ctx, { niche = [], terms = [], city = '', target = 50, only = 'bons', status = false, stop = false }) {
+      const hunt = require('../../prospecting/linkedinHunt')
+      const job = stop ? hunt.cancel(ctx.userId) : status ? hunt.get(ctx.userId) : await hunt.start(ctx.userId, { niche, terms, city, target, only })
+      if (!job) return { status: 'nenhuma caçada ainda' }
+      const usage = require('../../prospecting/webSearch').usage()
+      return {
+        status: job.status, saved: job.stats?.salvos || 0, target: job.target, filter: job.onlyLabel, terms: job.terms,
+        profiles_read: job.stats?.perfis || 0, with_whatsapp: (job.found || []).filter(f => f.phone).length,
+        skipped: { ja_salvos: job.stats?.ja_salvos, sem_oferta: job.stats?.sem_oferta, funcionario: job.stats?.funcionario, homonimos: job.stats?.homonimos, fora_do_filtro: job.stats?.fora_do_filtro, no_crm: job.stats?.no_crm },
+        searches_used: job.searches, search_budget: job.maxSearches, free_searches_left_month: usage.left,
+        notes: (job.notes || []).slice(-3), error: job.error || undefined,
+        last_saved: (job.found || []).slice(-10).map(f => ({ name: f.name, headline: f.headline, city: f.city || null, tier: f.tier, whatsapp: f.phone, instagram: f.instagram ? `@${f.instagram}` : null })),
+        where: 'Prospecção → Meus leads (filtro origem LinkedIn)',
       }
     },
   },
@@ -500,7 +529,7 @@ const TOOLS = {
 const TOOLS_BY_KIND = {
   comercial: ['search_contacts', 'list_tasks', 'list_pipeline', 'list_hot_leads', 'update_opportunity', 'get_calendar', 'get_goal_progress', 'create_task', 'move_pipeline_stage', 'create_note', 'schedule_meeting', 'queue_ai_call', 'send_whatsapp', 'remember', 'search_memories'],
   atendente: ['search_contacts', 'list_tasks', 'list_hot_leads', 'team_overview', 'create_task', 'create_note', 'send_whatsapp', 'nudge_team_member', 'remember', 'search_memories'],
-  prospector: ['search_leads', 'search_instagram_leads', 'search_linkedin_leads', 'start_instagram_crawl', 'enrich_leads', 'import_leads', 'scan_conversations_for_leads', 'list_hot_leads', 'search_contacts', 'queue_ai_call', 'remember', 'search_memories'],
+  prospector: ['search_leads', 'search_instagram_leads', 'search_linkedin_leads', 'hunt_linkedin_leads', 'start_instagram_crawl', 'enrich_leads', 'import_leads', 'scan_conversations_for_leads', 'list_hot_leads', 'search_contacts', 'queue_ai_call', 'remember', 'search_memories'],
   agenda: ['get_calendar', 'list_tasks', 'list_projects', 'create_task', 'schedule_meeting', 'search_contacts', 'remember', 'search_memories'],
   metas: ['get_goal_progress', 'list_pipeline', 'team_overview', 'nudge_team_member', 'search_contacts', 'remember', 'search_memories'],
   analista: ['list_pipeline', 'get_goal_progress', 'list_tasks', 'list_invoices', 'list_projects', 'team_overview', 'search_contacts', 'send_whatsapp', 'remember', 'search_memories'],

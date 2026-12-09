@@ -26,6 +26,7 @@
 //     POST /instagram/discover { query, limit } → perfis achados por palavra-chave (Apify, crédito grátis; sem conta conectada)
 //     GET|POST|DELETE /instagram/crawl → varredura em rede grátis (segue @menções; salva em Meus leads)
 //   LinkedIn (perfis públicos via API do Brave Search, sem login): GET /linkedin/status · POST /linkedin/search { terms, city, limit, crossInstagram }
+//     · caçada em segundo plano: GET/POST/DELETE /linkedin/hunt { niche, terms, city, target, only }
 // As regras de busca e importação ficam em server/prospectingService.js (também usadas pelos agentes).
 const { Router } = require('express')
 const { supabase, isConfigured } = require('../supabaseClient')
@@ -44,6 +45,7 @@ const igDiscover = require('../prospecting/instagramDiscover')
 const igCrawl = require('../prospecting/instagramCrawl')
 const liFind = require('../prospecting/linkedinFind')
 const webSearch = require('../prospecting/webSearch')
+const liHunt = require('../prospecting/linkedinHunt')
 
 const router = Router()
 
@@ -453,6 +455,21 @@ router.post('/linkedin/search', guard, async (req, res) => {
     if (!e?.status) console.error('[prospecting/linkedin]', e?.message)
     res.status(e?.status || 500).json({ error: e?.status ? e.message : 'Erro na busca do LinkedIn.' })
   }
+})
+
+// Caçada em segundo plano: junta N leads, continua de onde parou e salva em "Meus leads".
+const liFail = (res, e, fallback) => {
+  if (!e?.status) console.error('[prospecting/linkedin/hunt]', e?.message)
+  res.status(e?.status || 500).json({ error: e?.status ? e.message : fallback })
+}
+router.get('/linkedin/hunt', guard, (req, res) => res.json({ job: liHunt.get(req.user.sub), usage: webSearch.usage(), options: liHunt.ONLY }))
+router.post('/linkedin/hunt', guard, async (req, res) => {
+  const b = req.body || {}
+  try { res.json({ job: await liHunt.start(req.user.sub, { niche: b.niche, terms: b.terms, city: b.city, target: b.target, only: b.only, crossInstagram: b.crossInstagram !== false }) }) }
+  catch (e) { liFail(res, e, 'Erro ao começar a caçada.') }
+})
+router.delete('/linkedin/hunt', guard, (req, res) => {
+  try { res.json({ job: liHunt.cancel(req.user.sub) }) } catch (e) { liFail(res, e, 'Erro ao parar a caçada.') }
 })
 
 router.get('/searches', guard, async (req, res) => {
