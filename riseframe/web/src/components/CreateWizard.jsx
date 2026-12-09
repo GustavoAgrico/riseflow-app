@@ -8,6 +8,7 @@ import CaptionPreview from './CaptionPreview.jsx';
 import CaptionGallery, { presetPatch, currentPreset, CAPTION_PRESETS } from './CaptionGallery.jsx';
 import CostLine from './CostLine.jsx';
 import { KINETIC_THEMES } from '../../../shared/kinetic.js';
+import { SOUNDTRACK_STYLES } from '../../../shared/soundtrack.js';
 import { drawExplainer, EXPLAINER_FONT_FILES, previewScene } from '../../../shared/motionEngine.js';
 import { FORMATS } from '../formats.js';
 import { listBrands, loadBrand, activeBrandId, setActiveBrand, brandOptions } from '../brandKit.js';
@@ -34,6 +35,43 @@ function loadStyleFonts() {
 // Quadro da miniatura: depois que todas as palavras do exemplo entraram (a última em ~1 s).
 const PREVIEW_T = 2.2;
 const _thumbCache = new Map();
+/** Miniatura do estilo Criador: pessoa no escuro, palavra limão com brilho, risco e anel. */
+function drawCreatorThumb(ctx, W, H) {
+  const g = ctx.createRadialGradient(W * 0.5, H * 0.35, 4, W * 0.5, H * 0.4, H * 0.7);
+  g.addColorStop(0, '#3a3130'); g.addColorStop(1, '#0b0a0c');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#5a4a44';
+  ctx.beginPath(); ctx.ellipse(W * 0.5, H * 0.34, W * 0.15, H * 0.1, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(W * 0.5, H * 0.72, W * 0.36, H * 0.26, 0, Math.PI, 0); ctx.fill();
+  ctx.strokeStyle = '#F6E7C1'; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.arc(W * 0.5, H * 0.34, W * 0.26, 0, Math.PI * 2); ctx.stroke();
+  ctx.font = '700 8px Inter, sans-serif'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+  ctx.fillText('seu', W * 0.32, H * 0.58);
+  ctx.font = '900 19px Inter, sans-serif'; ctx.shadowColor = '#C6FF1A'; ctx.shadowBlur = 8; ctx.fillStyle = '#D8FF3C';
+  ctx.fillText('Conteúdo', W * 0.5, H * 0.66);
+  ctx.shadowBlur = 0; ctx.strokeStyle = '#FF2B3A'; ctx.lineWidth = 2.4;
+  ctx.beginPath(); ctx.moveTo(W * 0.12, H * 0.655); ctx.lineTo(W * 0.88, H * 0.625); ctx.stroke();
+  ctx.font = '700 8px Inter, sans-serif'; ctx.fillStyle = '#fff'; ctx.fillText('está falhando', W * 0.62, H * 0.71);
+}
+
+/** Trilha sonora original gerada para o vídeo (sobe antes das cenas e bate na entrada). */
+function SoundtrackPick({ options, set }) {
+  const cur = SOUNDTRACK_STYLES[options.soundtrack] ? options.soundtrack : '';
+  const chipS = (on) => ({ padding: '6px 10px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 650, border: `1px solid ${on ? C.orange : C.border}`, background: on ? 'rgba(255,107,53,0.12)' : 'transparent', color: C.text });
+  return (
+    <div data-soundtrack-pick style={{ display: 'grid', gap: 6 }}>
+      <div style={{ fontSize: 11, color: C.faint, fontWeight: 700, letterSpacing: 0.8 }}>TRILHA SONORA</div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        <button type="button" data-soundtrack-style="" aria-pressed={!cur} onClick={() => set({ soundtrack: '' })} style={chipS(!cur)}>Sem trilha</button>
+        {Object.entries(SOUNDTRACK_STYLES).map(([id, st]) => (
+          <button key={id} type="button" data-soundtrack-style={id} aria-pressed={cur === id} onClick={() => set({ soundtrack: id })} style={chipS(cur === id)}>{st.label}</button>
+        ))}
+      </div>
+      <div style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>Música original criada para o seu vídeo (sem direitos autorais): sobe antes de cada cena, bate na entrada e abaixa sozinha quando você fala.</div>
+    </div>
+  );
+}
+
 function MotionStyleThumb({ style, selected, onClick, label }) {
   const ref = React.useRef(null);
   const [ready, setReady] = React.useState(false);
@@ -51,6 +89,12 @@ function MotionStyleThumb({ style, selected, onClick, label }) {
     const H = 192;
     c.width = W;
     c.height = H;
+    if (style === 'criador') {
+      const ctx = c.getContext('2d');
+      drawCreatorThumb(ctx, W, H);
+      _thumbCache.set(key, ctx.getImageData(0, 0, W, H));
+      return;
+    }
     const scene = previewScene(style);
     if (!scene) return;
     const ctx = c.getContext('2d');
@@ -437,10 +481,12 @@ export default function CreateWizard({
                             </div>
                           </div>
                           <div style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>O estilo controla cores, fontes e layout do motion. Você pode trocar depois no editor.</div>
+                          <SoundtrackPick options={options} set={set} />
                         </div>
                       )}
                       {t.id === 'vsl' && t.on && !t.off && <VslThemes options={options} set={set} />}
                       {t.id === 'vsl' && t.on && !t.off && <VslProofs options={options} set={set} />}
+                      {t.id === 'vsl' && t.on && !t.off && <div style={{ margin: '0 0 6px 49px' }}><SoundtrackPick options={options} set={set} /></div>}
                       </React.Fragment>
                     ))}
                   </div>

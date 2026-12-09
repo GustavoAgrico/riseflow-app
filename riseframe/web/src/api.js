@@ -778,6 +778,8 @@ export const elementUrl = (id) => `${BASE}/elements/${id}.${elementExt(id)}`;
 export const mediaPreviewUrl = (id, v = '') => `${BASE}/media/${id}/preview${v ? `?v=${v}` : ''}`;
 export const mediaStatus = (id) => jsonReq('GET', `${BASE}/media/${id}/status`);
 /** Biblioteca: tudo o que a conta já enviou (fica guardado para reusar). */
+/** Trilha original gerada sob medida (vai para a biblioteca como áudio). */
+export const generateSoundtrack = (body) => jsonReq('POST', `${BASE}/soundtrack`, body);
 export const getMediaLibrary = () => jsonReq('GET', `${BASE}/media/library`).then((d) => d.media || []);
 export const removeLibraryMedia = (id) => jsonReq('DELETE', `${BASE}/media/library/${encodeURIComponent(id)}`);
 /** Timeline em branco: os clipes (mídias da conta, na ordem) viram o vídeo do editor. */

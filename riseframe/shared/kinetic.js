@@ -30,6 +30,8 @@ export function textWidthEm(text, font, tracking = 0) {
 export const KINETIC_THEMES = {
   // o Claude Opus 5.5 cria as cenas sozinho, lendo a fala (e seguindo as referências da pessoa)
   'premium-ia': '✨ Premium com IA (Claude)',
+  // criador: tipografia limão sobre a pessoa, zoom no rosto com anel, risco, alertas e sons
+  criador: '🎬 Criador (limão, câmera e som)',
   reel: 'Reel editado (sobre a pessoa)',
   estrategia: 'Estratégia (creme e preto)',
   minimalista: 'Minimalista (cards e palavras)',

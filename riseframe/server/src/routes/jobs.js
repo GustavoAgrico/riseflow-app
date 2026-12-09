@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { VSL_THEMES } from '../../../shared/vslPlan.js';
+import { SOUNDTRACK_STYLES } from '../../../shared/soundtrack.js';
 import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -661,6 +662,8 @@ export function parseOptions(raw) {
     ...(Array.isArray(o.motionScenes) && o.motionScenes.length ? { motionScenes: cleanMotionScenes(o.motionScenes) } : {}),
     // padrão: o estilo da referência (creme/preto, grotesca, chave vermelha)
     kineticTheme: Object.hasOwn(KINETIC_THEMES, o.kineticTheme) ? o.kineticTheme : 'estrategia',
+    // trilha sonora original gerada para o vídeo (shared/soundtrack.js); '' = sem trilha
+    soundtrack: Object.hasOwn(SOUNDTRACK_STYLES, o.soundtrack || '') ? o.soundtrack : '',
     kineticAmount: o.kineticAmount === 'muitos' ? 'muitos' : 'chave',
     sfxIntensity: ['suave', 'medio', 'forte'].includes(o.sfxIntensity) ? o.sfxIntensity : 'medio',
     captions: o.captions !== false,
@@ -1244,6 +1247,26 @@ jobsRouter.post('/media', requireAuth, requireVerified, uploadMedia.single('file
     ownerId: req.user?.id,
   });
   res.status(201).json(pub);
+});
+
+// POST /api/soundtrack { style, dur, hits } → trilha ORIGINAL sintetizada sob medida para o
+// vídeo (shared/soundtrack.js: sobe antes de cada cena, bate na entrada); vai para a biblioteca
+// de mídias da conta como áudio, pronta para a timeline (o ducking da mistura abaixa na fala).
+jobsRouter.post('/soundtrack', requireAuth, requireVerified, async (req, res) => {
+  try {
+    const { soundtrackPlan, renderSoundtrack, wavBytes, SOUNDTRACK_STYLES } = await import('../../../shared/soundtrack.js');
+    const style = SOUNDTRACK_STYLES[req.body?.style] ? req.body.style : 'pulso';
+    const dur = clampNum(req.body?.dur, 3, 300, 30);
+    const hits = Array.isArray(req.body?.hits) ? req.body.hits.slice(0, 60) : [];
+    const plan = soundtrackPlan({ dur, style, hits, seed: Math.floor(clampNum(req.body?.seed, 1, 1e6, 7)) });
+    const id = nanoid(12);
+    const file = path.join(config.paths.uploads, `${id}.wav`);
+    fs.writeFileSync(file, wavBytes(renderSoundtrack(plan)));
+    const pub = registerMedia({ id, filePath: file, kind: 'audio', originalname: `Trilha ${plan.label} (${Math.round(plan.total)} s).wav`, durationSec: plan.total, ownerId: req.user?.id });
+    res.status(201).json({ ...pub, plan: { style: plan.style, label: plan.label, bpm: plan.bpm, hits: plan.hits, total: plan.total } });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'não deu para gerar a trilha' });
+  }
 });
 
 // GET /api/media/library → mídias que a conta já enviou (ficam guardadas para reusar)

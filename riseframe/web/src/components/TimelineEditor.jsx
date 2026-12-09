@@ -5,7 +5,7 @@ import { PrimaryButton, GhostButton } from './ui.jsx';
 import Icon from './Icon.jsx';
 import Processing from './Processing.jsx';
 import { pickExportTarget, setPendingExport } from '../exportTarget.js';
-import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange } from '../api.js';
+import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange, generateSoundtrack } from '../api.js';
 import CostLine, { openPlans } from './CostLine.jsx';
 import { APP_VERSION } from '../version.js';
 import { useAuth } from '../AuthContext.jsx';
@@ -26,6 +26,8 @@ import ErrorBoundary from './ErrorBoundary.jsx';
 import { keyZoomMoments } from '../../../shared/keyMoments.js';
 import { suggestSfx, SFX_STYLES } from '../../../shared/autoMoments.js';
 import { kineticPlan, KINETIC_THEMES, KINETIC_AMOUNT } from '../../../shared/kinetic.js';
+import { SOUNDTRACK_STYLES, soundtrackHits } from '../../../shared/soundtrack.js';
+import { creatorPlan } from '../../../shared/creatorMotion.js';
 import { VSL_THEMES, VSL_CARD, VSL_SPLIT_SCALE, VSL_SWITCH, vslPlan, vslEditorParts, vslProofMedia, vslSplitPoses, nudgeVslSplit, restyleVslMedia, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
 import { explainerPlan, drawExplainer, EXPLAINER_FONT_FILES, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import PromptMotionStudio from './PromptMotionStudio.jsx';
@@ -6223,9 +6225,19 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       return;
     }
     const aspect = (FMT_WH[aspectSel]?.[0] || vdim?.w || 1080) / (FMT_WH[aspectSel]?.[1] || vdim?.h || 1920);
-    const plan = kineticPlan({ segments: smartSegments(), dur, aspect, theme: kinTheme, amount: kinAmount, existing: keep.filter((l) => l.end - l.start < dur * 0.8), available: sfxAvailable(),
-      backgrounds: kinBgs.length ? kinBgs.map(({ ref, kind, ar, light }) => ({ ref, kind, ar, light })) : null });
+    // estilo Criador: sobre a pessoa, com zoom no rosto (rosto achado no vídeo), risco, alertas e sons
+    const plan = kinTheme === 'criador'
+      ? creatorPlan({ segments: smartSegments(), dur, aspect, face: vslFace, amount: kinAmount, existing: keep.filter((l) => l.end - l.start < dur * 0.8), available: sfxAvailable() })
+      : kineticPlan({ segments: smartSegments(), dur, aspect, theme: kinTheme, amount: kinAmount, existing: keep.filter((l) => l.end - l.start < dur * 0.8), available: sfxAvailable(),
+        backgrounds: kinBgs.length ? kinBgs.map(({ ref, kind, ar, light }) => ({ ref, kind, ar, light })) : null });
     const now = Date.now();
+    // câmera do estilo Criador: quadros-chave do vídeo (só se ele não tem outros: VSL ou os seus)
+    setTransformKeys((ks) => {
+      const own = ks.filter((k) => !k.cri);
+      if (own.length) return own;
+      return (plan.keys || []).map((k) => ({ ...k, cri: true }));
+    });
+    setFxMoments((l) => [...l.filter((f) => !f.cri), ...(plan.fx || []).map((f, i) => ({ key: `f${now}_c${i}`, ...f, cri: true }))].sort((a, b) => a.start - b.start));
     const layers = plan.layers.map((l, i) => ({ key: `t${now}_${i}`, ...l, smart: true }));
     // a ordem do desenho é a da lista: o fundo de cada cena vem antes das palavras dela
     setTextLayers([...keep, ...layers]);
@@ -6256,6 +6268,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   }
   function clearKinetic() {
     const n = new Set(textLayers.filter((l) => l.smart && l.scene).map((l) => l.scene)).size;
+    setTransformKeys((ks) => (ks.some((k) => k.cri) ? [] : ks)); // câmera do estilo Criador sai junto
+    setFxMoments((l) => l.filter((f) => !f.cri));
     setTextLayers((l) => l.filter((x) => !x.smart));
     setMedia((l) => l.filter((m) => !m.kinetic));
     setSfxMoments((l) => l.filter((m) => !(m.smart && m.motion)));
@@ -6485,6 +6499,50 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           ))}
         </div>
       )}
+    </div>
+  );
+  // ─── Trilha sonora original (gerada no servidor, shared/soundtrack.js): bate nas cenas ───
+  const [stStyle, setStStyle] = useState(() => (SOUNDTRACK_STYLES[options?.soundtrack] ? options.soundtrack : 'pulso'));
+  const [stBusy, setStBusy] = useState(false);
+  const stTrack = media.find((m) => m.soundtrack) || null;
+  /** Momentos fortes para a música bater: cenas do motion, cenas premium/por prompt e telas divididas do VSL. */
+  const motionHits = () => {
+    const byScene = new Map();
+    for (const l of textLayers) if (l.smart && l.scene != null) byScene.set(l.scene, Math.min(byScene.get(l.scene) ?? Infinity, Number(l.start)));
+    const scenes = [...byScene.values()].map((start) => ({ start }));
+    for (const m of media) if (m.motionScene) scenes.push({ start: Number(m.start) });
+    const splits = media.filter((m) => m.vslPart === 'frame').map((m) => ({ start: Number(m.start) }));
+    return soundtrackHits({ scenes, splits });
+  };
+  async function makeSoundtrack(style = stStyle) {
+    setStBusy(true);
+    try {
+      const hits = motionHits();
+      const info = await generateSoundtrack({ style, dur: +dur.toFixed(2), hits, seed: Math.floor(Math.random() * 1e6) + 1 });
+      setMedia((prev) => prev.filter((m) => !m.soundtrack));
+      addMediaItem(info, { start: 0, volume: 0.28, soundtrack: true });
+      setStStyle(style);
+      setLibrary(null);
+      sayAuto(`Trilha "${info.plan?.label || SOUNDTRACK_STYLES[style].label}" (${info.plan?.bpm} bpm) criada${info.plan?.hits?.length ? `, batendo em ${info.plan.hits.length} momento(s) do motion` : ''} — dê play; ela abaixa sozinha quando você fala`);
+    } catch (e) {
+      sayAuto(`Não deu para gerar a trilha: ${e.message}`);
+    } finally {
+      setStBusy(false);
+    }
+  }
+  const soundtrackCard = (
+    <div data-soundtrack-card style={{ ...autoCardStyle, marginBottom: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+        <b style={{ fontSize: 13.5 }}>🎵 Trilha sonora</b>
+        <span style={{ fontSize: 11.5, color: C.faint }}>original, feita para este vídeo</span>
+      </div>
+      <span style={{ fontSize: 11, color: C.muted, lineHeight: 1.4 }}>Música criada aqui, sem direitos autorais: sobe antes de cada cena de motion, para um tempo antes da entrada, bate quando a cena entra e abaixa sozinha enquanto você fala. Monte o motion antes para ela acompanhar as cenas{(() => { const n = motionHits().length; return n ? ` (${n} momento${n > 1 ? 's' : ''} agora)` : ''; })()}.</span>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{Object.entries(SOUNDTRACK_STYLES).map(([id, st]) => chip(stStyle === id, () => setStStyle(id), `${st.label} · ${st.bpm}`, `st-${id}`))}</div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <button type="button" data-soundtrack-make onClick={() => makeSoundtrack(stStyle)} disabled={stBusy} style={{ ...miniBtn(true, stBusy) }}>{stBusy ? 'Compondo…' : stTrack ? 'Trocar a trilha' : 'Criar trilha'}</button>
+        {stTrack && <button type="button" data-soundtrack-clear onClick={() => setMedia((prev) => prev.filter((m) => !m.soundtrack))} style={{ ...miniBtn(false, false) }}>Tirar</button>}
+      </div>
+      {stTrack && <span style={{ fontSize: 10.5, color: C.faint }}>Na faixa de áudio: {stTrack.filename} · volume {Math.round((stTrack.volume ?? 0.28) * 100)}% (ajuste em Propriedades). Cada "Trocar" compõe uma variação nova.</span>}
     </div>
   );
   const vslCard = (
@@ -9823,6 +9881,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           )}
 
           {/* Volume da fala: geral, mudo e trechos com volume próprio */}
+          {tab === 'audio' && <div style={{ marginBottom: 12 }}>{soundtrackCard}</div>}
           {tab === 'audio' && (
             <div style={{ background: 'rgba(0,0,0,0.28)', border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }}>
               <div style={{ paddingBottom: 10, marginBottom: 10, borderBottom: `1px solid ${C.border}`, display: 'grid', gap: 8 }}>
@@ -10117,7 +10176,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           )}
 
           {tab === 'texto' && textBlock}
-          {tab === 'graficos' && <div style={{ display: 'grid', gap: 12 }}>{vslCard}{promptMotionCard}{autoMotionCard}{textBehindCard}{graficosBlock}</div>}
+          {tab === 'graficos' && <div style={{ display: 'grid', gap: 12 }}>{vslCard}{promptMotionCard}{autoMotionCard}{soundtrackCard}{textBehindCard}{graficosBlock}</div>}
           {tab === 'propriedades' && propsBlockFn()}
 
           {tab === 'cor' && (

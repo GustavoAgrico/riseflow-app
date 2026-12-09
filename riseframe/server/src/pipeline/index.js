@@ -38,6 +38,8 @@ import { elementFile } from './elements.js';
 import { explainerPlan, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import { explainerLayers } from './motionRender.js';
 import { vslPlan, vslProofMedia, brollOutsideVsl } from '../../../shared/vslPlan.js';
+import { creatorPlan } from '../../../shared/creatorMotion.js';
+import { SOUNDTRACK_STYLES, soundtrackPlan, renderSoundtrack, wavBytes } from '../../../shared/soundtrack.js';
 import { applyVslCamera } from './vsl.js';
 import { averageSubjectCenter } from './reframe.js';
 import { cleanTextLayers } from '../../../shared/textLayers.js';
@@ -149,6 +151,9 @@ function buildPlan(mode, options) {
     ];
   } else {
     const hasRemoval = options.cutSilence !== false || options.autoClean === true || options.editNotes === true || mode === 'render' || Number(options.shortTarget) > 0;
+    // estilo Criador (câmera e efeitos de vídeo vêm do plano) e trilha original gerada
+    const creatorAuto = options.kinetic === true && options.kineticTheme === 'criador' && mode !== 'render';
+    const autoSoundtrack = Object.hasOwn(SOUNDTRACK_STYLES, options.soundtrack || '') && mode !== 'render';
     all = [
       { key: 'probe', label: 'Sondando o vídeo', weight: 2, enabled: true },
       { key: 'voice', label: 'Tratando a voz (ruído e equalização)', weight: 10, enabled: voiceActive(options, 'clean') },
@@ -164,14 +169,14 @@ function buildPlan(mode, options) {
       // mídia por baixo do vídeo (V0): o recorte e o movimento entram na mesma passada
       { key: 'underlay', label: 'Montando o fundo (por baixo do vídeo)', weight: 12, enabled: hasUnderlay(options) },
       { key: 'crop', label: 'Recortando o vídeo', weight: 5, enabled: hasCrop(options) && !hasUnderlay(options) },
-      { key: 'motion', label: 'Aplicando movimento (zoom)', weight: 12, enabled: !hasUnderlay(options) && ((Boolean(options.videoMotion) && options.videoMotion !== 'none') || (Array.isArray(options.transformKeys) && options.transformKeys.length > 0)) },
+      { key: 'motion', label: 'Aplicando movimento (zoom)', weight: 12, enabled: !hasUnderlay(options) && ((Boolean(options.videoMotion) && options.videoMotion !== 'none') || (Array.isArray(options.transformKeys) && options.transformKeys.length > 0) || creatorAuto) },
       { key: 'frame', label: 'Reenquadrando o vídeo', weight: 8, enabled: (Number(options.personZoom) || 1) > 1.001 },
       { key: 'aspect', label: QUALITY_STAGE[options.quality] || 'Ajustando ao formato', weight: QUALITY_STAGE[options.quality] ? 12 : 8, enabled: ['9:16', '16:9', '1:1'].includes(options.aspect) || Boolean(QUALITY_STAGE[options.quality]) },
       { key: 'broll', label: 'Inserindo B-roll', weight: 14, enabled: options.broll === true },
       // Reel VSL: câmera tela cheia ↔ tela dividida (card do apresentador), gancho com glitch
       { key: 'vsl', label: 'Montando o Reel VSL', weight: 12, enabled: options.vsl === true && mode !== 'render' },
-      { key: 'vfx', label: 'Aplicando efeitos de vídeo', weight: 8, enabled: Array.isArray(options.fxMoments) && options.fxMoments.length > 0 },
-      { key: 'usermedia', label: 'Aplicando suas mídias', weight: 10, enabled: (Array.isArray(options.userMedia) && options.userMedia.some((m) => m?.above !== true)) || (Array.isArray(options.motionScenes) && options.motionScenes.length > 0) || ((options.kinetic === true || options.vsl === true) && mode !== 'render') },
+      { key: 'vfx', label: 'Aplicando efeitos de vídeo', weight: 8, enabled: (Array.isArray(options.fxMoments) && options.fxMoments.length > 0) || creatorAuto },
+      { key: 'usermedia', label: 'Aplicando suas mídias', weight: 10, enabled: (Array.isArray(options.userMedia) && options.userMedia.some((m) => m?.above !== true)) || (Array.isArray(options.motionScenes) && options.motionScenes.length > 0) || ((options.kinetic === true || options.vsl === true) && mode !== 'render') || autoSoundtrack },
       { key: 'behind', label: 'Texto atrás da pessoa', weight: 18, enabled: options.textBehind === true },
       { key: 'captions', label: 'Renderizando legendas dinâmicas', weight: 20, enabled: options.captions !== false },
       { key: 'texts', label: 'Colocando os textos', weight: 8, enabled: (Array.isArray(options.textLayers) && options.textLayers.length > 0) || ((options.kinetic === true || options.vsl === true) && mode !== 'render') },
@@ -637,6 +642,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
   // cada cena. No render da timeline elas já vêm prontas do editor (camadas de texto).
   // 3y'. Reel VSL (modo automático): textos, objetos e sons saem da fala já cortada; a câmera
   // é montada na etapa "vsl" (depois do formato final). Só para vídeo vertical 9:16.
+  const soundHits = []; // momentos fortes para a trilha bater (motion, VSL)
   let vsl = null;
   if (options.vsl === true && mode !== 'render') {
     const out = outputTarget(meta, { aspect: options.aspect });
@@ -713,10 +719,22 @@ export async function runPipeline(job, onUpdate = () => {}) {
     const out = outputTarget(meta, { aspect: options.aspect });
     const W = out?.w || meta.width || 1080;
     const H = out?.h || meta.height || 1920;
-    const plan = kineticPlan({
-      segments: transcript.segments, dur: meta.duration, aspect: W / H,
-      theme: options.kineticTheme, amount: options.kineticAmount, available: new Set(Object.keys(SFX_LIBRARY)),
-    });
+    let plan;
+    if (options.kineticTheme === 'criador') {
+      // zoom no rosto: só com o vídeo já no formato final (senão as posições não batem)
+      const sameFrame = Math.abs((meta.width || W) / (meta.height || H) - W / H) < 0.02;
+      const s = sameFrame ? await averageSubjectCenter(input).catch(() => null) : null;
+      plan = creatorPlan({ segments: transcript.segments, dur: meta.duration, aspect: W / H, face: s?.face || null, amount: options.kineticAmount, available: new Set(Object.keys(SFX_LIBRARY)) });
+      if (plan.keys.length && !(Array.isArray(options.transformKeys) && options.transformKeys.length)) options.transformKeys = plan.keys;
+      if (plan.fx.length) options.fxMoments = [...(options.fxMoments || []), ...plan.fx];
+      soundHits.push(...plan.hits);
+    } else {
+      plan = kineticPlan({
+        segments: transcript.segments, dur: meta.duration, aspect: W / H,
+        theme: options.kineticTheme, amount: options.kineticAmount, available: new Set(Object.keys(SFX_LIBRARY)),
+      });
+      soundHits.push(...plan.scenes.map((sc) => sc.start));
+    }
     if (plan.scenes.length) {
       options.textLayers = cleanTextLayers([...(options.textLayers || []), ...plan.layers], Object.keys(CAPTION_FONTS), 400);
       options.sfxMoments = [...(options.sfxMoments || []), ...plan.sfx];
@@ -727,6 +745,18 @@ export async function runPipeline(job, onUpdate = () => {}) {
       transcript = { ...transcript, segments: transcript.segments.map((sg) => (sg.words?.length ? { ...sg, words: sg.words.map((w) => (inScene(w) ? { ...w, hidden: true } : w)) } : sg)) };
     }
     report.kinetic = { scenes: plan.scenes.length, sounds: plan.sfx.length, elements: (plan.elements || []).length };
+  }
+
+  // 3y. Trilha sonora ORIGINAL (gerada aqui, sem direitos autorais): sobe antes das cenas do
+  // motion / telas divididas do VSL e bate na entrada; entra como música (o ducking abaixa na fala).
+  if (Object.hasOwn(SOUNDTRACK_STYLES, options.soundtrack || '') && mode !== 'render') {
+    if (vsl) soundHits.push(...vsl.splits.map((sp) => sp.start));
+    const stPlan = soundtrackPlan({ dur: meta.duration, style: options.soundtrack, hits: soundHits, seed: 11 });
+    const file = path.join(work, 'trilha.wav');
+    fs.writeFileSync(file, wavBytes(renderSoundtrack(stPlan)));
+    options.userMedia = [...(options.userMedia || []), { kind: 'audio', file, start: 0, duration: +Math.min(meta.duration, stPlan.total).toFixed(3), volume: 0.28, fadeIn: 0, fadeOut: 0, offset: 0 }];
+    report.soundtrack = { style: stPlan.style, bpm: stPlan.bpm, hits: stPlan.hits.length };
+    log.info(`trilha "${stPlan.label}" (${stPlan.bpm} bpm) batendo em ${stPlan.hits.length} momento(s)`);
   }
 
   // 3z. Vídeo bem maior que o quadro final (ex.: gravado em 4K, exportando em 1080p): reduz
