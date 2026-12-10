@@ -9,6 +9,7 @@ import CaptionGallery, { presetPatch, currentPreset, CAPTION_PRESETS } from './C
 import CostLine from './CostLine.jsx';
 import { KINETIC_THEMES } from '../../../shared/kinetic.js';
 import { SOUNDTRACK_STYLES } from '../../../shared/soundtrack.js';
+import { MUSIC_MOODS } from '../../../shared/freeMusic.js';
 import { drawExplainer, EXPLAINER_FONT_FILES, previewScene } from '../../../shared/motionEngine.js';
 import { FORMATS } from '../formats.js';
 import { listBrands, loadBrand, activeBrandId, setActiveBrand, brandOptions } from '../brandKit.js';
@@ -56,7 +57,7 @@ function drawCreatorThumb(ctx, W, H) {
 
 /** Trilha sonora original gerada para o vídeo (sobe antes das cenas e bate na entrada). */
 function SoundtrackPick({ options, set }) {
-  const cur = SOUNDTRACK_STYLES[options.soundtrack] ? options.soundtrack : '';
+  const cur = SOUNDTRACK_STYLES[options.soundtrack] || /^livre:/.test(options.soundtrack || '') ? options.soundtrack : '';
   const chipS = (on) => ({ padding: '6px 10px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 650, border: `1px solid ${on ? C.orange : C.border}`, background: on ? 'rgba(255,107,53,0.12)' : 'transparent', color: C.text });
   return (
     <div data-soundtrack-pick style={{ display: 'grid', gap: 6 }}>
@@ -67,7 +68,14 @@ function SoundtrackPick({ options, set }) {
           <button key={id} type="button" data-soundtrack-style={id} aria-pressed={cur === id} onClick={() => set({ soundtrack: id })} style={chipS(cur === id)}>{st.label}</button>
         ))}
       </div>
-      <div style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>Música original criada para o seu vídeo (sem direitos autorais): sobe antes de cada cena, bate na entrada e abaixa sozinha quando você fala.</div>
+      <div style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>Gerada: música original criada para o seu vídeo (sem direitos autorais), que sobe antes de cada cena e bate na entrada.</div>
+      <div style={{ fontSize: 11, color: C.faint, fontWeight: 700, letterSpacing: 0.8, marginTop: 4 }}>OU UMA MÚSICA DO ACERVO LIVRE</div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {Object.entries(MUSIC_MOODS).map(([id, m]) => (
+          <button key={id} type="button" data-soundtrack-style={`livre:${id}`} aria-pressed={cur === `livre:${id}`} onClick={() => set({ soundtrack: `livre:${id}` })} style={chipS(cur === `livre:${id}`)}>{m.label}</button>
+        ))}
+      </div>
+      <div style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>Acervo livre: música de verdade (Openverse/Jamendo) com licença para uso comercial, escolhida pelo clima; o crédito sai no resultado para você pôr na descrição. Em todas, a música abaixa sozinha quando você fala.</div>
     </div>
   );
 }

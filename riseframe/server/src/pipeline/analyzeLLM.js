@@ -24,7 +24,7 @@ const INSTRUCTION = (duration, maxCount, niche, source = 'pexels') => {
   // busca melhor em português com o contexto real da fala.
   const queryRule = source === 'google'
     ? `"query" — termos de busca EM PORTUGUÊS que representem CONCRETAMENTE o que está sendo dito no trecho (ex.: "reunião de equipe", "médico com paciente", "gráfico de crescimento"), visuais e ALINHADOS ao nicho.`
-    : `"query" — termos de busca EM INGLÊS para um banco de vídeos (ex.: "business leadership team", "doctor hospital", "mentor coaching"), concretos, visuais e ALINHADOS ao nicho.`;
+    : `"query" — termos de busca EM INGLÊS para um banco de vídeos (ex.: "business leadership team", "doctor hospital", "mentor coaching"), concretos, visuais e ALINHADOS ao nicho. Monte a busca como uma CENA filmável — quem + fazendo o quê + onde (2 a 5 palavras: "woman recording video phone", "entrepreneur planning laptop office") — nunca só um conceito abstrato ("mindset", "success", "energy", "brain", "growth"), que traz imagens aleatórias.`;
   return `Você seleciona momentos de B-roll para um editor de vídeo. Recebe a transcrição com marcações de tempo (em segundos) de um vídeo de ${duration.toFixed(0)}s.
 ${niche
     ? `O NICHO/LINGUAGEM do vídeo é: ${niche}. TODAS as buscas devem ser visualmente coerentes com esse nicho (o clima, as pessoas e os cenários precisam combinar com ${niche}).`

@@ -226,6 +226,19 @@ export default function Result({ job, onReset, onEditTimeline }) {
         </div>
       )}
 
+      {r.soundtrack?.credit && (
+        <div data-music-credit-result style={{ marginBottom: 18, fontSize: 12, color: C.muted, lineHeight: 1.6 }}>
+          <div style={{ color: C.faint, fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6, fontWeight: 600 }}>Crédito da música</div>
+          <div>{r.soundtrack.credit}</div>
+          <button type="button" onClick={() => { try { navigator.clipboard.writeText(r.soundtrack.credit); } catch { /* sem área de transferência */ } }}
+            style={{ marginTop: 6, padding: '5px 10px', borderRadius: 8, border: `1px solid ${C.border}`, background: 'transparent', color: C.text, fontSize: 12, fontFamily: 'inherit', cursor: 'pointer' }}>Copiar crédito</button>
+          <div style={{ color: C.faint, marginTop: 4 }}>Música do acervo livre — a licença pede esse crédito na legenda do post.</div>
+        </div>
+      )}
+      {r.soundtrack?.fallback && (
+        <div style={{ marginBottom: 18, fontSize: 12, color: C.faint }}>A música do acervo não veio ({r.soundtrack.error || 'sem resposta'}); entrou a trilha gerada pelo app.</div>
+      )}
+
       {r.themes?.length > 0 && (
         <div style={{ marginBottom: 18 }}>
           <div style={{ color: C.faint, fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8, fontWeight: 600 }}>

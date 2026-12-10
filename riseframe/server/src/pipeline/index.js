@@ -40,6 +40,8 @@ import { explainerLayers } from './motionRender.js';
 import { vslPlan, vslProofMedia, brollOutsideVsl } from '../../../shared/vslPlan.js';
 import { creatorPlan } from '../../../shared/creatorMotion.js';
 import { SOUNDTRACK_STYLES, soundtrackPlan, renderSoundtrack, wavBytes } from '../../../shared/soundtrack.js';
+import { isFreeMusicChoice, musicCredit, musicHitSfx } from '../../../shared/freeMusic.js';
+import { momentText } from './brollVision.js';
 import { applyVslCamera } from './vsl.js';
 import { averageSubjectCenter } from './reframe.js';
 import { cleanTextLayers } from '../../../shared/textLayers.js';
@@ -153,7 +155,7 @@ function buildPlan(mode, options) {
     const hasRemoval = options.cutSilence !== false || options.autoClean === true || options.editNotes === true || mode === 'render' || Number(options.shortTarget) > 0;
     // estilo Criador (câmera e efeitos de vídeo vêm do plano) e trilha original gerada
     const creatorAuto = options.kinetic === true && options.kineticTheme === 'criador' && mode !== 'render';
-    const autoSoundtrack = Object.hasOwn(SOUNDTRACK_STYLES, options.soundtrack || '') && mode !== 'render';
+    const autoSoundtrack = (Object.hasOwn(SOUNDTRACK_STYLES, options.soundtrack || '') || isFreeMusicChoice(options.soundtrack)) && mode !== 'render';
     all = [
       { key: 'probe', label: 'Sondando o vídeo', weight: 2, enabled: true },
       { key: 'voice', label: 'Tratando a voz (ruído e equalização)', weight: 10, enabled: voiceActive(options, 'clean') },
@@ -749,14 +751,34 @@ export async function runPipeline(job, onUpdate = () => {}) {
 
   // 3y. Trilha sonora ORIGINAL (gerada aqui, sem direitos autorais): sobe antes das cenas do
   // motion / telas divididas do VSL e bate na entrada; entra como música (o ducking abaixa na fala).
-  if (Object.hasOwn(SOUNDTRACK_STYLES, options.soundtrack || '') && mode !== 'render') {
+  if ((Object.hasOwn(SOUNDTRACK_STYLES, options.soundtrack || '') || isFreeMusicChoice(options.soundtrack)) && mode !== 'render') {
     if (vsl) soundHits.push(...vsl.splits.map((sp) => sp.start));
-    const stPlan = soundtrackPlan({ dur: meta.duration, style: options.soundtrack, hits: soundHits, seed: 11 });
-    const file = path.join(work, 'trilha.wav');
-    fs.writeFileSync(file, wavBytes(renderSoundtrack(stPlan)));
-    options.userMedia = [...(options.userMedia || []), { kind: 'audio', file, start: 0, duration: +Math.min(meta.duration, stPlan.total).toFixed(3), volume: 0.28, fadeIn: 0, fadeOut: 0, offset: 0 }];
-    report.soundtrack = { style: stPlan.style, bpm: stPlan.bpm, hits: stPlan.hits.length };
-    log.info(`trilha "${stPlan.label}" (${stPlan.bpm} bpm) batendo em ${stPlan.hits.length} momento(s)`);
+    let done = false;
+    // música de verdade do acervo livre (Openverse), pelo clima; se não der, a trilha gerada
+    if (isFreeMusicChoice(options.soundtrack)) {
+      try {
+        const { autoFreeMusic } = await import('./music.js');
+        const { file, track, offset } = await autoFreeMusic(options.soundtrack.slice(6), work, { dur: meta.duration });
+        const len = Math.max(1, Math.min(meta.duration, (Number(track.duration) || meta.duration + offset) - offset));
+        options.userMedia = [...(options.userMedia || []), { kind: 'audio', file, start: 0, duration: +len.toFixed(3), volume: 0.25, fadeIn: offset > 0 ? 0.8 : 0.3, fadeOut: 2.5, offset }];
+        // a música não muda: subida + batida nos momentos do motion fazem a virada das cenas
+        options.sfxMoments = [...(options.sfxMoments || []), ...musicHitSfx(soundHits, { dur: meta.duration, available: new Set(Object.keys(SFX_LIBRARY)) })];
+        report.soundtrack = { source: 'acervo', mood: options.soundtrack.slice(6), title: track.title, creator: track.creator, license: track.license, credit: musicCredit(track), offset };
+        done = true;
+      } catch (e) {
+        log.warn(`música do acervo: ${e.message} — usando a trilha gerada`);
+        report.soundtrack = { source: 'acervo', error: String(e.message || e).slice(0, 160) };
+      }
+    }
+    if (!done) {
+      const style = Object.hasOwn(SOUNDTRACK_STYLES, options.soundtrack) ? options.soundtrack : 'pulso';
+      const stPlan = soundtrackPlan({ dur: meta.duration, style, hits: soundHits, seed: 11 });
+      const file = path.join(work, 'trilha.wav');
+      fs.writeFileSync(file, wavBytes(renderSoundtrack(stPlan)));
+      options.userMedia = [...(options.userMedia || []), { kind: 'audio', file, start: 0, duration: +Math.min(meta.duration, stPlan.total).toFixed(3), volume: 0.28, fadeIn: 0, fadeOut: 0, offset: 0 }];
+      report.soundtrack = { ...(report.soundtrack || {}), style: stPlan.style, bpm: stPlan.bpm, hits: stPlan.hits.length, ...(report.soundtrack ? { fallback: true } : {}) };
+      log.info(`trilha "${stPlan.label}" (${stPlan.bpm} bpm) batendo em ${stPlan.hits.length} momento(s)`);
+    }
   }
 
   // 3z. Vídeo bem maior que o quadro final (ex.: gravado em 4K, exportando em 1080p): reduz
@@ -971,7 +993,9 @@ export async function runPipeline(job, onUpdate = () => {}) {
     const personInput = preUnderlayInput || (motionAfterAspect ? preFrameInput || preAspectInput || preMotionInput : preMotionInput || preFrameInput || preAspectInput);
     const personMeta = personInput ? await probeSummary(personInput) : null;
     const underlayMotion = preUnderlayInput ? { keys: options.transformKeys, windows: [], intensity: options.motionIntensity } : null;
-    const r = await insertBroll(input, work, meta, analysis, { ...options, personInput, personMeta, personMotion: underlayMotion || (preMotionInput ? personMotion : null) }, st.onProgress);
+    // cada momento leva a frase falada em volta (o Claude escolhe a imagem pelo contexto)
+    const brollAnalysis = { ...analysis, brollMoments: (analysis.brollMoments || []).map((m) => ({ ...m, text: m.text || momentText(transcript.segments, m) })) };
+    const r = await insertBroll(input, work, meta, brollAnalysis, { ...options, personInput, personMeta, personMotion: underlayMotion || (preMotionInput ? personMotion : null) }, st.onProgress);
     input = r.output;
     // só na tela dividida: a legenda centraliza na linha entre as duas metades
     brollWindows = r.layout && r.layout !== 'fullscreen' ? (r.items || []).map((it) => ({ start: it.start, end: it.end })) : [];

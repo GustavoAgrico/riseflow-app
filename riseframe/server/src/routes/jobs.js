@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { VSL_THEMES } from '../../../shared/vslPlan.js';
 import { SOUNDTRACK_STYLES } from '../../../shared/soundtrack.js';
+import { isFreeMusicChoice } from '../../../shared/freeMusic.js';
 import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -28,7 +29,7 @@ import { preciseRemovals, audioAnalysis, detectNoises } from '../pipeline/cutRef
 import { CLIP_GOALS } from '../pipeline/clipSelect.js';
 import { sanitizeHeadline, sanitizeCover, makeCover } from '../pipeline/headline.js';
 import { outputTarget, cleanFitRanges } from '../pipeline/render.js';
-import { brollCandidates, sortByRelevance, resolveSource, googleConfig, googleReady, download } from '../pipeline/broll.js';
+import { brollCandidates, sortByRelevance, rankByRelevance, resolveSource, googleConfig, googleReady, download } from '../pipeline/broll.js';
 import { detectFaces, detectFacesAtUrl, isPublicUrl } from '../pipeline/brollFaces.js';
 import { freesoundKey, searchFreesound, searchOpenverse, okSfxUrl, onlineSfxFile, isSoundza, knownSoundza, searchSoundza, soundzaKey } from '../pipeline/sfxOnline.js';
 import { sanitizeColorAdjust, colorFilter, manualAdjustVf, fastColorChain } from '../pipeline/color.js';
@@ -663,7 +664,8 @@ export function parseOptions(raw) {
     // padrão: o estilo da referência (creme/preto, grotesca, chave vermelha)
     kineticTheme: Object.hasOwn(KINETIC_THEMES, o.kineticTheme) ? o.kineticTheme : 'estrategia',
     // trilha sonora original gerada para o vídeo (shared/soundtrack.js); '' = sem trilha
-    soundtrack: Object.hasOwn(SOUNDTRACK_STYLES, o.soundtrack || '') ? o.soundtrack : '',
+    // ('livre:<clima>' = música de verdade do acervo livre, Openverse)
+    soundtrack: Object.hasOwn(SOUNDTRACK_STYLES, o.soundtrack || '') || isFreeMusicChoice(o.soundtrack) ? o.soundtrack : '',
     kineticAmount: o.kineticAmount === 'muitos' ? 'muitos' : 'chave',
     sfxIntensity: ['suave', 'medio', 'forte'].includes(o.sfxIntensity) ? o.sfxIntensity : 'medio',
     captions: o.captions !== false,
@@ -1157,6 +1159,10 @@ jobsRouter.post('/broll/plan', requireAuth, requireVerified, async (req, res) =>
     const src = resolveSource(options.imageSource, { apiKey, pixabayKey, googleReady: googleReady(google) });
 
     const out = [];
+    const { visionRank, visionReady, momentText } = await import('../pipeline/brollVision.js');
+    const { llmConfig } = await import('../pipeline/llm.js');
+    const llmCfg = llmConfig(options);
+    const visCfg = visionReady(llmCfg) ? llmCfg : null;
     for (const m of moments) {
       const candidates = await brollCandidates(m.query, {
         source: src, apiKey, google, pixabayKey, orientation,
@@ -1164,9 +1170,16 @@ jobsRouter.post('/broll/plan', requireAuth, requireVerified, async (req, res) =>
         targetH: meta.height || 1920,
         limit: src === 'mix' ? 9 : 8, unrestricted: google.unrestricted,
       });
-      // os mais coerentes com a busca primeiro (o 1º já vem escolhido na revisão)
-      const sorted = m.entity ? candidates : sortByRelevance(candidates, m.query);
-      out.push({ start: m.start, end: m.end, term: m.term || m.query, query: m.query, candidates: sorted, ...(m.entity ? { entity: m.entity, entityKind: m.entityKind } : {}) });
+      // os mais coerentes com a busca primeiro (o 1º já vem escolhido na revisão); com a visão
+      // do Claude, o 1º é o que ele escolheu olhando a imagem com a frase falada
+      let sorted = m.entity ? candidates : sortByRelevance(candidates, m.query);
+      let noMatch = false;
+      if (!m.entity && visCfg && sorted.length) {
+        const v = await visionRank(sorted, { text: momentText(transcript.segments, m), query: m.query, cfg: visCfg });
+        if (v.used && v.none) noMatch = true;
+        else if (v.used) sorted = v.cands;
+      }
+      out.push({ start: m.start, end: m.end, term: m.term || m.query, query: m.query, candidates: sorted, ...(noMatch ? { noMatch: true } : {}), ...(m.entity ? { entity: m.entity, entityKind: m.entityKind } : {}) });
     }
     res.json({ source: src, moments: out });
   } catch (err) {
@@ -1247,6 +1260,38 @@ jobsRouter.post('/media', requireAuth, requireVerified, uploadMedia.single('file
     ownerId: req.user?.id,
   });
   res.status(201).json(pub);
+});
+
+// GET /api/music/search?q=&mood=&dur= → músicas do ACERVO LIVRE (Openverse: Jamendo, ccMixter,
+// Freesound, Wikimedia), só licenças que permitem uso comercial; ordenadas para o vídeo.
+jobsRouter.get('/music/search', requireAuth, async (req, res) => {
+  try {
+    const { searchFreeMusic } = await import('../pipeline/music.js');
+    const tracks = await searchFreeMusic({ q: String(req.query.q || '').trim(), mood: String(req.query.mood || ''), dur: clampNum(req.query.dur, 5, 3600, 30), page: Math.floor(clampNum(req.query.page, 1, 20, 1)) });
+    res.json({ tracks: tracks.slice(0, 24) });
+  } catch (err) {
+    res.status(err.constructor?.name === 'MusicError' ? 503 : 500).json({ error: err.message || 'não deu para buscar músicas' });
+  }
+});
+
+// POST /api/music/use { id, dur } → baixa a faixa (pelo id do Openverse: a URL vem de lá, não
+// do navegador) para a biblioteca da conta; devolve a mídia, o crédito e onde a música entra.
+jobsRouter.post('/music/use', requireAuth, requireVerified, async (req, res) => {
+  try {
+    const { freeTrack, fetchFreeMusic } = await import('../pipeline/music.js');
+    const { musicCredit } = await import('../../../shared/freeMusic.js');
+    const track = await freeTrack(req.body?.id);
+    const { file, offset } = await fetchFreeMusic(track, config.paths.uploads, { dur: clampNum(req.body?.dur, 5, 3600, 30) });
+    let durationSec = track.duration;
+    try { durationSec = Math.round((await probeSummary(file)).duration * 100) / 100 || track.duration; } catch { /* fica a do acervo */ }
+    const id = nanoid(12);
+    const final = path.join(config.paths.uploads, `${id}${path.extname(file)}`);
+    fs.renameSync(file, final);
+    const pub = registerMedia({ id, filePath: final, kind: 'audio', originalname: `Música: ${track.title} — ${track.creator}${path.extname(final)}`, durationSec, ownerId: req.user?.id });
+    res.status(201).json({ ...pub, track, credit: musicCredit(track), offset });
+  } catch (err) {
+    res.status(err.constructor?.name === 'MusicError' ? 503 : 500).json({ error: err.message || 'não deu para usar essa música' });
+  }
 });
 
 // POST /api/soundtrack { style, dur, hits } → trilha ORIGINAL sintetizada sob medida para o
@@ -1479,6 +1524,17 @@ jobsRouter.post('/remote/broll-search', requireAuth, requireVerified, requireApp
       lang: String(req.body?.lang || '').slice(0, 5),
       ...(['brand', 'person', 'place', 'other'].includes(req.body?.entity) ? { entity: req.body.entity } : {}),
     });
+    // contexto (a frase falada): o Claude escolhe pela imagem, aqui no site (o app de PC não tem visão)
+    const context = String(req.body?.context || '').trim().slice(0, 240);
+    if (context && !req.body?.entity) {
+      const { visionRank, visionReady } = await import('../pipeline/brollVision.js');
+      const { llmConfig } = await import('../pipeline/llm.js');
+      const cfg = llmConfig({});
+      if (visionReady(cfg)) {
+        const v = await visionRank(rankByRelevance(candidates, query), { text: context, query, cfg });
+        if (v.used) return res.json({ candidates: v.none ? [] : v.cands, vision: { used: true, none: Boolean(v.none), why: v.why || '' } });
+      }
+    }
     res.json({ candidates });
   } catch (err) {
     res.status(500).json({ error: err.message || 'falha na busca' });

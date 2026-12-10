@@ -5,7 +5,7 @@ import { PrimaryButton, GhostButton } from './ui.jsx';
 import Icon from './Icon.jsx';
 import Processing from './Processing.jsx';
 import { pickExportTarget, setPendingExport } from '../exportTarget.js';
-import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange, generateSoundtrack } from '../api.js';
+import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi } from '../api.js';
 import CostLine, { openPlans } from './CostLine.jsx';
 import { APP_VERSION } from '../version.js';
 import { useAuth } from '../AuthContext.jsx';
@@ -27,6 +27,7 @@ import { keyZoomMoments } from '../../../shared/keyMoments.js';
 import { suggestSfx, SFX_STYLES } from '../../../shared/autoMoments.js';
 import { kineticPlan, KINETIC_THEMES, KINETIC_AMOUNT } from '../../../shared/kinetic.js';
 import { SOUNDTRACK_STYLES, soundtrackHits } from '../../../shared/soundtrack.js';
+import { MUSIC_MOODS, musicHitSfx } from '../../../shared/freeMusic.js';
 import { creatorPlan } from '../../../shared/creatorMotion.js';
 import { VSL_THEMES, VSL_CARD, VSL_SPLIT_SCALE, VSL_SWITCH, vslPlan, vslEditorParts, vslProofMedia, vslSplitPoses, nudgeVslSplit, restyleVslMedia, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
 import { explainerPlan, drawExplainer, EXPLAINER_FONT_FILES, MOTION_STYLES } from '../../../shared/motionEngine.js';
@@ -3234,7 +3235,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         start: m.start, end: m.end, term: m.term, query: m.query,
         candidates: m.candidates || [],
         pick: (m.candidates || []).length ? 0 : -1, // índice do candidato escolhido (-1 = nenhum)
-        removed: (m.candidates || []).length === 0 || inVsl(m), // sem candidato (ou dentro do VSL) → começa removido
+        // sem candidato, dentro do VSL ou nenhuma imagem que combine com a fala → começa removido
+        removed: (m.candidates || []).length === 0 || inVsl(m) || m.noMatch === true,
         myThumb: null, myMediaId: null, myKind: null,
       }));
       setBrollReview({ source: plan.source, moments });
@@ -6530,19 +6532,93 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       setStBusy(false);
     }
   }
+  // ─── Música do acervo livre (Openverse: Jamendo, ccMixter…; uso comercial liberado) ───
+  const [stSource, setStSource] = useState(() => (String(options?.soundtrack || '').startsWith('livre:') ? 'acervo' : 'gerada'));
+  const [muMood, setMuMood] = useState(() => { const m = String(options?.soundtrack || '').slice(6); return MUSIC_MOODS[m] ? m : 'cinematico'; });
+  const [muQuery, setMuQuery] = useState('');
+  const [muList, setMuList] = useState(null); // null = ainda não buscou
+  const [muBusy, setMuBusy] = useState('');
+  const [muErr, setMuErr] = useState('');
+  const [muPlay, setMuPlay] = useState(null); // id tocando na prévia
+  const muAudioRef = useRef(null);
+  async function searchMusic(opts = {}) {
+    setMuBusy('busca'); setMuErr('');
+    try { setMuList(await searchFreeMusicApi({ q: opts.q ?? muQuery, mood: opts.mood ?? muMood, dur })); } catch (e) { setMuErr(e.message); setMuList([]); } finally { setMuBusy(''); }
+  }
+  function previewMusic(t) {
+    const a = muAudioRef.current || (muAudioRef.current = new Audio());
+    if (muPlay === t.id) { a.pause(); setMuPlay(null); return; }
+    a.src = t.url; a.volume = 0.8; a.currentTime = 0;
+    a.play().then(() => setMuPlay(t.id)).catch(() => { setMuPlay(null); setMuErr('não deu para tocar a prévia dessa faixa'); });
+    a.onended = () => setMuPlay(null);
+  }
+  useEffect(() => () => { try { muAudioRef.current?.pause(); } catch { /* sem áudio */ } }, []);
+  async function useMusic(t) {
+    setMuBusy(t.id); setMuErr('');
+    try { muAudioRef.current?.pause(); setMuPlay(null); } catch { /* sem áudio */ }
+    try {
+      const info = await useFreeMusicApi(t.id, dur);
+      const off = Math.max(0, Number(info.offset) || 0);
+      const len = Math.max(1, Math.min(dur, (Number(info.durationSec) || t.duration || dur) - off));
+      setMedia((prev) => prev.filter((m) => !m.soundtrack));
+      addMediaItem(info, { start: 0, offset: off, duration: +len.toFixed(2), volume: 0.25, fadeIn: off > 0 ? 0.8 : 0.3, fadeOut: 2.5, soundtrack: true, credit: info.credit, trackId: t.id });
+      // a música não muda: subida e batida nos momentos do motion fazem a virada das cenas
+      const now = Date.now();
+      const hitsSfx = musicHitSfx(motionHits(), { dur, available: sfxAvailable() }).map((m, i) => ({ key: `s${now}_m${i}`, ...m, stHit: true }));
+      setSfxMoments((l) => [...l.filter((m) => !m.stHit), ...hitsSfx].sort((a, b) => a.t - b.t));
+      setLibrary(null);
+      sayAuto(`Música "${t.title}" de ${t.creator} na trilha${off ? ` (entrando em ${off.toFixed(1)} s, onde ela já tem energia)` : ''}${hitsSfx.length ? `, com ${hitsSfx.length / 2 | 0} virada(s) nas cenas` : ''} — copie o crédito para a descrição`);
+    } catch (e) {
+      setMuErr(e.message);
+    } finally {
+      setMuBusy('');
+    }
+  }
+  const fmtMin = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '—');
   const soundtrackCard = (
     <div data-soundtrack-card style={{ ...autoCardStyle, marginBottom: 0 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
         <b style={{ fontSize: 13.5 }}>🎵 Trilha sonora</b>
         <span style={{ fontSize: 11.5, color: C.faint }}>original, feita para este vídeo</span>
       </div>
-      <span style={{ fontSize: 11, color: C.muted, lineHeight: 1.4 }}>Música criada aqui, sem direitos autorais: sobe antes de cada cena de motion, para um tempo antes da entrada, bate quando a cena entra e abaixa sozinha enquanto você fala. Monte o motion antes para ela acompanhar as cenas{(() => { const n = motionHits().length; return n ? ` (${n} momento${n > 1 ? 's' : ''} agora)` : ''; })()}.</span>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{Object.entries(SOUNDTRACK_STYLES).map(([id, st]) => chip(stStyle === id, () => setStStyle(id), `${st.label} · ${st.bpm}`, `st-${id}`))}</div>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        <button type="button" data-soundtrack-make onClick={() => makeSoundtrack(stStyle)} disabled={stBusy} style={{ ...miniBtn(true, stBusy) }}>{stBusy ? 'Compondo…' : stTrack ? 'Trocar a trilha' : 'Criar trilha'}</button>
-        {stTrack && <button type="button" data-soundtrack-clear onClick={() => setMedia((prev) => prev.filter((m) => !m.soundtrack))} style={{ ...miniBtn(false, false) }}>Tirar</button>}
+      <span style={{ fontSize: 11, color: C.muted, lineHeight: 1.4 }}>Gerada aqui: música criada pelo app, sem direitos autorais, que sobe antes de cada cena de motion, para um tempo antes da entrada, bate quando a cena entra e abaixa sozinha enquanto você fala. Monte o motion antes para ela acompanhar as cenas{(() => { const n = motionHits().length; return n ? ` (${n} momento${n > 1 ? 's' : ''} agora)` : ''; })()}.</span>
+      <div style={{ display: 'flex', gap: 4 }}>
+        {chip(stSource === 'gerada', () => setStSource('gerada'), 'Gerada aqui', 'st-src-gerada')}
+        {chip(stSource === 'acervo', () => { setStSource('acervo'); if (muList == null) searchMusic(); }, 'Acervo livre (músicas reais)', 'st-src-acervo')}
       </div>
-      {stTrack && <span style={{ fontSize: 10.5, color: C.faint }}>Na faixa de áudio: {stTrack.filename} · volume {Math.round((stTrack.volume ?? 0.28) * 100)}% (ajuste em Propriedades). Cada "Trocar" compõe uma variação nova.</span>}
+      {stSource === 'gerada' ? (<>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{Object.entries(SOUNDTRACK_STYLES).map(([id, st]) => chip(stStyle === id, () => setStStyle(id), `${st.label} · ${st.bpm}`, `st-${id}`))}</div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <button type="button" data-soundtrack-make onClick={() => makeSoundtrack(stStyle)} disabled={stBusy} style={{ ...miniBtn(true, stBusy) }}>{stBusy ? 'Compondo…' : stTrack ? 'Trocar a trilha' : 'Criar trilha'}</button>
+        </div>
+      </>) : (
+        <div data-music-free style={{ display: 'grid', gap: 6 }}>
+          <span style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>Músicas de verdade do acervo livre <b>Openverse</b> (Jamendo, ccMixter, Freesound…), só com licença que permite uso comercial. Instrumentais primeiro. Ouça antes; ao usar, ela entra onde já tem energia e ganha as viradas nas cenas do motion.</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{Object.entries(MUSIC_MOODS).map(([id, m]) => chip(muMood === id && !muQuery, () => { setMuMood(id); setMuQuery(''); searchMusic({ mood: id, q: '' }); }, m.label, `mu-${id}`))}</div>
+          <form onSubmit={(e) => { e.preventDefault(); searchMusic(); }} style={{ display: 'flex', gap: 6 }}>
+            <input data-music-q value={muQuery} onChange={(e) => setMuQuery(e.target.value)} placeholder="Buscar (em inglês: piano, epic, chill…)" style={{ flex: 1, minWidth: 0, height: 30, borderRadius: 7, border: `1px solid ${C.border}`, background: '#101016', color: C.text, padding: '0 8px', fontFamily: 'inherit', fontSize: 12 }} />
+            <button type="submit" disabled={!!muBusy} style={{ ...miniBtn(false, !!muBusy) }}>{muBusy === 'busca' ? 'Buscando…' : 'Buscar'}</button>
+          </form>
+          {muErr && <span style={{ fontSize: 11, color: '#F0526B' }}>{muErr}</span>}
+          {muList && !muList.length && !muErr && muBusy !== 'busca' && <span style={{ fontSize: 11, color: C.faint }}>Nada encontrado — tente outro clima ou palavra.</span>}
+          {(muList || []).slice(0, 10).map((t) => (
+            <div key={t.id} data-music-track={t.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, border: `1px solid ${C.border}`, borderRadius: 8, padding: '5px 7px', background: stTrack?.trackId === t.id ? 'rgba(124,58,237,0.14)' : 'transparent' }}>
+              <button type="button" data-music-play aria-label={muPlay === t.id ? 'Parar' : 'Ouvir'} onClick={() => previewMusic(t)} style={{ width: 26, height: 26, borderRadius: 999, border: `1px solid ${C.border}`, background: muPlay === t.id ? '#7C3AED' : 'transparent', color: C.text, cursor: 'pointer', flex: 'none' }}>{muPlay === t.id ? '❚❚' : '▶'}</button>
+              <span style={{ flex: 1, minWidth: 0, display: 'grid' }}>
+                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 650 }}>{t.title}</span>
+                <span style={{ fontSize: 10.5, color: C.faint, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.creator} · {fmtMin(t.duration)} · {t.license === 'cc0' ? 'CC0' : `CC ${t.license.toUpperCase()}`}{t.instrumental ? ' · instrumental' : ''}</span>
+              </span>
+              <button type="button" data-music-use onClick={() => useMusic(t)} disabled={!!muBusy} style={{ ...miniBtn(true, !!muBusy), flex: 'none' }}>{muBusy === t.id ? 'Baixando…' : 'Usar'}</button>
+            </div>
+          ))}
+        </div>
+      )}
+      {stTrack && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <button type="button" data-soundtrack-clear onClick={() => { setMedia((prev) => prev.filter((m) => !m.soundtrack)); setSfxMoments((l) => l.filter((m) => !m.stHit)); }} style={{ ...miniBtn(false, false) }}>Tirar a trilha</button>
+        {stTrack.credit && <button type="button" data-music-credit onClick={() => { try { navigator.clipboard.writeText(stTrack.credit); sayAuto('Crédito copiado — cole na descrição do vídeo'); } catch { /* sem área de transferência */ } }} style={{ ...miniBtn(false, false) }}>Copiar crédito</button>}
+      </div>}
+      {stTrack?.credit && <span data-music-credit-text style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>{stTrack.credit} — a licença pede esse crédito na descrição do vídeo.</span>}
+      {stTrack && <span style={{ fontSize: 10.5, color: C.faint }}>Na faixa de áudio: {stTrack.filename} · volume {Math.round((stTrack.volume ?? 0.28) * 100)}% (ajuste em Propriedades).{stTrack.credit ? '' : ' Cada "Trocar" compõe uma variação nova.'}</span>}
     </div>
   );
   const vslCard = (
