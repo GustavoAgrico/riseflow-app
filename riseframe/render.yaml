@@ -62,6 +62,8 @@ services:
       # - key: PIX_CITY            # cidade de quem recebe, ex.: SAO PAULO
       # - key: PEXELS_API_KEY      # B-roll automático
       # - key: PIXABAY_API_KEY     # B-roll: mais vídeos e fotos livres (chave grátis)
+      # - key: OPENVERSE_CLIENT_ID     # Música do acervo livre: limite maior (chave grátis)
+      # - key: OPENVERSE_CLIENT_SECRET
       #   sync: false
       # - key: FREESOUND_API_KEY   # biblioteca online de efeitos sonoros (CC0; chave grátis)
       #   sync: false

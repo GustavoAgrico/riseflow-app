@@ -9,6 +9,8 @@ import { averageSubjectCenter } from './reframe.js';
 import { keyframesVf, momentsZoomVf } from './motion.js';
 import { makeLogger } from '../logger.js';
 import { detectFaces } from './brollFaces.js';
+import { llmConfig } from './llm.js';
+import { visionRank, visionReady } from './brollVision.js';
 import { faceFocus } from '../../../shared/brollFocus.js';
 import { splitPersonCrop, splitFaceFor, splitFaceInWindow } from '../../../shared/splitFrame.js';
 
@@ -452,11 +454,13 @@ export async function brollCandidates(query, opts = {}) {
         const res = await fetchWaking(`${config.account.server}/api/remote/broll-search`, {
           method: 'POST',
           headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ query, source, orientation, targetH, limit, lang, ...(opts.entity ? { entity: opts.entity } : {}) }),
+          body: JSON.stringify({ query, source, orientation, targetH, limit, lang, ...(opts.entity ? { entity: opts.entity } : {}), ...(opts.context ? { context: String(opts.context).slice(0, 240) } : {}) }),
           timeoutMs: 60_000,
         });
         const data = await res.json().catch(() => ({}));
-        if (res.ok && Array.isArray(data.candidates) && data.candidates.length) return data.candidates;
+        // o site pode ter escolhido pela imagem (visão do Claude): vem junto, na ordem dele
+        if (res.ok && data.vision?.used && data.vision.none) { const none = []; none.vision = data.vision; return none; }
+        if (res.ok && Array.isArray(data.candidates) && data.candidates.length) { const list = data.candidates; if (data.vision?.used) list.vision = data.vision; return list; }
         if (!res.ok) log.warn(`busca de B-roll pela conta: ${data.error || res.status}`);
       }
     } catch (err) {
@@ -646,6 +650,10 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
   // Baixa clipes distintos; ignora os que falharem ou repetirem. Se não houver
   // VÍDEO para o momento, cai para uma FOTO do Pexels (mesmo contexto/nicho).
   const usedIds = new Set();
+  // visão do Claude para escolher pelo contexto (chave da Anthropic aqui; senão o site faz)
+  const llmCfg = options.brollVision === false ? null : llmConfig(options);
+  const visionCfg = llmCfg && visionReady(llmCfg) ? llmCfg : null;
+  const visionStats = { checked: 0, refused: 0 };
   const clips = [];
 
   // ── PLANO TRAVADO (revisão do B-roll): o usuário já escolheu na tela de revisão
@@ -680,18 +688,22 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
         return { start, end, query: p.query || 'mídia', term: p.query || null, file, isImage, zoom: p.zoom, fx: p.fx, fy: p.fy, link: p.url || null, credit: p.credit || null, logo: Boolean(p.logo && isImage) };
       }
       const m = item;
-      const cands = (await brollCandidates(m.query, {
+      const raw = await brollCandidates(m.query, {
         source, apiKey, google, pixabayKey, orientation, targetH: regionH, limit: 6, unrestricted: google.unrestricted,
         ...(m.entity ? { entity: m.entityKind || 'other' } : {}),
-      })).filter((c) => !usedIds.has(c.id));
+        ...(m.text && !m.entity ? { context: m.text } : {}),
+      });
+      const cands = raw.filter((c) => !usedIds.has(c.id));
       // Nome citado (marca/pessoa/lugar): o resultado mais certeiro, sem sortear. Cena
-      // genérica: vídeo (movimento) quando houver entre os primeiros; senão uma foto,
-      // variando entre as mais relevantes.
-      // Cena genérica: só o que combina com a busca; entre os melhores, vídeo (movimento) primeiro
-      const ranked = m.entity ? cands : rankByRelevance(cands, m.query);
+      // genérica: só o que combina com a busca; entre os melhores, vídeo (movimento) primeiro
+      const ranked = m.entity ? cands : raw.vision?.used ? cands : rankByRelevance(cands, m.query);
+      // CONTEXTO: o Claude olha as miniaturas com a frase falada e escolhe (ou recusa todas)
+      let vis = raw.vision?.used ? { used: true, none: raw.vision.none, cands: ranked } : null;
+      if (!vis && !m.entity && m.text && visionCfg) vis = await visionRank(ranked, { text: m.text, query: m.query, cfg: visionCfg });
       const bestScore = ranked[0]?.score ?? null;
       const top = m.entity ? [] : ranked.filter((c) => (c.score ?? 0.5) >= (bestScore ?? 0.5));
-      const hit = m.entity ? cands[0] : top.slice(0, 4).find((c) => c.kind === 'video') || pickVaried(top);
+      const hit = m.entity ? cands[0] : vis?.used ? (vis.none ? null : vis.cands[0]) : top.slice(0, 4).find((c) => c.kind === 'video') || pickVaried(top);
+      if (vis?.used) { visionStats.checked++; if (vis.none) visionStats.refused++; }
       if (!hit || late()) {
         if (!hit) { miss.none++; log.info(cands.length ? `sem B-roll que combine com "${m.query}" (${cands.length} resultado(s) sem relação)` : `sem B-roll para "${m.query}"`); } else miss.late++;
         return null;
@@ -899,5 +911,6 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
     start: +c.start.toFixed(3), end: +c.end.toFixed(3), kind: c.isImage ? 'image' : 'video', link: c.link || null,
     query: c.query || c.term || null, zoom: c.zoom, fx: c.fx, fy: c.fy, credit: c.credit || null,
   }));
-  return { output, inserted: clips.length, items, layout, ...(framing ? { framing } : {}) };
+  if (visionStats.checked) log.info(`B-roll pela imagem (Claude): ${visionStats.checked} trecho(s) conferidos, ${visionStats.refused} sem imagem que combinasse`);
+  return { output, inserted: clips.length, items, layout, ...(framing ? { framing } : {}), ...(visionStats.checked ? { vision: visionStats } : {}) };
 }

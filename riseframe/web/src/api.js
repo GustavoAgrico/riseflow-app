@@ -778,6 +778,10 @@ export const elementUrl = (id) => `${BASE}/elements/${id}.${elementExt(id)}`;
 export const mediaPreviewUrl = (id, v = '') => `${BASE}/media/${id}/preview${v ? `?v=${v}` : ''}`;
 export const mediaStatus = (id) => jsonReq('GET', `${BASE}/media/${id}/status`);
 /** Biblioteca: tudo o que a conta já enviou (fica guardado para reusar). */
+/** Músicas do acervo livre (Openverse), ordenadas para o vídeo. */
+export const searchFreeMusicApi = ({ q = '', mood = '', dur = 30 } = {}) => jsonReq('GET', `${BASE}/music/search?${new URLSearchParams({ q, mood, dur: String(Math.round(dur)) })}`).then((d) => d.tracks || []);
+/** Baixa a faixa escolhida para a biblioteca (devolve a mídia, o crédito e onde ela entra). */
+export const useFreeMusicApi = (id, dur) => jsonReq('POST', `${BASE}/music/use`, { id, dur });
 /** Trilha original gerada sob medida (vai para a biblioteca como áudio). */
 export const generateSoundtrack = (body) => jsonReq('POST', `${BASE}/soundtrack`, body);
 export const getMediaLibrary = () => jsonReq('GET', `${BASE}/media/library`).then((d) => d.media || []);
