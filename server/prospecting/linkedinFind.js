@@ -38,6 +38,36 @@ function parseFollowers(text) {
   return Math.round(n)
 }
 
+// País do perfil. O endereço já diz muito (br.linkedin.com = Brasil, mx.linkedin.com = México);
+// no www, vale o texto: "Brasil", uma UF/estado brasileiro ou o nome de outro país.
+// Devolve 'BR', o código de outro país ou null (não dá para saber; aí o perfil fica).
+const FOREIGN = [
+  ['MX', /m[eé]xico/], ['PT', /portugal|lisboa|porto, portugal/], ['AR', /argentina|buenos aires/], ['CL', /\bchile\b|santiago de chile/],
+  ['CO', /col[oô]mbia|bogot[aá]/], ['PE', /\bper[uú]\b|\blima, per/], ['UY', /urugua[iy]|montevid/], ['PY', /paragua[iy]|assun[cç][aã]o|asunci[oó]n/],
+  ['US', /estados unidos|united states|\busa\b/], ['ES', /espanha|espana|\bspain\b|madrid|barcelona/], ['CA', /canad[aá]|toronto/],
+  ['GB', /reino unido|united kingdom|london|londres/], ['AO', /angola|luanda/], ['MZ', /mo[cç]ambique|maputo/],
+  ['DE', /alemanha|germany/], ['FR', /fran[cç]a|france/], ['IT', /it[aá]lia|italy/], ['IE', /irlanda|ireland/],
+]
+const BR_HINT = /\bbra[sz]il\b|s[aã]o paulo|rio de janeiro|minas gerais|paran[aá]|santa catarina|rio grande do sul|bahia|pernambuco|cear[aá]|goi[aá]s|distrito federal|bras[ií]lia|esp[ií]rito santo|paraiba|amazonas|mato grosso/
+function countryOf(url, text = '') {
+  const sub = String(url || '').match(/^https?:\/\/([a-z]{2})\.linkedin\.com\//i)?.[1]?.toLowerCase()
+  if (sub && sub !== 'br') return sub.toUpperCase()
+  if (sub === 'br') return 'BR'
+  const t = fold(text)
+  if (BR_HINT.test(t)) return 'BR'
+  for (const [code, re] of FOREIGN) if (re.test(t)) return code
+  return null
+}
+
+// Nome de empresa/página no lugar de pessoa ("Line Consultoria", "R.P. Cursos Tributários").
+const COMPANY = /\b(consultoria|assessoria|cursos?|treinamentos?|ltda|eireli|s\/a|instituto|escola|academia|ag[eê]ncia|grupo|solu[cç][oõ]es|editora|comunidade|hub|company|oficial|servi[cç]os|empresa|neg[oó]cios digitais|marketing digital|educa[cç][aã]o|associa[cç][aã]o|clube|studio|est[uú]dio)\b/i
+function isCompanyName(name = '') {
+  const n = String(name || '').trim()
+  if (!n) return false
+  if (/[&®™]|\.com\b/i.test(n)) return true
+  return COMPANY.test(fold(n))
+}
+
 // Resultado do buscador → pessoa. Título típico: "Nome Sobrenome - Cargo | Empresa | LinkedIn".
 function parseResult(r = {}) {
   const p = profileUrl(r.url)
@@ -56,6 +86,7 @@ function parseResult(r = {}) {
   const site = (desc.match(/\bhttps?:\/\/(?!(?:www\.)?(?:linkedin|instagram|facebook)\.com)[^\s)]+/i) || [])[0] || null
   return {
     slug: p.slug, linkedin: p.url, name: name || null, headline: headline || null, city,
+    country: countryOf(r.url, `${desc} ${city || ''}`),
     followers: parseFollowers(desc) ?? parseFollowers(title),
     phone: ig.contactsFromBio(desc).phone || ig.phoneFromLinks([desc]) || null,
     igHandle, website: site, snippet: desc.slice(0, 600),
@@ -99,6 +130,18 @@ function isEmployee(headline = '') {
   // "Mentora | Analista" ainda vale: só descarta quando não há sinal de oferta própria no cargo.
   if (/mentor|mentoria|fundador|founder|ceo|s[oó]ci[oa]|criador|palestrante|coach|autor/i.test(h)) return false
   return EMPLOYEE.test(h)
+}
+
+// Triagem de um perfil antes de gastar qualquer busca com ele.
+// → { skip: 'sem_oferta' | 'fora_do_brasil' | 'empresa' | 'funcionario' } ou { offerHit }
+function screenPerson(p, offerList, { brazilOnly = true } = {}) {
+  const hay = fold(`${p.headline || ''} ${p.snippet || ''}`)
+  const offerHit = offerList.find(t => hay.includes(t)) || null
+  if (!offerHit) return { skip: 'sem_oferta' }
+  if (brazilOnly && p.country && p.country !== 'BR') return { skip: 'fora_do_brasil' }
+  if (isCompanyName(p.name)) return { skip: 'empresa' }
+  if (isEmployee(p.headline)) return { skip: 'funcionario' }
+  return { offerHit }
 }
 
 // Procura o Instagram da pessoa e lê o WhatsApp de lá (bio, link ou página do link).
@@ -145,7 +188,7 @@ function personToLead(p) {
 }
 
 // ── Busca ───────────────────────────────────────────────────────────────────
-async function find(userId, { terms = [], city = '', limit = 30, crossInstagram = true, offer } = {}, deps = {}) {
+async function find(userId, { terms = [], city = '', limit = 30, crossInstagram = true, offer, brazilOnly = true } = {}, deps = {}) {
   const webApi = deps.web || web
   const igApi = deps.ig || ig
   if (!webApi.isAvailable()) throw httpError(503, 'Busca no LinkedIn desligada: crie a chave grátis do Brave Search (api-dashboard.search.brave.com) e coloque BRAVE_SEARCH_KEY no server/.env.')
@@ -172,11 +215,9 @@ async function find(userId, { terms = [], city = '', limit = 30, crossInstagram 
         if (!p || people.has(p.slug)) continue
         stats.resultados++
         gotAny = true
-        const hay = fold(`${p.headline || ''} ${p.snippet || ''}`)
-        const offerHit = offerList.find(t => hay.includes(t)) || null
-        if (!offerHit) { stats.sem_oferta++; continue }
-        if (isEmployee(p.headline)) { stats.funcionario = (stats.funcionario || 0) + 1; continue }
-        people.set(p.slug, { ...p, offerHit, term })
+        const chk = screenPerson(p, offerList, { brazilOnly })
+        if (chk.skip) { stats[chk.skip] = (stats[chk.skip] || 0) + 1; continue }
+        people.set(p.slug, { ...p, offerHit: chk.offerHit, term })
         if (people.size >= max) break
       }
     }
@@ -201,4 +242,4 @@ async function find(userId, { terms = [], city = '', limit = 30, crossInstagram 
   return { terms: list, city: city || null, leads, stats, usage: webApi.usage() }
 }
 
-module.exports = { profileUrl, parseFollowers, parseResult, buildQuery, scorePerson, sameName, isEmployee, crossInstagram1, personToLead, find, MAX_LIMIT, MAX_TERMS }
+module.exports = { profileUrl, parseFollowers, parseResult, buildQuery, scorePerson, sameName, isEmployee, isCompanyName, countryOf, screenPerson, crossInstagram1, personToLead, find, MAX_LIMIT, MAX_TERMS }

@@ -111,3 +111,73 @@ describe('caçada no LinkedIn: job', () => {
     expect(H.cancel('u6').cancelled).toBeUndefined()
   })
 })
+
+describe('caçada no LinkedIn: país, empresa e fila do Instagram', () => {
+  it('país pelo endereço e pelo texto', () => {
+    expect(L.countryOf('https://mx.linkedin.com/in/carlos', '')).toBe('MX')
+    expect(L.countryOf('https://br.linkedin.com/in/ana', 'Lisboa')).toBe('BR')
+    expect(L.countryOf('https://www.linkedin.com/in/x', 'Toluca, Estado de México, México')).toBe('MX')
+    expect(L.countryOf('https://www.linkedin.com/in/x', 'Curitiba, Paraná, Brasil')).toBe('BR')
+    expect(L.countryOf('https://www.linkedin.com/in/x', 'Lisboa, Portugal')).toBe('PT')
+    expect(L.countryOf('https://www.linkedin.com/in/x', 'mentora de vendas')).toBe(null)
+  })
+  it('página de empresa no lugar de pessoa', () => {
+    expect(L.isCompanyName('Line Consultoria')).toBe(true)
+    expect(L.isCompanyName('R.P. Cursos Tributários')).toBe(true)
+    expect(L.isCompanyName('Vendas & Cia')).toBe(true)
+    expect(L.isCompanyName('Vanessa Carvalho')).toBe(false)
+    expect(L.isCompanyName('Sérgio Frota')).toBe(false)
+    expect(L.isCompanyName('Maria Sá')).toBe(false)
+    expect(L.isCompanyName('Acme S/A')).toBe(true)
+  })
+  it('triagem: fora do Brasil e empresa saem antes de gastar busca (o Brasil pode ser desligado)', () => {
+    const offer = ['mentor']
+    const base = { headline: 'Mentor de vendas', snippet: '' }
+    expect(L.screenPerson({ ...base, name: 'Carlos Mayer', country: 'MX' }, offer)).toEqual({ skip: 'fora_do_brasil' })
+    expect(L.screenPerson({ ...base, name: 'Carlos Mayer', country: 'MX' }, offer, { brazilOnly: false })).toEqual({ offerHit: 'mentor' })
+    expect(L.screenPerson({ ...base, name: 'Line Consultoria', country: null }, offer)).toEqual({ skip: 'empresa' })
+    expect(L.screenPerson({ ...base, name: 'Ana Lima', country: 'BR' }, offer)).toEqual({ offerHit: 'mentor' })
+  })
+
+  it('na pausa da Meta a caçada segue lendo o LinkedIn e o Instagram fica na fila', async () => {
+    H._jobs.clear()
+    let t = 0, used = 0
+    const events = []
+    const q = L.buildQuery('mentora de carreira')
+    const person = (slug, name) => ({ url: `https://br.linkedin.com/in/${slug}`, title: `${name} - Mentora de carreira | LinkedIn`, description: '' })
+    const page0 = Array.from({ length: 20 }, (_, i) => person(`p${i}`, `Pessoa ${i}`))
+    const page1 = [person('ultima', 'Última Pessoa')]
+    const w = {
+      isAvailable: () => true,
+      usage: () => ({ used, limit: 900, left: 800 - used }),
+      search: async (qq, { offset = 0 } = {}) => { used++; if (qq === q) { events.push(`linkedin:${offset}`); return [page0, page1][offset] || [] } return [] },
+    }
+    const real = L.crossInstagram1
+    let n = 0
+    L.crossInstagram1 = async (_acc, p) => {
+      n++
+      if (n === 1) { events.push('meta:429'); throw Object.assign(new Error('limite'), { status: 429 }) }
+      events.push('instagram'); p.phone = '+5511999990000'
+    }
+    try {
+      await H.start('ig1', { terms: ['mentora de carreira'], target: 3, only: 'whatsapp' }, {
+        web: w, gapMs: 0, now: () => t, sleep: async (ms) => { t += ms },
+        ig: { ...IG, loadAccount: async () => ({ id: 'acc' }) },
+        quality: { screenFor: async (_u, leads) => leads.map(() => ({ status: 'novo' })) },
+        saved: { saveLeads: async (_u, leads) => ({ added: leads.length, updated: 0 }) },
+        cursorStore: { load: () => ({}), save: () => {} }, known: new Set(),
+      })
+      let job
+      for (let i = 0; i < 400; i++) { job = H.get('ig1'); if (!['rodando', 'pausado'].includes(job.status)) break; await new Promise(r => setTimeout(r, 5)) }
+      expect(job.status).toBe('concluido')
+      expect(job.stats.salvos).toBe(3)
+      expect(job.pauses).toBe(1)
+      // A 2ª página do LinkedIn foi lida DURANTE a pausa, antes de o Instagram voltar.
+      expect(events.indexOf('linkedin:1')).toBeGreaterThan(events.indexOf('meta:429'))
+      expect(events.indexOf('linkedin:1')).toBeLessThan(events.indexOf('instagram'))
+      expect(t).toBeGreaterThanOrEqual(20 * 60 * 1000)
+      expect(job.igQueue).toBe(18)
+      expect(job.pauseReason).toBe(null)
+    } finally { L.crossInstagram1 = real }
+  })
+})

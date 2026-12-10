@@ -19,7 +19,7 @@ const time = (d) => (d ? new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digi
 const list = (t) => String(t || '').split(/[,;\n]/).map(s => s.trim()).filter(s => s.length >= 3)
 const ACTIVE = ['rodando', 'pausado']
 const STATUS = { rodando: ['Caçando', '#10B981'], pausado: ['Pausada (limite da Meta)', '#F59E0B'], concluido: ['Concluída', '#38BDF8'], cancelado: ['Parada', '#94A3B8'], erro: ['Erro', '#EF4444'] }
-const WHY = { ja_salvos: 'já estavam salvos', sem_oferta: 'não citam a oferta', funcionario: 'funcionários (vendedor, analista…)', homonimos: 'Instagram de homônimo', fora_do_filtro: 'fora do filtro', no_crm: 'já no CRM', excluido: 'na lista de exclusão' }
+const WHY = { ja_salvos: 'já estavam salvos', sem_oferta: 'não citam a oferta', fora_do_brasil: 'fora do Brasil', empresa: 'páginas de empresa', funcionario: 'funcionários (vendedor, analista…)', homonimos: 'Instagram de homônimo', fora_do_filtro: 'fora do filtro', no_crm: 'já no CRM', excluido: 'na lista de exclusão' }
 const ONLY_OPTS = [['bons', 'Tier A e B'], ['whatsapp', 'Só com WhatsApp'], ['todos', 'Todos']]
 
 const DEMO_JOB = {
@@ -129,6 +129,11 @@ export function LinkedInHunt({ demo = false, onSaved }) {
             <Crosshair size={15} color={LI} />
             <b style={{ fontSize: 13 }}>{job.label}</b>
             <span style={chip(st[1])}>{job.status === 'pausado' ? <Pause size={10} /> : null}{st[0]}{job.status === 'pausado' && job.pauseUntil ? ` · volta ${time(job.pauseUntil)}` : ''}</span>
+            {job.status === 'rodando' && job.igPauseUntil && (
+              <span style={chip('#F59E0B')} title="A Meta limitou as consultas ao Instagram; a caçada segue lendo o LinkedIn e procura o WhatsApp dessas pessoas quando liberar.">
+                Instagram em espera até {time(job.igPauseUntil)}{job.igQueue ? ` · ${job.igQueue} na fila` : ''}
+              </span>
+            )}
             {running && <button type="button" onClick={stop} style={{ ...btn('#94A3B822', 'var(--ink-2)'), marginLeft: 'auto', padding: '6px 12px', fontSize: 12 }}><StopIcon size={12} /> Parar</button>}
           </div>
           <div style={{ marginTop: 10, height: 8, borderRadius: 99, background: 'var(--border)', overflow: 'hidden' }} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Leads salvos">

@@ -105,7 +105,7 @@ async function knownSlugs(userId) {
 
 // ── Caçada ──────────────────────────────────────────────────────────────────
 const jobs = new Map()
-const emptyStats = () => ({ perfis: 0, ja_salvos: 0, sem_oferta: 0, funcionario: 0, cruzados_instagram: 0, whatsapp_instagram: 0, homonimos: 0, fora_do_filtro: 0, no_crm: 0, excluido: 0, salvos: 0 })
+const emptyStats = () => ({ perfis: 0, ja_salvos: 0, sem_oferta: 0, fora_do_brasil: 0, empresa: 0, funcionario: 0, cruzados_instagram: 0, whatsapp_instagram: 0, homonimos: 0, fora_do_filtro: 0, no_crm: 0, excluido: 0, salvos: 0 })
 
 function snapshot(job) {
   if (!job) return null
@@ -141,7 +141,8 @@ async function start(userId, input = {}, deps = {}) {
     userId, status: 'rodando', startedAt: new Date().toISOString(), finishedAt: null,
     label: String(input.label || `LinkedIn · caçada ${terms.slice(0, 2).join(', ')}${terms.length > 2 ? '…' : ''}${city ? ` · ${city}` : ''}`).slice(0, 200),
     terms, city: city || null, target, only, onlyLabel: ONLY[only], crossInstagram: input.crossInstagram !== false,
-    maxSearches: budget, searches: 0, pauses: 0, pauseUntil: null, error: null, notes: [],
+    brazilOnly: input.brazilOnly !== false,
+    maxSearches: budget, searches: 0, pauses: 0, pauseUntil: null, igPauseUntil: null, pauseReason: null, igQueue: 0, error: null, notes: [],
     stats: emptyStats(), saved: { added: 0, updated: 0 }, found: [],
     seen: new Set(), cancelled: false,
     spent: () => Math.max(0, (Number(webApi.usage().used) || 0) - used0),
@@ -163,10 +164,9 @@ async function run(job, deps = {}) {
   // Todas as buscas (perfis e Instagram) passam por aqui: 1 por segundo, no máximo.
   let last = 0
   const webApi = { ...rawWeb, search: async (...a) => { const wait = last + gap - nowFn(); if (wait > 0) await sleep(wait); last = nowFn(); return rawWeb.search(...a) } }
-  const waitOrCancel = async (ms) => { for (let t = 0; t < ms && !job.cancelled; t += 5000) await sleep(Math.min(5000, ms - t)) }
   const offerList = crawl.offerTerms(crawl.DEFAULT_RULES.offer)
   const room = () => job.spent() < job.maxSearches && (Number(rawWeb.usage().left) || 0) > RESERVE / 2
-  const done = () => job.cancelled || job.stats.salvos >= job.target || !room()
+  const enough = () => job.cancelled || job.stats.salvos >= job.target
 
   let acc = null
   if (job.crossInstagram) {
@@ -178,9 +178,83 @@ async function run(job, deps = {}) {
   const pending = () => job.terms.filter(t => (cursor[t] || 0) < PAGES)
   if (!pending().length) job.notes.push('Todos esses termos já foram lidos até o fim em caçadas anteriores. Use outros cargos ou outro nicho.')
 
-  while (!done() && pending().length) {
+  // ── Instagram: na pausa da Meta, quem precisa do Instagram espera numa fila e o LinkedIn segue ──
+  let igPausedUntil = 0
+  const deferred = []
+  const queueMax = Math.max(30, job.target * 4)
+  const igReady = () => !!acc && nowFn() >= igPausedUntil
+  const setIgPause = () => {
+    job.pauses++
+    if (job.pauses > MAX_PAUSES) {
+      acc = null
+      job.igPauseUntil = null; job.pauseReason = null
+      job.notes.push('A Meta limitou as consultas ao Instagram várias vezes; segui sem procurar WhatsApp no Instagram.')
+      return
+    }
+    igPausedUntil = nowFn() + PAUSE_MS
+    job.igPauseUntil = new Date(igPausedUntil).toISOString()
+    job.pauseReason = 'A Meta limitou as consultas ao Instagram (limite por hora). Sigo lendo o LinkedIn e deixo o Instagram para quando liberar.'
+  }
+  // Procura o Instagram de uma pessoa. false = a Meta pausou (a pessoa volta para a fila).
+  const cross = async (p) => {
+    if (!acc || p.phone || (!p.igHandle && !room())) return true
+    try { await li.crossInstagram1(acc, p, { offerList, stats: job.stats, deps, webApi, igApi }); return true } catch (e) {
+      if (e.status !== 429) return true
+      setIgPause()
+      return !acc // sem Instagram de vez: segue sem ele
+    }
+  }
+  const waitIg = async () => {
+    if (!acc || igReady() || job.cancelled) return
+    job.status = 'pausado'; job.pauseUntil = job.igPauseUntil
+    while (!job.cancelled && acc && !igReady()) await sleep(Math.min(5000, Math.max(0, igPausedUntil - nowFn())) || 1)
+    job.status = 'rodando'; job.pauseUntil = null
+    if (igReady()) { job.igPauseUntil = null; job.pauseReason = null }
+  }
+
+  // Filtro → triagem (CRM/exclusão) → salva. Corta no que falta para o alvo.
+  const finalize = async (people) => {
+    if (!people.length || enough()) return
+    let leads = people.map(li.personToLead)
+    const kept = leads.filter(l => passesFilter(l, job.only))
+    job.stats.fora_do_filtro += leads.length - kept.length
+    leads = kept
+    if (!leads.length) return
+    const screen = await quality.screenFor(job.userId, leads).catch(() => null)
+    leads = leads.filter((l, i) => {
+      const st = screen?.[i]?.status
+      if (st === 'no_crm' || st === 'excluido') { job.stats[st]++; return false }
+      return true
+    }).slice(0, Math.max(0, job.target - job.stats.salvos))
+    if (!leads.length) return
+    try {
+      const r = await saved.saveLeads(job.userId, leads, { source: 'linkedin', status: 'novo', searchLabel: job.label })
+      job.saved.added += r.added || 0; job.saved.updated += r.updated || 0
+      job.stats.salvos += leads.length
+      for (const l of leads) {
+        known.add(l.key.slice(3))
+        job.found.push({ key: l.key, name: l.name, headline: l.liProfile?.headline || '', city: l.city || '', tier: l.tier, score: l.icpScore,
+          phone: !!l.phone, instagram: l.igUsername || '', igFollowers: l.liProfile?.igFollowers ?? null, linkedin: l.linkedin, term: l.liProfile?.term || '' })
+      }
+    } catch (e) { job.notes.push(`Não consegui salvar um lote: ${e.message}`) }
+  }
+  // Esvazia a fila do Instagram enquanto ele estiver liberado.
+  const drain = async () => {
+    while (deferred.length && !enough() && (igReady() || !acc)) {
+      const p = deferred.shift()
+      if (!(await cross(p))) { deferred.unshift(p); break }
+      await finalize([p])
+    }
+    job.igQueue = deferred.length
+  }
+
+  let stopped = false
+  while (!enough() && room() && pending().length && !stopped) {
     for (const term of pending()) {
-      if (done()) break
+      if (enough() || !room()) break
+      await drain()
+      // Fila cheia e Instagram pausado: espera liberar em vez de ler gente que não dá para avaliar.
+      if (deferred.length >= queueMax) { await waitIg(); await drain(); if (enough()) break }
       const page = cursor[term] || 0
       let rows
       try {
@@ -188,76 +262,48 @@ async function run(job, deps = {}) {
       } catch (e) {
         if (e.status === 401 || e.status === 503) throw e
         job.notes.push(`${term}: ${e.message}`)
-        if (e.status === 429) { job.searches = job.spent(); job.status = job.cancelled ? 'cancelado' : 'concluido'; job.finishedAt = new Date().toISOString(); return }
+        if (e.status === 429) { stopped = true; break }
         cursor[term] = PAGES; store.save(job.userId, cursor)
         continue
       }
       cursor[term] = rows.length < 20 ? PAGES : page + 1
       store.save(job.userId, cursor)
 
-      const batch = []
+      const ready = []
       for (const r of rows) {
         const p = li.parseResult(r)
         if (!p || job.seen.has(p.slug)) continue
         job.seen.add(p.slug)
         job.stats.perfis++
         if (known.has(p.slug)) { job.stats.ja_salvos++; continue }
-        const hay = fold(`${p.headline || ''} ${p.snippet || ''}`)
-        const offerHit = offerList.find(t => hay.includes(t)) || null
-        if (!offerHit) { job.stats.sem_oferta++; continue }
-        if (li.isEmployee(p.headline)) { job.stats.funcionario++; continue }
-        batch.push({ ...p, offerHit, term })
+        const chk = li.screenPerson(p, offerList, { brazilOnly: job.brazilOnly })
+        if (chk.skip) { job.stats[chk.skip] = (job.stats[chk.skip] || 0) + 1; continue }
+        const person = { ...p, offerHit: chk.offerHit, term }
+        if (person.phone || !acc) { ready.push(person); continue }
+        if (!igReady()) { deferred.push(person); continue }
+        if (await cross(person)) ready.push(person); else deferred.push(person)
       }
-
-      // WhatsApp pelo Instagram (grátis). Na pausa da Meta, espera e continua.
-      for (const p of batch) {
-        if (!acc || p.phone || job.cancelled || !room()) continue
-        try {
-          await li.crossInstagram1(acc, p, { offerList, stats: job.stats, deps, webApi, igApi })
-        } catch (e) {
-          if (e.status !== 429) continue
-          if (job.pauses >= MAX_PAUSES) { acc = null; job.notes.push('A Meta limitou as consultas várias vezes; segui sem procurar WhatsApp.'); continue }
-          job.pauses++
-          job.status = 'pausado'; job.pauseUntil = new Date(nowFn() + PAUSE_MS).toISOString()
-          job.pauseReason = 'A Meta limitou as consultas ao Instagram (limite por hora). A caçada espera e volta sozinha.'
-          await waitOrCancel(PAUSE_MS)
-          job.status = 'rodando'; job.pauseUntil = null; job.pauseReason = null
-        }
-      }
-
-      let leads = batch.map(li.personToLead)
-      const kept = leads.filter(l => passesFilter(l, job.only))
-      job.stats.fora_do_filtro += leads.length - kept.length
-      leads = kept
-      if (leads.length) {
-        const screen = await quality.screenFor(job.userId, leads).catch(() => null)
-        leads = leads.filter((l, i) => {
-          const st = screen?.[i]?.status
-          if (st === 'no_crm' || st === 'excluido') { job.stats[st]++; return false }
-          return true
-        }).slice(0, Math.max(0, job.target - job.stats.salvos))
-      }
-      if (leads.length) {
-        try {
-          const r = await saved.saveLeads(job.userId, leads, { source: 'linkedin', status: 'novo', searchLabel: job.label })
-          job.saved.added += r.added || 0; job.saved.updated += r.updated || 0
-          job.stats.salvos += leads.length
-          for (const l of leads) {
-            known.add(l.key.slice(3))
-            job.found.push({ key: l.key, name: l.name, headline: l.liProfile?.headline || '', city: l.city || '', tier: l.tier, score: l.icpScore,
-              phone: !!l.phone, instagram: l.igUsername || '', igFollowers: l.liProfile?.igFollowers ?? null, linkedin: l.linkedin, term: l.liProfile?.term || '' })
-          }
-        } catch (e) { job.notes.push(`Não consegui salvar um lote: ${e.message}`) }
-      }
+      await finalize(ready)
+      job.igQueue = deferred.length
       job.searches = job.spent()
     }
   }
 
+  // LinkedIn acabou (ou o orçamento): termina a fila do Instagram, esperando a Meta se preciso.
+  while (deferred.length && !enough()) {
+    if (acc && !igReady()) await waitIg()
+    if (job.cancelled) break
+    await drain()
+  }
+  job.igQueue = deferred.length
+
   job.searches = job.spent()
   job.status = job.cancelled ? 'cancelado' : 'concluido'
+  job.pauseUntil = null; job.igPauseUntil = null; job.pauseReason = null
   job.finishedAt = new Date().toISOString()
   if (!job.cancelled && job.stats.salvos < job.target) {
-    if (!room()) job.notes.push(`Parei no orçamento de ${job.maxSearches} buscas desta caçada (o crédito grátis do mês é limitado). Rode de novo para continuar de onde parou.`)
+    if (stopped) job.notes.push('O Brave Search pediu para parar (limite do crédito). Rode de novo mais tarde para continuar de onde parou.')
+    else if (!room()) job.notes.push(`Parei no orçamento de ${job.maxSearches} buscas desta caçada (o crédito grátis do mês é limitado). Rode de novo para continuar de onde parou.`)
     else if (!pending().length) job.notes.push('Acabaram os resultados desses termos. Tente outros cargos ou outro nicho para achar mais gente.')
   }
 }

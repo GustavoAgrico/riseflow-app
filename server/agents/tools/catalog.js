@@ -19,6 +19,10 @@ const brTime = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-dig
 // repassar sem inventar: na pausa da Meta ela volta SOZINHA; não é para reativar nem começar outra.
 function explainJob(job, done) {
   const of = `${done} de ${job.target}`
+  if (job.status === 'rodando' && job.igPauseUntil) {
+    return `Rodando: ${of} salvos. A Meta limitou as consultas ao Instagram até ${brTime(job.igPauseUntil)} (horário de Brasília); ` +
+      `enquanto isso sigo lendo o LinkedIn e ${job.igQueue || 0} perfil(is) esperam na fila para procurar o WhatsApp no Instagram. Não precisa fazer nada.`
+  }
   if (job.status === 'rodando') return `Rodando agora: ${of} salvos. Não precisa fazer nada; peça o status de novo mais tarde.`
   if (job.status === 'pausado') {
     return `Pausada temporariamente: ${job.pauseReason || 'a Meta limitou as consultas ao Instagram (limite por hora).'} ` +
@@ -352,7 +356,8 @@ const TOOLS = {
         status: job.status, status_explained: explainJob(job, job.stats?.salvos || 0), pause_until: job.pauseUntil ? brTime(job.pauseUntil) : undefined,
         saved: job.stats?.salvos || 0, target: job.target, filter: job.onlyLabel, terms: job.terms,
         profiles_read: job.stats?.perfis || 0, with_whatsapp: (job.found || []).filter(f => f.phone).length,
-        skipped: { ja_salvos: job.stats?.ja_salvos, sem_oferta: job.stats?.sem_oferta, funcionario: job.stats?.funcionario, homonimos: job.stats?.homonimos, fora_do_filtro: job.stats?.fora_do_filtro, no_crm: job.stats?.no_crm },
+        instagram_queue: job.igQueue || 0,
+        skipped: { ja_salvos: job.stats?.ja_salvos, sem_oferta: job.stats?.sem_oferta, fora_do_brasil: job.stats?.fora_do_brasil, empresa: job.stats?.empresa, funcionario: job.stats?.funcionario, homonimos: job.stats?.homonimos, fora_do_filtro: job.stats?.fora_do_filtro, no_crm: job.stats?.no_crm },
         searches_used: job.searches, search_budget: job.maxSearches, free_searches_left_month: usage.left,
         notes: (job.notes || []).slice(-3), error: job.error || undefined,
         last_saved: (job.found || []).slice(-10).map(f => ({ name: f.name, headline: f.headline, city: f.city || null, tier: f.tier, whatsapp: f.phone, instagram: f.instagram ? `@${f.instagram}` : null })),
