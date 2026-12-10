@@ -77,7 +77,7 @@ describe('caçada no LinkedIn: job', () => {
 
   it('para no alvo e no orçamento de buscas', async () => {
     const q = L.buildQuery('mentor de vendas')
-    const full = (p) => Array.from({ length: 20 }, (_, i) => person(`v${p}-${i}`, `Vendas ${p} ${i}`, 'Mentor de vendas', `(11) 9${p}${String(i).padStart(3, '0')}-0000`.replace(/\s/, ' ')))
+    const full = (p) => Array.from({ length: 20 }, (_, i) => person(`v${p}-${i}`, `Pessoa ${p} ${i}`, 'Mentor de vendas', `(11) 9${p}${String(i).padStart(3, '0')}-0000`.replace(/\s/, ' ')))
     const pages = { [q]: Array.from({ length: 10 }, (_, p) => full(p)) }
     await H.start('u3', { terms: ['mentor de vendas'], target: 3, only: 'todos' }, deps(web(pages)))
     const a = await waitDone('u3')
@@ -128,6 +128,10 @@ describe('caçada no LinkedIn: país, empresa e fila do Instagram', () => {
     expect(L.isCompanyName('Vanessa Carvalho')).toBe(false)
     expect(L.isCompanyName('Sérgio Frota')).toBe(false)
     expect(L.isCompanyName('Maria Sá')).toBe(false)
+    expect(L.isCompanyName('consultor claro')).toBe(true)
+    expect(L.isCompanyName('Mentora de Vendas')).toBe(true)
+    expect(L.isCompanyName('Bárbara Moreira')).toBe(false)
+    expect(L.isCompanyName('Gerson Mentor')).toBe(false)
     expect(L.isCompanyName('Acme S/A')).toBe(true)
   })
   it('triagem: fora do Brasil e empresa saem antes de gastar busca (o Brasil pode ser desligado)', () => {
@@ -179,5 +183,15 @@ describe('caçada no LinkedIn: país, empresa e fila do Instagram', () => {
       expect(job.igQueue).toBe(18)
       expect(job.pauseReason).toBe(null)
     } finally { L.crossInstagram1 = real }
+  })
+})
+
+describe('cidade do perfil sem o texto padrão do LinkedIn', () => {
+  const r = (description) => L.parseResult({ url: 'https://br.linkedin.com/in/x', title: 'Ana Lima - Mentora | LinkedIn', description })
+  it('corta no fim da frase e no "View … profile"', () => {
+    expect(r("Localização: Mogi das Cruzes. View consultor claro’s profile on LinkedIn, a professional community of 1 billion members.").city).toBe('Mogi das Cruzes')
+    expect(r('Location: São Paulo, São Paulo, Brasil · 500+ conexões').city).toBe('São Paulo, São Paulo, Brasil')
+    expect(r('Localização: Curitiba Veja o perfil de Ana').city).toBe('Curitiba')
+    expect(r('Localização: View Ana’s profile on LinkedIn').city).toBe(null)
   })
 })

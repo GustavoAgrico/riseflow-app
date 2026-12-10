@@ -61,10 +61,23 @@ function countryOf(url, text = '') {
 
 // Nome de empresa/página no lugar de pessoa ("Line Consultoria", "R.P. Cursos Tributários").
 const COMPANY = /\b(consultoria|assessoria|cursos?|treinamentos?|ltda|eireli|s\/a|instituto|escola|academia|ag[eê]ncia|grupo|solu[cç][oõ]es|editora|comunidade|hub|company|oficial|servi[cç]os|empresa|neg[oó]cios digitais|marketing digital|educa[cç][aã]o|associa[cç][aã]o|clube|studio|est[uú]dio)\b/i
+// "Localização: Mogi das Cruzes. View X's profile on LinkedIn…" → "Mogi das Cruzes".
+// Corta no fim da frase e no texto padrão do LinkedIn (inglês e português).
+function cleanCity(raw) {
+  let c = String(raw || '')
+  c = c.split(/\.\s|\s(?:View|Veja|Visualize|Ver o perfil|Experi[eê]ncia|Experience|Education|Forma[cç][aã]o|Conex[oõ]es|connections|followers|seguidores)\b/i)[0]
+  c = c.replace(/[.\s,;:–—-]+$/, '').trim()
+  if (!c || c.length > 60 || /linkedin|profile|perfil|\d{2,}/i.test(c)) return null
+  return c
+}
+
+// Cargo no lugar do nome ("consultor claro", "Mentora de Vendas"): perfil genérico, não pessoa.
+const ROLE_AS_NAME = /^(?:consultor|consultora|mentor|mentora|vendedor|vendedora|representante|especialista|coach|corretor|corretora|gerente|diretor|diretora|analista|assistente|atendimento|vendas|comercial|marketing)\b/i
 function isCompanyName(name = '') {
   const n = String(name || '').trim()
   if (!n) return false
   if (/[&®™]|\.com\b/i.test(n)) return true
+  if (ROLE_AS_NAME.test(fold(n))) return true
   return COMPANY.test(fold(n))
 }
 
@@ -79,7 +92,7 @@ function parseResult(r = {}) {
   // Resumo + trechos extras do buscador (o "Sobre" e a experiência costumam vir aí).
   const extra = (Array.isArray(r.extra) ? r.extra : []).filter(x => x && !String(r.description || '').includes(x))
   const desc = [String(r.description || ''), ...extra].join(' · ')
-  const city = (desc.match(/(?:Localiza[cç][aã]o|Location)\s*:\s*([^·|\n]+)/i) || [])[1]?.trim() ||
+  const city = cleanCity((desc.match(/(?:Localiza[cç][aã]o|Location)\s*:\s*([^·|\n]+)/i) || [])[1]) ||
     (desc.match(/([A-ZÀ-Ý][A-Za-zÀ-ÿ' ]{1,40}?),\s*([A-ZÀ-Ý][A-Za-zÀ-ÿ ]{1,30}?),\s*Bra[sz]il\b/) || []).slice(1, 3).join(', ').replace(/^\s*(?:\d+\s+)?(?:months?|years?|meses|anos?|mos?|yrs?)\s+/i, '') || null
   const igHandle = ig.normalizeUsername((desc.match(/instagram\.com\/([A-Za-z0-9._]+)/i) || [])[1] || '') ||
     ig.extractMentions(desc).find(u => u.length >= 4) || null
