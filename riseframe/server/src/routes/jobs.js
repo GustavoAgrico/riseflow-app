@@ -31,6 +31,8 @@ import { sanitizeHeadline, sanitizeCover, makeCover } from '../pipeline/headline
 import { outputTarget, cleanFitRanges } from '../pipeline/render.js';
 import { brollCandidates, sortByRelevance, rankByRelevance, resolveSource, googleConfig, googleReady, download } from '../pipeline/broll.js';
 import { detectFaces, detectFacesAtUrl, isPublicUrl } from '../pipeline/brollFaces.js';
+import { realPool } from '../pipeline/realSfx.js';
+import { REAL_KINDS } from '../../../shared/realSfx.js';
 import { freesoundKey, searchFreesound, searchOpenverse, okSfxUrl, onlineSfxFile, isSoundza, knownSoundza, searchSoundza, soundzaKey } from '../pipeline/sfxOnline.js';
 import { sanitizeColorAdjust, colorFilter, manualAdjustVf, fastColorChain } from '../pipeline/color.js';
 import { analyzeAndGrade } from '../pipeline/autoColor.js';
@@ -668,6 +670,8 @@ export function parseOptions(raw) {
     soundtrack: Object.hasOwn(SOUNDTRACK_STYLES, o.soundtrack || '') || isFreeMusicChoice(o.soundtrack) ? o.soundtrack : '',
     kineticAmount: o.kineticAmount === 'muitos' ? 'muitos' : 'chave',
     sfxIntensity: ['suave', 'medio', 'forte'].includes(o.sfxIntensity) ? o.sfxIntensity : 'medio',
+    // sons reais (gravações livres do Openverse, encaixadas no pico) no lugar dos sintetizados
+    sfxReal: o.sfxReal === true,
     captions: o.captions !== false,
     captionTemplate: CAPTION_TEMPLATE_IDS.includes(o.captionTemplate) ? o.captionTemplate : 'clean',
     // cor da paleta ou livre ("#RRGGBB")
@@ -1606,6 +1610,33 @@ jobsRouter.get('/sfx-online/preview', async (req, res) => {
     res.type('audio/mpeg').sendFile(path.resolve(file));
   } catch (err) {
     res.status(502).json({ error: err.message || 'não deu para baixar o som' });
+  }
+});
+
+// GET /api/sfx-real?kind=whoosh → as gravações reais desse tipo (busca no Openverse, escuta e
+// encaixe; fica no cache). → { kind, sounds: [{ i, name, dur, lead, credit, src }] }
+jobsRouter.get('/sfx-real', requireAuth, async (req, res) => {
+  const kind = String(req.query.kind || '');
+  if (!Object.hasOwn(REAL_KINDS, kind)) return res.status(400).json({ error: 'tipo de som inválido' });
+  try {
+    const pool = await realPool(kind, config.paths.cache);
+    res.json({ kind, sounds: pool.map((p, i) => ({ i, name: p.name, dur: p.dur, lead: p.lead, credit: p.credit, src: p.src })) });
+  } catch (err) {
+    res.status(502).json({ error: err.message || 'falha ao buscar sons reais' });
+  }
+});
+// GET /api/sfx-real/audio?kind=whoosh&i=0 → o wav já encaixado (só do cache; não busca nada)
+jobsRouter.get('/sfx-real/audio', async (req, res) => {
+  const kind = String(req.query.kind || '');
+  if (!Object.hasOwn(REAL_KINDS, kind)) return res.status(400).json({ error: 'tipo de som inválido' });
+  try {
+    const pool = JSON.parse(await fs.promises.readFile(path.join(config.paths.cache, 'sfx-real', `${kind}.json`), 'utf8'));
+    const it = pool[Math.max(0, Math.min(pool.length - 1, Number(req.query.i) || 0))];
+    if (!it?.file || path.dirname(path.resolve(it.file)) !== path.resolve(config.paths.cache, 'sfx-real')) return res.status(404).json({ error: 'som não encontrado' });
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.type('audio/wav').sendFile(path.resolve(it.file));
+  } catch {
+    res.status(404).json({ error: 'som não encontrado' });
   }
 });
 

@@ -53,6 +53,24 @@
 Contas novas em `shared/textMotion.js` (`ANIM_PRESETS`, `animPatch`, `beatTimes`, `pulseScaleKeys`,
 `alignLayers`, `motionPath`), com testes em `server/test/textMotion.test.js`.
 
+## Sons reais nos efeitos: Buscar → Encaixar → Escutar (v1.136)
+
+- **01 Buscar (Openverse)**: com "Sons reais (Openverse)" ligado, cada efeito sintetizado
+  (whoosh, impacto, batida grave, pop, clique, ding, subida, brilho) é trocado por uma gravação
+  livre (CC0 / domínio público) achada no Openverse. As buscas ficam no cache por tipo.
+- **02 Encaixar**: o servidor mede o envelope de cada gravação, acha o pico e corta o som em
+  volta dele (pré/pós por tipo), com fades e o pico em −1 dBFS. O som entra adiantado pelo
+  `lead` para o pico cair exatamente no instante do efeito (conferido no áudio do render:
+  o pico mixado cai a menos de 80 ms do evento).
+- **03 Escutar**: antes de usar, cada gravação passa por uma escuta (ataque, onde está o pico,
+  crescimento, queda da cauda, silêncio): impacto tem de bater seco, whoosh tem de crescer e
+  passar, subida tem de crescer até o fim; loops, ambiente e música são recusados. O que não
+  passa fica com o som do catálogo.
+- Earshot (opcional): com `EARSHOT_BIN` no servidor, quando o Openverse não dá nada o servidor
+  gera o som pelo CLI do Earshot (MIT) e mede o pico do mesmo jeito.
+- Editor: botões ▶ para ouvir as gravações de cada tipo; o resultado lista quantos efeitos
+  usaram gravação real. Código: `shared/realSfx.js`, `server/src/pipeline/realSfx.js`.
+
 ## Ideias para depois — feitas na v1.115
 
 | Ideia | Como ficou |

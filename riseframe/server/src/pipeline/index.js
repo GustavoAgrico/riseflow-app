@@ -4,6 +4,7 @@ import { assembleSequence } from './sequence.js';
 import { downloadYoutube } from './youtube.js';
 import { sequenceTranscript } from './seqTranscript.js';
 import { onlineSfxFile } from './sfxOnline.js';
+import { realizeSfxEvents } from './realSfx.js';
 import { config } from '../config.js';
 import { probeSummary, runFfmpeg, sdrVf, x264Fast } from './ffmpeg.js';
 import { transcribe } from './transcribe/index.js';
@@ -1235,9 +1236,21 @@ export async function runPipeline(job, onUpdate = () => {}) {
       }
       events.push({ t: m.t, type: m.type, ...(file ? { file } : {}), ...(m.volume != null ? { volume: m.volume } : {}) });
     }
+    // Sons reais (Openverse): busca gravações livres, escuta e encaixa o pico de cada uma no
+    // instante do evento; o que não achar fica com o som do catálogo.
+    let real = null;
+    if (options.sfxReal === true && events.length) {
+      try {
+        real = await realizeSfxEvents(events, SFX_LIBRARY, config.paths.cache);
+        events.length = 0;
+        events.push(...real.events);
+      } catch (err) {
+        log.warn(`sons reais: ${err.message}`);
+      }
+    }
     const r = await applySoundEffects(input, work, meta, events, options, st.onProgress);
     if (r.applied) input = r.output;
-    report.sfx = { count: r.count, byType: r.byType || {} };
+    report.sfx = { count: r.count, byType: r.byType || {}, ...(real ? { real: { used: real.used, byKind: real.byKind, credits: real.credits, missing: real.missing } } : {}) };
     st.record(report.sfx);
     st.onProgress(1);
   }

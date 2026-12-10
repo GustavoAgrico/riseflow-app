@@ -5,7 +5,7 @@ import { PrimaryButton, GhostButton } from './ui.jsx';
 import Icon from './Icon.jsx';
 import Processing from './Processing.jsx';
 import { pickExportTarget, setPendingExport } from '../exportTarget.js';
-import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi } from '../api.js';
+import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl } from '../api.js';
 import CostLine, { openPlans } from './CostLine.jsx';
 import { APP_VERSION } from '../version.js';
 import { useAuth } from '../AuthContext.jsx';
@@ -172,6 +172,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     motionIntensity: cap0.motionIntensity || 'medio',
     soundEffects: cap0.soundEffects === true,
     sfxIntensity: cap0.sfxIntensity || 'medio',
+    sfxReal: cap0.sfxReal === true,
     sfxBrollType: cap0.sfxBrollType || 'whoosh',
     sfxZoomType: cap0.sfxZoomType || 'whoosh',
     sfxCutType: cap0.sfxCutType || 'none',
@@ -10130,6 +10131,16 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                   </div>
                 </CapRow>
               )}
+              <CapRow label="Sons reais (Openverse)">
+                <div style={{ display: 'grid', gap: 4 }}>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button data-sfx-real="off" onClick={() => setFx((f) => ({ ...f, sfxReal: false }))} style={framingTab(!fx.sfxReal)}>Sintetizados</button>
+                    <button data-sfx-real="on" onClick={() => setFx((f) => ({ ...f, sfxReal: true }))} style={framingTab(fx.sfxReal)}>Gravações reais</button>
+                  </div>
+                  {fx.sfxReal && <span style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>01 Buscar no Openverse (livres, CC0) · 02 Encaixar o pico no instante do efeito · 03 Escutar e descartar o que não soa certo. O que não achar fica com o som do catálogo.</span>}
+                  {fx.sfxReal && <RealSfxListen intensity={fx.sfxIntensity} />}
+                </div>
+              </CapRow>
               {fx.soundEffects && catalog?.sfxTypes && (
                 <>
                   <CapRow label="Som nas entradas de B-roll"><Sel value={fx.sfxBrollType} opts={catalog.sfxTypes} onChange={(v) => setFx((f) => ({ ...f, sfxBrollType: v }))} /></CapRow>
@@ -13742,6 +13753,44 @@ function Chip({ label, value, sub, color }) {
     <div style={{ display: 'inline-flex', alignItems: 'baseline', gap: 6, background: 'rgba(255,255,255,0.04)', border: `1px solid ${C.border}`, borderRadius: 8, padding: '3px 9px' }}>
       <span style={{ fontSize: 9.5, color: C.faint, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 600 }}>{label}</span>
       <span style={{ fontSize: 12.5, fontWeight: 700, color }}>{value}{sub && <span style={{ color: C.faint, fontSize: 10.5, fontWeight: 500 }}> {sub}</span>}</span>
+    </div>
+  );
+}
+
+// Ouvir as gravações reais de cada tipo (o servidor busca no Openverse, escuta e encaixa).
+const REAL_SFX_KINDS = [['whoosh', 'Whoosh'], ['impact', 'Impacto'], ['pop', 'Pop'], ['click', 'Clique'], ['ding', 'Ding'], ['riser', 'Subida']];
+function RealSfxListen() {
+  const [state, setState] = useState({});
+  const audioRef = useRef(null);
+  async function listen(kind) {
+    const cur = state[kind];
+    if (cur?.busy) return;
+    setState((s) => ({ ...s, [kind]: { ...cur, busy: true, err: '' } }));
+    try {
+      const sounds = cur?.sounds || await realSfxApi(kind);
+      if (!sounds.length) throw new Error('nenhuma gravação passou na escuta');
+      const i = cur?.sounds ? ((cur.i ?? -1) + 1) % sounds.length : 0;
+      try { audioRef.current?.pause(); } catch { /* nada tocando */ }
+      const a = new Audio(realSfxAudioUrl(kind, i));
+      audioRef.current = a;
+      a.play().catch(() => {});
+      setState((s) => ({ ...s, [kind]: { sounds, i, busy: false, name: sounds[i]?.name || '' } }));
+    } catch (err) {
+      setState((s) => ({ ...s, [kind]: { ...cur, busy: false, err: err.message || 'falhou' } }));
+    }
+  }
+  const last = Object.entries(state).find(([, v]) => v?.err || v?.name);
+  return (
+    <div data-real-sfx-listen style={{ display: 'grid', gap: 4 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+        {REAL_SFX_KINDS.map(([k, label]) => (
+          <button key={k} data-real-kind={k} onClick={() => listen(k)} title="Ouvir (clique de novo para a próxima gravação)"
+            style={{ padding: '3px 8px', borderRadius: 7, border: `1px solid ${C.border}`, background: 'transparent', color: C.text, fontSize: 11, fontFamily: 'inherit', cursor: 'pointer', opacity: state[k]?.busy ? 0.5 : 1 }}>
+            {state[k]?.busy ? '…' : '▶'} {label}
+          </button>
+        ))}
+      </div>
+      {last && <span style={{ fontSize: 10.5, color: last[1].err ? '#f87171' : C.faint }}>{last[1].err || `${last[0]}: ${last[1].name}`}</span>}
     </div>
   );
 }
