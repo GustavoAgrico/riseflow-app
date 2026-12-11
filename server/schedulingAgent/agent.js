@@ -540,7 +540,7 @@ async function reminderTick({ now = new Date(), sendText = (...a) => require('..
       if (!claimed?.length) continue
       const text = fillReminder(config.reminder_text, {
         nome: m.client_name, servico: m.service || String(m.title || '').split(' | ')[0], data: m.date, hora: m.time, empresa: config.business_name,
-      })
+      }) + ((String(m.location || '').match(/https?:\/\/\S+/) || [])[0] ? `\n\nLink da videochamada: ${String(m.location).match(/https?:\/\/\S+/)[0]}` : '')
       try {
         await sendText({ jid: m.contact_phone, userId: raw.user_id, pushName: m.client_name, contact: { name: m.client_name } }, text)
         sent++

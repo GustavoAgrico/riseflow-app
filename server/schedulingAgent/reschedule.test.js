@@ -32,4 +32,13 @@ describe('aviso de remarcação', () => {
     expect(out).toEqual({ notified: false, reason: 'cliente pediu para não receber mensagens' })
     expect(sendText).not.toHaveBeenCalled()
   })
+  it('link do Meet: mensagem com o link e o horário', async () => {
+    const sendText = vi.fn(async () => {})
+    const r = await R.notifyMeetLink('u1', before, 'https://meet.google.com/abc-defg-hij', { db: db(), sendText, config: { business_name: 'RiseFlow', assistant_name: 'Ana' }, optedOut: async () => false })
+    expect(r).toEqual({ notified: true })
+    expect(sendText.mock.calls[0][1]).toBe('Prontinho, Taisa! Aqui está o link da videochamada da reunião de orçamento de site, segunda, 14/12 às 12h30:\nhttps://meet.google.com/abc-defg-hij\n\nÉ só clicar no horário marcado, pelo celular ou computador. Até lá! 😊 (Ana, da RiseFlow)')
+  })
+  it('remarcação lembra que o link continua o mesmo', () => {
+    expect(R.message(before, { ...before, time: '18:30', location: 'https://meet.google.com/abc' }, {})).toMatch(/O link da videochamada continua o mesmo: https:\/\/meet.google.com\/abc/)
+  })
 })

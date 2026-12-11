@@ -24,8 +24,18 @@ function message(before, after, config = {}) {
   const who = config.assistant_name && config.business_name ? `Aqui é a ${config.assistant_name}, da ${config.business_name}. `
     : config.business_name ? `Aqui é da ${config.business_name}. ` : ''
   const what = after.service ? `sua ${after.service.charAt(0).toLowerCase()}${after.service.slice(1)}` : 'nossa reunião'
+  const link = (String(after.location || '').match(/https?:\/\/\S+/) || [])[0]
   return `Oi${first ? `, ${first}` : ''}! ${who}Passando para avisar que ${what} mudou de ${spoken(before.date, before.time)} para *${spoken(after.date, after.time)}*. ` +
+    (link ? `O link da videochamada continua o mesmo: ${link}\n\n` : '') +
     'Se esse novo horário não ficar bom pra você, é só me responder aqui que a gente acerta outro. 😊'
+}
+
+function meetMessage(m, link, config = {}) {
+  const first = String(m.client_name || '').trim().split(/\s+/)[0]
+  const sign = config.assistant_name && config.business_name ? ` (${config.assistant_name}, da ${config.business_name})` : ''
+  const what = m.service ? `da ${m.service.charAt(0).toLowerCase()}${m.service.slice(1)}` : 'da nossa reunião'
+  return `Prontinho${first ? `, ${first}` : ''}! Aqui está o link da videochamada ${what}, ${spoken(m.date, m.time)}:\n${link}\n\n` +
+    `É só clicar no horário marcado, pelo celular ou computador. Até lá! 😊${sign}`
 }
 
 async function phoneOf(userId, m, db) {
@@ -33,6 +43,41 @@ async function phoneOf(userId, m, db) {
   if (!m.client_id) return null
   const { data } = await db.from('clients').select('phone').eq('id', m.client_id).eq('user_id', userId).maybeSingle()
   return digits(data?.phone).length >= 10 ? digits(data.phone) : null
+}
+
+async function canSend(userId, phone, db, deps) {
+  const optedOut = deps.optedOut || (async (u, p) => {
+    try {
+      const consent = require('../lgpd/consent')
+      const state = await consent.stateFor(u, [{ phone: p }], db, { tags: false })
+      return !consent.decideRecipient({ phone: p }, { ...state, strict: false }).ok
+    } catch { return false }
+  })
+  return !(await optedOut(userId, phone))
+}
+
+async function configOf(userId, db, deps) {
+  if (deps.config !== undefined) return deps.config
+  const { data } = await db.from('scheduling_agent').select('business_name, assistant_name').eq('user_id', userId).maybeSingle()
+  return data || {}
+}
+
+// Link do Meet criado: manda para o cliente. Devolve { notified, reason }.
+async function notifyMeetLink(userId, m, link, deps = {}) {
+  const db = deps.db || supabase
+  if (m.source === 'teste' || /cancel/i.test(String(m.status || ''))) return { notified: false, reason: 'teste ou cancelada' }
+  const phone = await phoneOf(userId, m, db)
+  if (!phone) return { notified: false, reason: 'cliente sem WhatsApp na reunião' }
+  if (!(await canSend(userId, phone, db, deps))) return { notified: false, reason: 'cliente pediu para não receber mensagens' }
+  const send = deps.sendText || ((...a) => require('../flowEngine').sendText(...a))
+  try {
+    await send({ jid: phone, userId, pushName: m.client_name, contact: { name: m.client_name } }, meetMessage(m, link, await configOf(userId, db, deps)))
+    console.log(`[agendamento] link do Meet enviado a ${phone.slice(-4)}`)
+    return { notified: true }
+  } catch (e) {
+    console.warn('[agendamento] envio do link do Meet falhou:', e?.message || e)
+    return { notified: false, reason: 'o WhatsApp não enviou' }
+  }
 }
 
 // Devolve { notified, reason }. deps: { db, sendText, config, optedOut(userId, phone) }
@@ -68,4 +113,4 @@ async function notifyReschedule(userId, before, after, deps = {}) {
   }
 }
 
-module.exports = { notifyReschedule, message, changed, spoken }
+module.exports = { notifyReschedule, notifyMeetLink, message, meetMessage, changed, spoken }

@@ -67,6 +67,10 @@ function eventFor(m) {
 }
 
 const isCancelled = m => /cancel/i.test(String(m.status || ''))
+const URL_RE = /https?:\/\/\S+/i
+// Reunião online (ou sem local) ainda sem link: pede uma sala do Google Meet junto com o evento.
+const wantsMeet = m => !URL_RE.test(String(m.location || '')) && (!m.location || /online|meet|v[ií]deo|chamada|remot/i.test(String(m.location)))
+const meetLinkOf = ev => ev?.hangoutLink || ev?.conferenceData?.entryPoints?.find(e => e.entryPointType === 'video')?.uri || null
 const hashOf = obj => crypto.createHash('sha1').update(JSON.stringify(obj)).digest('hex')
 
 // ── OAuth ────────────────────────────────────────────────────────────────────
@@ -190,13 +194,26 @@ async function gcal(token, method, path, body, deps) {
   return { status: r.status, body: j }
 }
 
+// PATCH (não PUT): mantém a sala do Meet já criada no evento. conferenceDataVersion=1 permite criar a sala.
 async function upsertEvent(token, cal, m, deps) {
   const id = eventId(m.id)
   const ev = eventFor(m)
+  if (wantsMeet(m)) {
+    ev.conferenceData = { createRequest: { requestId: `${id}meet`, conferenceSolutionKey: { type: 'hangoutsMeet' } } }
+    delete ev.location
+  }
   const base = `/calendars/${encodeURIComponent(cal)}/events`
-  let r = await gcal(token, 'PUT', `${base}/${id}`, ev, deps)
-  if (r.status === 404) r = await gcal(token, 'POST', base, { id, ...ev }, deps)
+  const q = '?conferenceDataVersion=1'
+  let r = await gcal(token, 'PATCH', `${base}/${id}${q}`, ev, deps)
+  if (r.status === 404) r = await gcal(token, 'POST', `${base}${q}`, { id, ...ev }, deps)
   if (r.status >= 300) throw new Error(r.body?.error?.message || `Google Agenda ${r.status}`)
+  return r.body || {}
+}
+
+// Link novo do Meet: grava na reunião (vira o "local") e manda para o cliente no WhatsApp.
+async function onMeetLink(userId, m, link) {
+  await supabase.from('meetings').update({ location: link }).eq('id', m.id).eq('user_id', userId)
+  await require('./schedulingAgent/reschedule').notifyMeetLink(userId, { ...m, location: link }, link)
 }
 
 async function deleteEvent(token, cal, meetingId, deps) {
@@ -228,11 +245,18 @@ async function syncUser(userId, row, deps = {}) {
 
   const token = await accessToken(userId, row, deps)
   let pushed = 0, removed = 0, lastErr = null
-  for (const { m, h } of pending) {
+  for (let { m, h } of pending) {
     try {
       if (h === 'cancelado') { await deleteEvent(token, cal, m.id, deps); removed++ }
-      else { await upsertEvent(token, cal, m, deps); pushed++ }
-      mine.set(m.id, { hash: h, date: m.date })
+      else {
+        const ev = await upsertEvent(token, cal, m, deps); pushed++
+        const link = meetLinkOf(ev)
+        if (link && !String(m.location || '').includes(link)) {
+          await (deps.onMeetLink || onMeetLink)(userId, m, link)
+          m = { ...m, location: link }
+        }
+      }
+      mine.set(m.id, { hash: isCancelled(m) ? 'cancelado' : hashOf(eventFor(m)), date: m.date })
     } catch (e) { lastErr = e.message }
   }
   for (const [id] of gone) {
@@ -296,5 +320,5 @@ function start() {
 
 module.exports = {
   authUrl, finishAuth, disconnect, status, kick, removeMeeting, start, syncUser,
-  eventId, eventFor, redirectUri, configured, _reset: () => { tokens.clear(); seen.clear() },
+  eventId, eventFor, redirectUri, configured, wantsMeet, meetLinkOf, _reset: () => { tokens.clear(); seen.clear() },
 }
