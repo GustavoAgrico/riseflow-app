@@ -41,4 +41,18 @@ describe('aviso de remarcação', () => {
   it('remarcação lembra que o link continua o mesmo', () => {
     expect(R.message(before, { ...before, time: '18:30', location: 'https://meet.google.com/abc' }, {})).toMatch(/O link da videochamada continua o mesmo: https:\/\/meet.google.com\/abc/)
   })
+  it('cancelamento: avisa com o horário e oferece remarcar', async () => {
+    const sendText = vi.fn(async () => {})
+    const r = await R.notifyCancel('u1', { ...before, time: '18:30' }, { db: db(), sendText, config: { business_name: 'RiseFlow', assistant_name: 'Ana' }, optedOut: async () => false, today: '2026-12-11' })
+    expect(r).toEqual({ notified: true })
+    expect(sendText.mock.calls[0][1]).toBe('Oi, Taisa! Aqui é a Ana, da RiseFlow. Infelizmente precisamos cancelar a sua reunião de orçamento de site de segunda, 14/12 às 18h30. Desculpa pelo transtorno! Se quiser marcar um novo horário, é só me responder aqui que eu te mostro as opções. 😊')
+  })
+  it('cancelamento não avisa reunião passada, já cancelada ou de teste', async () => {
+    const sendText = vi.fn()
+    const deps = { db: db(), sendText, config: {}, optedOut: async () => false, today: '2026-12-15' }
+    expect((await R.notifyCancel('u1', before, deps)).reason).toBe('reunião já passou')
+    expect((await R.notifyCancel('u1', { ...before, status: 'cancelado' }, { ...deps, today: '2026-12-11' })).notified).toBe(false)
+    expect((await R.notifyCancel('u1', { ...before, source: 'teste' }, { ...deps, today: '2026-12-11' })).notified).toBe(false)
+    expect(sendText).not.toHaveBeenCalled()
+  })
 })

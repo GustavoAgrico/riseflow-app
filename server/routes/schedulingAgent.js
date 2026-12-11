@@ -63,10 +63,13 @@ router.patch('/appointments/:id', guard, async (req, res) => {
   if (!['agendado', 'confirmado', 'cancelado', 'concluido', 'faltou'].includes(status)) return res.status(400).json({ error: 'Situação inválida.' })
   try {
     const patch = { status, ...(status === 'confirmado' ? { confirmed_at: new Date().toISOString() } : {}) }
+    const { data: before } = await supabase.from('meetings').select('*').eq('id', req.params.id).eq('user_id', req.user.sub).maybeSingle()
     const { data, error } = await supabase.from('meetings').update(patch).eq('id', req.params.id).eq('user_id', req.user.sub).select('id, status').maybeSingle()
     if (error) throw error
     if (!data) return res.status(404).json({ error: 'Horário não encontrado.' })
-    res.json(data)
+    require('../googleCalendar').kick(req.user.sub)
+    const client_notice = status === 'cancelado' ? await require('../schedulingAgent/reschedule').notifyCancel(req.user.sub, before).catch(() => null) : null
+    res.json({ ...data, client_notice })
   } catch (e) { fail(res, e, 'Erro ao atualizar o horário.') }
 })
 

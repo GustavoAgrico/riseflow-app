@@ -62,6 +62,38 @@ async function configOf(userId, db, deps) {
   return data || {}
 }
 
+function cancelMessage(m, config = {}) {
+  const first = String(m.client_name || '').trim().split(/\s+/)[0]
+  const who = config.assistant_name && config.business_name ? `Aqui é a ${config.assistant_name}, da ${config.business_name}. `
+    : config.business_name ? `Aqui é da ${config.business_name}. ` : ''
+  const what = m.service ? `a sua ${m.service.charAt(0).toLowerCase()}${m.service.slice(1)}` : 'a nossa reunião'
+  return `Oi${first ? `, ${first}` : ''}! ${who}Infelizmente precisamos cancelar ${what} de ${spoken(m.date, m.time)}. Desculpa pelo transtorno! ` +
+    'Se quiser marcar um novo horário, é só me responder aqui que eu te mostro as opções. 😊'
+}
+
+const isCancelled = m => /cancel/i.test(String(m?.status || ''))
+const todayBrt = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10)
+
+// Reunião cancelada ou apagada (estava de pé e ainda não passou): avisa o cliente.
+async function notifyCancel(userId, m, deps = {}) {
+  const db = deps.db || supabase
+  if (!m || isCancelled(m)) return { notified: false, reason: 'já estava cancelada' }
+  if (m.source === 'teste') return { notified: false, reason: 'reunião de teste' }
+  if (String(m.date) < (deps.today || todayBrt())) return { notified: false, reason: 'reunião já passou' }
+  const phone = await phoneOf(userId, m, db)
+  if (!phone) return { notified: false, reason: 'cliente sem WhatsApp na reunião' }
+  if (!(await canSend(userId, phone, db, deps))) return { notified: false, reason: 'cliente pediu para não receber mensagens' }
+  const send = deps.sendText || ((...a) => require('../flowEngine').sendText(...a))
+  try {
+    await send({ jid: phone, userId, pushName: m.client_name, contact: { name: m.client_name } }, cancelMessage(m, await configOf(userId, db, deps)))
+    console.log(`[agendamento] cancelamento avisado a ${phone.slice(-4)}`)
+    return { notified: true }
+  } catch (e) {
+    console.warn('[agendamento] aviso de cancelamento falhou:', e?.message || e)
+    return { notified: false, reason: 'o WhatsApp não enviou (está conectado?)' }
+  }
+}
+
 // Link do Meet criado: manda para o cliente. Devolve { notified, reason }.
 async function notifyMeetLink(userId, m, link, deps = {}) {
   const db = deps.db || supabase
@@ -113,4 +145,4 @@ async function notifyReschedule(userId, before, after, deps = {}) {
   }
 }
 
-module.exports = { notifyReschedule, notifyMeetLink, message, meetMessage, changed, spoken }
+module.exports = { notifyReschedule, notifyMeetLink, notifyCancel, message, meetMessage, cancelMessage, changed, spoken }

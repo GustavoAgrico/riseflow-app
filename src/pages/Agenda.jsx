@@ -222,8 +222,11 @@ export const Agenda = () => {
     if (isDemoMode) return
     const realId = eventId.replace(/^m/, '')
     try {
-      await api.delete(`/meetings/${realId}`)
+      const { data } = await api.delete(`/meetings/${realId}`)
       setEvents(prev => prev.filter(e => e.id !== eventId))
+      const n = data?.client_notice
+      if (n?.notified) setMoveNote({ text: 'Reunião cancelada. Cliente avisado no WhatsApp.' })
+      else if (n?.reason && !/já passou|já estava|teste/.test(n.reason)) setMoveNote({ text: `Reunião cancelada. Cliente não foi avisado: ${n.reason}.` })
     } catch (e) { console.warn('[Agenda] delete error:', e?.message) }
   }
 

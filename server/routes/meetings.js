@@ -68,8 +68,11 @@ router.patch('/:id', guard, async (req, res) => {
     if (error) throw error
     require('../googleCalendar').kick(userId)
     // Remarcou: avisa o cliente no WhatsApp com o novo horário.
+    // Cancelou: avisa o cliente que a reunião não vai acontecer.
+    const R = require('../schedulingAgent/reschedule')
     let client_notice = null
-    if (notify && before) client_notice = await require('../schedulingAgent/reschedule').notifyReschedule(userId, before, data).catch(() => null)
+    if (notify && before && /cancel/i.test(String(data.status || '')) && !/cancel/i.test(String(before.status || ''))) client_notice = await R.notifyCancel(userId, before).catch(() => null)
+    else if (notify && before) client_notice = await R.notifyReschedule(userId, before, data).catch(() => null)
     res.json({ ...data, client_notice })
   } catch (e) {
     res.status(500).json({ error: e.message })
@@ -79,6 +82,7 @@ router.patch('/:id', guard, async (req, res) => {
 router.delete('/:id', guard, async (req, res) => {
   try {
     const userId = req.user.sub
+    const { data: before } = await supabase.from('meetings').select('*').eq('id', req.params.id).eq('user_id', userId).maybeSingle()
     const { error } = await supabase
       .from('meetings')
       .delete()
@@ -86,7 +90,9 @@ router.delete('/:id', guard, async (req, res) => {
       .eq('user_id', userId)
     if (error) throw error
     require('../googleCalendar').removeMeeting(userId, req.params.id)
-    res.json({ ok: true })
+    // Apagou uma reunião que ia acontecer: avisa o cliente (?avisar=0 para não avisar).
+    const client_notice = req.query.avisar === '0' ? null : await require('../schedulingAgent/reschedule').notifyCancel(userId, before).catch(() => null)
+    res.json({ ok: true, client_notice })
   } catch (e) {
     res.status(500).json({ error: e.message })
   }
