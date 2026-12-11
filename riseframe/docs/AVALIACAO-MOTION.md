@@ -106,6 +106,29 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
 - Testado com um servidor que imita a API (formulário, chave, erros: fechado, sem chave,
   carregando o modelo, resposta que não é WAV) e no navegador de ponta a ponta.
 
+## Ferramentas de clipe do CapCut (v1.139) — engenharia reversa em `docs/ANALISE-CAPCUT.md`
+
+- **Velocidade do clipe** (0,25–4×): render com `trim`/`setpts` e som com `atempo` (tom mantido);
+  prévia com `playbackRate` e o mesmo mapeamento de tempo (`shared/layerMask.js › sourceTimeAt`).
+- **Inverter** e **Estabilizar** (suave/médio/forte): cópia processada no servidor
+  (`POST /api/media/:id/process`), usada pela prévia e pelo render; "voltar ao original".
+- **Estabilizar o vídeo principal**: etapa `stabilize` (vidstab em 2 passadas) no começo do render.
+- **Máscaras** (linear, espelho, círculo, retângulo, coração, estrela) com posição, tamanho, giro,
+  suavizar e inverter: a mesma grade na prévia (`mask-image`) e no render (alfa multiplicado).
+- Conferido pelos pixels: máscara (centro/cantos), 2× (quadro certo no tempo), inversão
+  (primeiro quadro = último do original) e estabilização (movimento entre quadros cai).
+
+### Reutilizar um projeto com outro vídeo (v1.139)
+
+- **Meus projetos** (ícone de camadas no cartão) ou, no editor, **Meus modelos → Reutilizar este
+  projeto com outro vídeo**: o vídeo novo é transcrito e o editor abre com tudo do projeto —
+  estilo da legenda, cor, efeitos, textos, imagens, sons, transições, motion e câmera
+  (`shared/projectReuse.js`). Fica de fora o que é da fala antiga (cortes, pausas, B-roll daquela
+  fala). O que cobre o vídeo todo estica; o que está nos últimos segundos (chamada, logo)
+  acompanha o fim do vídeo novo; o resto fica no mesmo instante.
+- **Substituir** (Propriedades do clipe): troca a imagem/vídeo mantendo tempo, posição, tamanho,
+  animação, máscara e efeitos.
+
 ## Ideias para depois — feitas na v1.115
 
 | Ideia | Como ficou |

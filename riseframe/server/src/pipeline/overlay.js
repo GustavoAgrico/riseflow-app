@@ -6,6 +6,7 @@ import { cleanLayerKf, kfExpr, kfMax } from '../../../shared/layerKeys.js';
 import { cleanEase, easeExpr } from '../../../shared/easing.js';
 import { ELEMENT_ANIMS, elemMotionExpr } from '../../../shared/elementMotion.js';
 import { cleanKey } from '../../../shared/textLayers.js';
+import { cleanMask, maskGrid, cleanSpeed, sourceSpan, atempoChain } from '../../../shared/layerMask.js';
 
 const log = makeLogger('usermedia');
 
@@ -140,7 +141,15 @@ function scaleFactor(anim, p, ease) {
  *   mesclada com blend — fora da janela e nos fades, a cor neutra não altera o vídeo.
  */
 // vídeo em loop: só a duração da camada (a entrada repete sem fim)
-const loopTrim = (m) => (m.loop === true && m.kind === 'video' ? `trim=duration=${Number(m.d || m.duration || 1).toFixed(3)},setpts=PTS-STARTPTS,` : '');
+// Início da cadeia do vídeo da camada: em loop, corta na duração; com velocidade (Velocidade
+// do CapCut), lê duração × velocidade do arquivo e acelera/desacelera para caber na camada.
+const loopTrim = (m) => {
+  if (m.kind !== 'video') return '';
+  const sp = cleanSpeed(m.speed);
+  const d = Number(m.d || m.duration || 1);
+  if (Math.abs(sp - 1) > 0.001) return `trim=duration=${(d * sp).toFixed(3)},setpts=(PTS-STARTPTS)/${sp},`;
+  return m.loop === true ? `trim=duration=${d.toFixed(3)},setpts=PTS-STARTPTS,` : '';
+};
 
 export function visualLayerParts(vis, { W, H, fps, dur }) {
   const parts = [];
@@ -203,6 +212,18 @@ export function visualLayerParts(vis, { W, H, fps, dur }) {
       const ky = f3(1 - cr.t - cr.b);
       chain += `,format=rgba,crop=w='trunc(iw*${kx})':h='trunc(ih*${ky})':x='trunc(iw*${f3(cr.l)})':y='trunc(ih*${f3(cr.t)})'`
         + `,pad=w='trunc(iw/${kx})':h='trunc(ih/${ky})':x='trunc(iw*${f3(cr.l)}/${kx})':y='trunc(ih*${f3(cr.t)}/${ky})':color=black@0`;
+      rgba = true;
+    }
+    // Máscara (círculo, retângulo, coração, estrela, linear, espelho): a imagem da máscara
+    // (cinza, do tamanho da camada) multiplica o alfa da camada — combina com chroma e recorte.
+    if (cleanMask(m.mask) && Number.isInteger(m._maskIdx)) {
+      parts.push(`${chain},format=rgba,split[ma${i}][mb${i}]`);
+      parts.push(`[${m._maskIdx}:v]format=gray[mk${i}]`);
+      parts.push(`[mk${i}][mb${i}]scale2ref=iw:ih[mks${i}][mbr${i}]`);
+      parts.push(`[mbr${i}]alphaextract[aa${i}]`);
+      parts.push(`[mks${i}][aa${i}]blend=all_mode=multiply[am${i}]`);
+      parts.push(`[ma${i}][am${i}]alphamerge[mm${i}]`);
+      chain = `[mm${i}]null`;
       rgba = true;
     }
     chain += `,setpts=PTS-STARTPTS+${f3(m.start)}/TB`;
@@ -408,13 +429,28 @@ export async function applyUserMedia(input, work, meta, options, onProgress = ()
   for (const m of vis) {
     m._inIdx = inputs.length + 1; // +1 porque 0 é o vídeo principal
     inputs.push(m);
-    // PiP com zoom/pop precisa do tamanho final para animar a partir do centro.
-    if (m.mode === 'pip' && (ZOOMS.has(m.animIn) || ZOOMS.has(m.animOut))) {
+    // PiP com zoom/pop (ou máscara) precisa do tamanho final.
+    if (m.mode === 'pip' && (ZOOMS.has(m.animIn) || ZOOMS.has(m.animOut) || cleanMask(m.mask))) {
       try {
         const s = await probeSummary(m.file);
         if (s.width && s.height) m._aspect = s.height / s.width;
       } catch { /* sem dimensões → ancora pelo canto, como antes */ }
     }
+  }
+  // Máscaras: uma imagem cinza do tamanho da camada para cada camada mascarada (entrada extra).
+  for (const m of vis) {
+    const mask = cleanMask(m.mask);
+    if (!mask) continue;
+    const lw = m.mode === 'pip' ? Math.max(2, Math.round((W * clamp(m.scale, 0.05, 3, 0.4)) / 2) * 2) : W;
+    const lh = m.mode === 'pip' ? Math.max(2, Math.round(lw * (m._aspect || 9 / 16))) : H;
+    // grade com no máximo ~1 megapixel (a borda suave não precisa de mais; o scale2ref ajusta)
+    const k = Math.min(1, Math.sqrt(1_000_000 / (lw * lh)));
+    const gw = Math.max(2, Math.round(lw * k));
+    const gh = Math.max(2, Math.round(lh * k));
+    const file = path.join(work, `mask_${inputs.length}.pgm`);
+    fs.writeFileSync(file, Buffer.concat([Buffer.from(`P5\n${gw} ${gh}\n255\n`), Buffer.from(maskGrid(mask, gw, gh))]));
+    m._maskIdx = inputs.length + 1;
+    inputs.push({ kind: 'mask', file, duration: m.d + 1 });
   }
   parts.push(...visualLayerParts(vis, { W, H, fps: meta.fps || 30, dur }));
 
@@ -463,8 +499,10 @@ export async function applyUserMedia(input, work, meta, options, onProgress = ()
       if (!(await probeSummary(m.file)).hasAudio) continue;
     } catch { continue; }
     const ms = Math.round(m.start * 1000);
+    // com velocidade: lê duração × velocidade do arquivo e muda o andamento (sem mudar o tom)
+    const tempo = atempoChain(m.speed);
     vidParts.push(
-      `[${m._inIdx}:a]atrim=0:${m.d.toFixed(3)},asetpts=PTS-STARTPTS,volume=${vol.toFixed(3)}` +
+      `[${m._inIdx}:a]atrim=0:${sourceSpan(m.d, m.speed).toFixed(3)},asetpts=PTS-STARTPTS${tempo ? `,${tempo}` : ''},volume=${vol.toFixed(3)}` +
         (ms > 0 ? `,adelay=${ms}|${ms}` : '') + `[av${vidLabels.length}]`,
     );
     vidLabels.push(`[av${vidLabels.length}]`);
@@ -492,6 +530,10 @@ export async function applyUserMedia(input, work, meta, options, onProgress = ()
   const output = path.join(work, `${tag}.mp4`);
   const args = ['-i', input];
   for (const m of inputs) {
+    if (m.kind === 'mask') {
+      args.push('-framerate', f3(meta.fps || 30), '-loop', '1', '-t', clamp(m.duration, 0.2, dur + 1, dur).toFixed(2), '-i', m.file);
+      continue;
+    }
     if (m.kind === 'image') {
       const d = clamp(m.duration, 0.2, dur, 4);
       // imagem na mesma cadência do vídeo (o padrão é 25 qps: animação aos trancos)

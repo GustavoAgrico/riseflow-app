@@ -5,7 +5,9 @@ import { PrimaryButton, GhostButton } from './ui.jsx';
 import Icon from './Icon.jsx';
 import Processing from './Processing.jsx';
 import { pickExportTarget, setPendingExport } from '../exportTarget.js';
-import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl, voiceStudioApi, generateVoiceApi } from '../api.js';
+import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl, voiceStudioApi, generateVoiceApi, processMediaApi } from '../api.js';
+import { MASK_SHAPES, cleanMask, maskGrid, cleanSpeed, SPEED_PRESETS } from '../../../shared/layerMask.js';
+import { reuseData, fitReuse, REUSE_KEYS } from '../../../shared/projectReuse.js';
 import CostLine, { openPlans } from './CostLine.jsx';
 import { APP_VERSION } from '../version.js';
 import { useAuth } from '../AuthContext.jsx';
@@ -126,7 +128,7 @@ function wordOut(w, dw = null) {
   };
 }
 
-export default function TimelineEditor({ transcript, durationSec, sourceId, catalog, options, onGenerate, onBack, onSettings, busy, hidden = false, jobError = null, projectTitle = '', onRebuild = null, initialTab = null, fromSequence = false }) {
+export default function TimelineEditor({ transcript, durationSec, sourceId, catalog, options, onGenerate, onBack, onSettings, busy, hidden = false, jobError = null, projectTitle = '', onRebuild = null, initialTab = null, fromSequence = false, onReuseVideo = null }) {
   const { billing } = useAuth();
   useCustomFonts(); // registra as fontes próprias no navegador (textos e legendas com elas)
   const caps = catalog?.capabilities || {};
@@ -174,6 +176,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     soundEffects: cap0.soundEffects === true,
     sfxIntensity: cap0.sfxIntensity || 'medio',
     sfxReal: cap0.sfxReal === true,
+    // estabilizar o vídeo principal no render (CapCut › Estabilizar): '' | suave | medio | forte
+    stabilize: ['suave', 'medio', 'forte'].includes(cap0.stabilize) ? cap0.stabilize : '',
     sfxBrollType: cap0.sfxBrollType || 'whoosh',
     sfxZoomType: cap0.sfxZoomType || 'whoosh',
     sfxCutType: cap0.sfxCutType || 'none',
@@ -3066,6 +3070,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   /** Aplica um modelo neste vídeo: troca o estilo e acrescenta as mídias e textos dele. */
   function applyTemplate(t) {
     const d = t?.data || {};
+    // projeto reaproveitado com outro vídeo: tudo do projeto entra no lugar (não soma)
+    if (d.reuse) { applyReuse(d); return; }
     const fit = (x) => {
       if (x.whole) return { start: 0, end: dur };
       const start = Math.max(0, Math.min(Number(x.start) || 0, Math.max(0, dur - 0.5)));
@@ -3094,6 +3100,61 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       setTimeout(() => checkMedia(d.media), 0);
     }
     setTplMsg(`Modelo "${t.name}" aplicado.`);
+  }
+  /** Projeto reaproveitado (Reutilizar com outro vídeo): o jeito do projeto antigo neste vídeo. */
+  function applyReuse(d0) {
+    const d = fitReuse(d0, dur);
+    histRef.current.skip = true;
+    for (const k of REUSE_KEYS) {
+      if (d[k] === undefined || !histSet[k]) continue;
+      if (k === 'media') {
+        const now = Date.now();
+        histSet.media(d.media.map((m, i) => ({
+          ...m, key: m.key || `reuse${now}${i}`,
+          previewUrl: m.motionScene ? null : m.element ? elementUrl(m.element) : m.kind === 'audio' ? null : m.kind === 'video' ? mediaPreviewUrl(m.mediaId) : mediaFileUrl(m.mediaId),
+        })));
+        setTimeout(() => checkMedia(d.media.filter((m) => m.mediaId)), 0);
+      } else histSet[k](d[k]);
+    }
+    setTplMsg('Projeto reaproveitado: o estilo, os textos, as mídias e os efeitos entraram neste vídeo.');
+    sayAuto('Projeto reaproveitado neste vídeo: legenda no mesmo estilo, textos, imagens, efeitos e sons no lugar. Troque o que quiser (imagem/vídeo: Propriedades › Substituir).');
+  }
+  /** Reutilizar com outro vídeo: guarda o jeito deste projeto e manda o vídeo novo transcrever. */
+  const reuseInputRef = useRef(null);
+  function onReuseFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onReuseVideo) return;
+    saveNowRef.current?.(); // o projeto atual fica salvo como está
+    try { sessionStorage.setItem('rf_carry_style', JSON.stringify(reuseData(packState(histState), dur))); } catch { /* sem armazenamento */ }
+    onReuseVideo(file);
+  }
+  /** Substituir a imagem/vídeo de um clipe mantendo tempo, posição, tamanho, animação e efeitos. */
+  const replaceInputRef = useRef(null);
+  const replaceKeyRef = useRef(null);
+  async function onReplaceFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const key = replaceKeyRef.current;
+    const m = media.find((x) => x.key === key);
+    if (!file || !m) return;
+    try {
+      setMediaBusy(true);
+      const info = await uploadMedia(file);
+      if (info.kind === 'audio' || (m.kind === 'audio') !== (info.kind === 'audio')) throw new Error('escolha um arquivo do mesmo tipo (imagem/vídeo no lugar de imagem/vídeo)');
+      const srcDur = Number(info.durationSec) || (info.kind === 'image' ? m.duration : 5);
+      updateMedia(key, {
+        mediaId: info.id, kind: info.kind, filename: info.filename || file.name, srcDuration: srcDur, offset: 0, clipOp: null, element: undefined,
+        previewUrl: info.kind === 'video' ? mediaPreviewUrl(info.id) : mediaFileUrl(info.id),
+        ...(info.kind === 'video' ? { duration: +Math.min(Number(m.duration), srcDur / cleanSpeed(m.speed)).toFixed(2) } : {}),
+      });
+      setLibrary(null);
+      sayAuto(`"${info.filename || file.name}" entrou no lugar, com o mesmo tempo, posição e efeitos`);
+    } catch (err) {
+      sayAuto(`Não deu para substituir: ${err.message}`);
+    } finally {
+      setMediaBusy(false);
+    }
   }
   /** Antes de remontar o vídeo principal: o estilo deste vídeo segue para o novo. */
   function carryStyleNow(mapT = null) {
@@ -3161,6 +3222,40 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     }
   }
   const updateMedia = (key, patch) => setMedia((prev) => prev.map((m) => (m.key === key ? { ...m, ...patch } : m)));
+  // ── Ferramentas de clipe do CapCut: Velocidade, Inverter e Estabilizar ──
+  const [clipBusy, setClipBusy] = useState(''); // `${key}:${op}` processando no servidor
+  /** Muda a velocidade do clipe sem passar do fim do arquivo (a duração encurta se precisar). */
+  function setClipSpeed(m, v) {
+    const sp = cleanSpeed(v);
+    const room = Number(m.srcDuration) > 0 ? (Number(m.srcDuration) - (Number(m.offset) || 0)) / sp : Infinity;
+    updateMedia(m.key, { speed: sp, duration: +Math.max(0.2, Math.min(Number(m.duration), room)).toFixed(2) });
+  }
+  /** Inverter / Estabilizar: o servidor faz uma cópia do vídeo e o clipe passa a usar a cópia. */
+  async function processClip(m, op, level = 'medio') {
+    if (!m.mediaId || clipBusy) return;
+    setClipBusy(`${m.key}:${op}`);
+    try {
+      const src = m.clipOp?.orig?.mediaId || m.mediaId; // sempre a partir do original
+      const info = await processMediaApi(src, { op, level });
+      const orig = m.clipOp?.orig || { mediaId: m.mediaId, previewUrl: m.previewUrl, filename: m.filename, srcDuration: m.srcDuration, offset: m.offset || 0 };
+      const srcDur = Number(info.durationSec) || Number(m.srcDuration) || 0;
+      // invertido: o trecho usado fica do outro lado do arquivo
+      const used = Number(m.duration) * cleanSpeed(m.speed);
+      const offset = op === 'reverse' && srcDur ? Math.max(0, srcDur - (Number(orig.offset) || 0) - used) : Number(orig.offset) || 0;
+      updateMedia(m.key, { mediaId: info.id, previewUrl: mediaPreviewUrl(info.id), filename: info.filename, srcDuration: srcDur, offset: +offset.toFixed(3), clipOp: { op, level, orig } });
+      setLibrary(null);
+      sayAuto(op === 'reverse' ? 'Clipe invertido — agora toca de trás para frente' : 'Clipe estabilizado — a tremida da câmera saiu');
+    } catch (e) {
+      sayAuto(`Não deu para ${op === 'reverse' ? 'inverter' : 'estabilizar'} o clipe: ${e.message}`);
+    } finally {
+      setClipBusy('');
+    }
+  }
+  function undoClipOp(m) {
+    const o = m.clipOp?.orig;
+    if (!o) return;
+    updateMedia(m.key, { mediaId: o.mediaId, previewUrl: o.previewUrl, filename: o.filename, srcDuration: o.srcDuration, offset: o.offset, clipOp: null });
+  }
   /**
    * Muda propriedades de uma camada como no Premiere: a que tem quadros-chave (cronômetro
    * ligado) ganha/atualiza um quadro no playhead; as outras mudam o valor fixo.
@@ -3514,6 +3609,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           ...(m.kind !== 'audio' && Math.abs(Number(m.rot) || 0) > 0.05 ? { rot: +Number(m.rot).toFixed(1) } : {}),
           ...(m.kind !== 'audio' && m.crop ? { crop: m.crop } : {}),
           ...(m.kind !== 'audio' && m.chroma ? { chroma: m.chroma } : {}),
+          ...(m.kind === 'video' && m.speed && Math.abs(m.speed - 1) > 0.001 ? { speed: cleanSpeed(m.speed) } : {}),
+          ...(m.kind !== 'audio' && cleanMask(m.mask) ? { mask: cleanMask(m.mask) } : {}),
           ...(m.kind !== 'audio' && m.kf ? { kf: m.kf } : {}),
           ...(m.kind !== 'audio' && m.motion && m.motion !== 'none' ? { motion: m.motion, motionSpeed: +Number(m.motionSpeed ?? 1).toFixed(2), motionAmp: +Number(m.motionAmp ?? 1).toFixed(2) } : {}),
           ...(m.animEase ? { animEase: m.animEase } : {}),
@@ -8547,6 +8644,13 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         </label>
         <button onClick={saveTemplateNow} style={{ height: 34, borderRadius: 9, border: 'none', background: GRAD, color: '#fff', fontWeight: 700, fontSize: 13, fontFamily: 'inherit', cursor: 'pointer' }}>Salvar este vídeo como modelo</button>
       </div>
+      {onReuseVideo && (
+        <div data-reuse-box style={{ display: 'grid', gap: 6, padding: 10, borderRadius: 10, border: `1px solid ${C.border}`, background: 'rgba(124,58,237,0.08)' }}>
+          <b style={{ fontSize: 12.5 }}>Reutilizar este projeto com outro vídeo</b>
+          <span style={{ fontSize: 11, color: C.faint, lineHeight: 1.45 }}>Abre um projeto novo com tudo deste: estilo da legenda, cor, textos, imagens, sons, transições, motion e câmera. A legenda vem da fala do vídeo novo; o que está no fim (chamada, logo) acompanha o fim dele. Este projeto continua salvo como está.</span>
+          <button data-reuse-video onClick={() => reuseInputRef.current?.click()} style={{ height: 34, borderRadius: 9, border: 'none', background: '#7C3AED', color: '#fff', fontWeight: 700, fontSize: 13, fontFamily: 'inherit', cursor: 'pointer' }}>Escolher o vídeo novo…</button>
+        </div>
+      )}
       {tplMsg && <div style={{ fontSize: 12, color: /salvo|aplicado|atualizado/.test(tplMsg) ? '#7EE2A8' : '#FCA5B4' }}>{tplMsg}</div>}
       {templates === null ? <div style={{ fontSize: 12, color: C.faint }}>Carregando…</div> : templates.length === 0 ? (
         <div style={{ fontSize: 12, color: C.faint }}>Nenhum modelo ainda.</div>
@@ -9468,6 +9572,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       )}
       <input ref={relinkRef} type="file" accept="image/*,video/*,audio/*" style={{ display: 'none' }} onChange={onRelinkFile} />
       <input ref={srcRelinkRef} type="file" accept="video/*" style={{ display: 'none' }} onChange={onRelinkSource} />
+      <input ref={reuseInputRef} data-reuse-input type="file" accept="video/*" style={{ display: 'none' }} onChange={onReuseFile} />
+      <input ref={replaceInputRef} data-replace-input type="file" accept="image/*,video/*" style={{ display: 'none' }} onChange={onReplaceFile} />
       {(srcOffline || media.some((m) => m.offline)) && (
         <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12, padding: '10px 12px', borderRadius: 12, background: 'rgba(240,82,107,0.14)', border: `1px solid ${C.red}`, fontSize: 13 }}>
           <Icon name="alert" size={16} strokeWidth={2} />
@@ -10187,6 +10293,16 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                   </CapRow>
                 </div>
               )}
+              <CapRow label="Estabilizar o vídeo (tirar a tremida)">
+                <div style={{ display: 'grid', gap: 4 }}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {[['', 'Desligado'], ['suave', 'Suave'], ['medio', 'Médio'], ['forte', 'Forte']].map(([id, label]) => (
+                      <button key={id || 'off'} data-stabilize={id || 'off'} onClick={() => setFx((f) => ({ ...f, stabilize: id }))} style={framingTab((fx.stabilize || '') === id)}>{label}</button>
+                    ))}
+                  </div>
+                  {fx.stabilize && <span style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>Aplicado no vídeo final (a prévia mostra o original). Corta um pouco as bordas para esconder o movimento; "Forte" segura mais, corta mais.</span>}
+                </div>
+              </CapRow>
               <CapRow label="Efeitos sonoros (whoosh)">
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button onClick={() => setFx((f) => ({ ...f, soundEffects: false }))} style={framingTab(!fx.soundEffects)}>Desligados</button>
@@ -10769,6 +10885,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                                 <span style={{ width: 42, textAlign: 'right' }}>{m.muted ? '0%' : `${Math.round((m.volume ?? 1) * 100)}%`}</span>
                               </div>
                             )}
+                            {m.kind !== 'audio' && !m.motionScene && (
+                              <button data-replace-media onClick={() => { replaceKeyRef.current = m.key; replaceInputRef.current?.click(); }} disabled={mediaBusy} style={{ ...framingTab(false), marginTop: 8, width: '100%', justifyContent: 'center' }}>
+                                ⇆ Substituir {m.kind === 'video' ? 'o vídeo' : 'a imagem'} (mantém tempo, posição e efeitos)
+                              </button>
+                            )}
                             <details style={{ marginTop: 8 }} open={!!(m.bright || (m.contrast ?? 1) !== 1 || (m.sat ?? 1) !== 1 || m.flip || (m.opacity ?? 1) < 1)}>
                               <summary style={{ fontSize: 11.5, fontWeight: 700, color: C.text, cursor: 'pointer' }}>Ajustes de imagem</summary>
                               {[['bright', 'Brilho', -0.5, 0.5, 0, (v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`], ['contrast', 'Contraste', 0.5, 2, 1, (v) => `${Math.round(v * 100)}%`], ['sat', 'Saturação', 0, 2, 1, (v) => `${Math.round(v * 100)}%`], ['opacity', 'Opacidade', 0.1, 1, 1, (v) => `${Math.round(v * 100)}%`]].map(([k, label, min, max, def, fmt]) => (
@@ -10798,6 +10919,64 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                                 </label>
                               ))}
                               <div style={{ fontSize: 10.5, color: C.faint, marginTop: 6, lineHeight: 1.4 }}>Tira o fundo verde (ou azul) de vídeos e imagens de "green screen": botões de inscrever-se, efeitos, você gravado na frente do pano. A prévia é aproximada; o vídeo final usa o recorte completo.</div>
+                            </details>
+                            {m.kind === 'video' && (
+                              <details data-clip-speed style={{ marginTop: 8 }} open={Math.abs(cleanSpeed(m.speed) - 1) > 0.001 || Boolean(m.clipOp)}>
+                                <summary style={{ fontSize: 11.5, fontWeight: 700, color: C.text, cursor: 'pointer' }}>Velocidade, inverter e estabilizar</summary>
+                                <div style={{ display: 'flex', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
+                                  {SPEED_PRESETS.map((v) => <button key={v} data-speed={v} onClick={() => setClipSpeed(m, v)} style={framingTab(Math.abs(cleanSpeed(m.speed) - v) < 0.001)}>{v}×</button>)}
+                                </div>
+                                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: C.muted, marginTop: 6 }}>
+                                  <span style={{ width: 58 }}>Velocidade</span>
+                                  <input type="range" min={0.25} max={4} step={0.05} value={cleanSpeed(m.speed)} onChange={(e) => setClipSpeed(m, Number(e.target.value))} onDoubleClick={() => setClipSpeed(m, 1)} style={{ flex: 1 }} />
+                                  <span style={{ width: 42, textAlign: 'right' }}>{cleanSpeed(m.speed).toFixed(2)}×</span>
+                                </label>
+                                <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                                  <button data-clip-reverse onClick={() => (m.clipOp?.op === 'reverse' ? undoClipOp(m) : processClip(m, 'reverse'))} disabled={!!clipBusy || !m.mediaId} style={framingTab(m.clipOp?.op === 'reverse')}>{clipBusy === `${m.key}:reverse` ? 'Invertendo…' : '⇄ Inverter'}</button>
+                                  {['suave', 'medio', 'forte'].map((lv) => (
+                                    <button key={lv} data-clip-stab={lv} onClick={() => (m.clipOp?.op === 'stabilize' && m.clipOp.level === lv ? undoClipOp(m) : processClip(m, 'stabilize', lv))} disabled={!!clipBusy || !m.mediaId} style={framingTab(m.clipOp?.op === 'stabilize' && m.clipOp.level === lv)}>
+                                      {clipBusy === `${m.key}:stabilize` ? 'Estabilizando…' : `Estabilizar ${lv === 'medio' ? 'médio' : lv}`}
+                                    </button>
+                                  ))}
+                                  {m.clipOp && <button onClick={() => undoClipOp(m)} disabled={!!clipBusy} style={framingTab(false)}>Voltar ao original</button>}
+                                </div>
+                                <div style={{ fontSize: 10.5, color: C.faint, marginTop: 6, lineHeight: 1.4 }}>Velocidade muda o tempo do clipe (o som acompanha sem mudar o tom). Inverter e estabilizar criam uma cópia do vídeo (a original fica na biblioteca); clique de novo para voltar.</div>
+                              </details>
+                            )}
+                            <details data-clip-mask style={{ marginTop: 8 }} open={Boolean(cleanMask(m.mask))}>
+                              <summary style={{ fontSize: 11.5, fontWeight: 700, color: C.text, cursor: 'pointer' }}>Máscara</summary>
+                              <div style={{ display: 'flex', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
+                                {Object.entries(MASK_SHAPES).map(([id, label]) => (
+                                  <button key={id} data-mask-shape={id} onClick={() => {
+                                    if (id === 'none') { updateMedia(m.key, { mask: null }); return; }
+                                    if (m.mask?.shape === id) return;
+                                    // forma nova nasce proporcional (círculo redondo, coração sem esticar) na camada
+                                    const lar = m.mode === 'pip' ? 1 : vslAr; // largura ÷ altura da camada
+                                    const size = id === 'espelho' || id === 'linear' ? {} : { h: 0.5, w: Math.min(1.5, 0.5 / lar) };
+                                    updateMedia(m.key, { mask: cleanMask({ ...(m.mask || {}), w: undefined, h: undefined, ...size, shape: id }) });
+                                  }} style={framingTab((cleanMask(m.mask)?.shape || 'none') === id)}>{label}</button>
+                                ))}
+                              </div>
+                              {cleanMask(m.mask) && (() => {
+                                const mk = cleanMask(m.mask);
+                                const set = (patch) => updateMedia(m.key, { mask: cleanMask({ ...mk, ...patch }) });
+                                const rows = [['cx', 'Posição X', 0, 1, 0.5], ['cy', 'Posição Y', 0, 1, 0.5], ...(mk.shape === 'linear' ? [] : mk.shape === 'espelho' ? [['h', 'Largura', 0.02, 1, 0.35]] : [['w', 'Largura', 0.05, 1.5, 0.6], ['h', 'Altura', 0.05, 1.5, 0.6]]), ['rot', 'Giro', -180, 180, 0], ['feather', 'Suavizar', 0, 1, 0.08], ...(mk.shape === 'retangulo' ? [['round', 'Cantos', 0, 1, 0.15]] : [])];
+                                return (
+                                  <>
+                                    {rows.map(([k, label, min, max, def]) => (
+                                      <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: C.muted, marginTop: 6 }}>
+                                        <span style={{ width: 62 }}>{label}</span>
+                                        <input type="range" data-mask-field={k} min={min} max={max} step={k === 'rot' ? 1 : 0.01} value={mk[k]} onChange={(e) => set({ [k]: Number(e.target.value) })} onDoubleClick={() => set({ [k]: def })} style={{ flex: 1 }} />
+                                        <span style={{ width: 38, textAlign: 'right' }}>{k === 'rot' ? `${Math.round(mk[k])}°` : Math.round(mk[k] * 100)}</span>
+                                      </label>
+                                    ))}
+                                    <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                                      <button data-mask-invert onClick={() => set({ invert: !mk.invert })} style={framingTab(mk.invert)}>Inverter máscara</button>
+                                      <button onClick={() => updateMedia(m.key, { mask: null })} style={framingTab(false)}>Tirar</button>
+                                    </div>
+                                  </>
+                                );
+                              })()}
                             </details>
                             {catalog?.layerAnimations && (
                               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 8 }}>
@@ -12081,7 +12260,27 @@ function ChromaKeyDefs() {
   );
 }
 /** Ajustes da camada na prévia (a mesma ideia do eq/hflip do render). */
-function layerCss(m) {
+// Imagem da máscara para a prévia (as mesmas contas do render, em baixa resolução), em cache.
+const maskUrlCache = new Map();
+function maskDataUrl(mask, wOverH) {
+  const key = `${JSON.stringify(mask)}|${wOverH.toFixed(3)}`;
+  if (maskUrlCache.has(key)) return maskUrlCache.get(key);
+  const H = 160;
+  const W = Math.max(8, Math.min(480, Math.round(H * wOverH)));
+  const grid = maskGrid(mask, W, H);
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(W, H);
+  for (let i = 0; i < grid.length; i++) { img.data[i * 4] = 255; img.data[i * 4 + 1] = 255; img.data[i * 4 + 2] = 255; img.data[i * 4 + 3] = grid[i]; }
+  ctx.putImageData(img, 0, 0);
+  const url = c.toDataURL('image/png');
+  if (maskUrlCache.size > 60) maskUrlCache.delete(maskUrlCache.keys().next().value);
+  maskUrlCache.set(key, url);
+  return url;
+}
+function layerCss(m, wOverH = 9 / 16) {
   const b = Number(m.bright || 0);
   const c = Number(m.contrast ?? 1);
   const s = Number(m.sat ?? 1);
@@ -12095,7 +12294,10 @@ function layerCss(m) {
   const cr = m.crop || null;
   const crop = cr && (cr.l || cr.t || cr.r || cr.b)
     ? { clipPath: `inset(${(cr.t || 0) * 100}% ${(cr.r || 0) * 100}% ${(cr.b || 0) * 100}% ${(cr.l || 0) * 100}%)` } : {};
-  return { ...(f.length ? { filter: f.join(' ') } : {}), ...(m.flip ? { transform: 'scaleX(-1)' } : {}), ...crop };
+  // Máscara (CapCut): a mesma forma do render, como máscara CSS da camada
+  const mk = !m.tint ? cleanMask(m.mask) : null;
+  const masked = mk ? (() => { const u = `url(${maskDataUrl(mk, wOverH)})`; return { WebkitMaskImage: u, maskImage: u, WebkitMaskSize: '100% 100%', maskSize: '100% 100%', WebkitMaskRepeat: 'no-repeat', maskRepeat: 'no-repeat' }; })() : {};
+  return { ...(f.length ? { filter: f.join(' ') } : {}), ...(m.flip ? { transform: 'scaleX(-1)' } : {}), ...crop, ...masked };
 }
 /** Giro da camada (Propriedades › Rotação), na caixa dela. */
 const layerRot = (m) => (Math.abs(Number(m.rot) || 0) > 0.05 ? { transform: `rotate(${Number(m.rot)}deg)` } : {});
@@ -12232,7 +12434,7 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
     e.preventDefault(); e.stopPropagation(); dragRef.current = { ...d, x0: e.clientX, y0: e.clientY }; document.body.style.userSelect = 'none'; };
   const drawMedia = (m) => {
     if (m.motionScene) return <MotionCanvas key={m.key} m={m} box={box} T={T} />;
-    const adj = layerCss(m);
+    const adj = layerCss(m, m.mode === 'pip' ? 1 / (aspect[m.key] || 0.5625) : box.w / Math.max(1, box.h));
     const el = (style0) => { const style = { ...style0, ...adj }; return (m.kind === 'video'
       ? <SyncedVideo m={m} mainRef={videoRef} style={style} onAspect={(r) => setAspect((a) => (a[m.key] === r ? a : { ...a, [m.key]: r }))} />
       : m.tint
@@ -12525,7 +12727,9 @@ function SyncedVideo({ m, mainRef, style, onAspect }) {
       const main = mainRef?.current;
       if (v && main && v.readyState >= 1) {
         const mm = mRef.current;
-        const raw = Math.max(0, main.currentTime - mm.start + (Number(mm.offset) || 0));
+        // velocidade do clipe (CapCut): anda no arquivo velocidade × mais rápido
+        const sp = cleanSpeed(mm.speed);
+        const raw = Math.max(0, (main.currentTime - mm.start) * sp + (Number(mm.offset) || 0));
         // fundo animado em loop: volta ao começo a cada volta
         const target = mm.loop && Number.isFinite(v.duration) && v.duration > 0 ? raw % v.duration : raw;
         const vol = Math.max(0, Math.min(1, mm.volume ?? 1));
@@ -12536,7 +12740,8 @@ function SyncedVideo({ m, mainRef, style, onAspect }) {
           if (!v.paused) v.pause();
           if (Math.abs(v.currentTime - target) > 0.04 && !v.seeking) v.currentTime = target;
         } else {
-          if (v.playbackRate !== main.playbackRate) v.playbackRate = main.playbackRate;
+          const rate = Math.max(0.0625, Math.min(16, main.playbackRate * sp));
+          if (Math.abs(v.playbackRate - rate) > 0.001) v.playbackRate = rate;
           if (Math.abs(v.currentTime - target) > 0.3 && !v.seeking) v.currentTime = target;
           if (v.paused && !v.ended) v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
         }

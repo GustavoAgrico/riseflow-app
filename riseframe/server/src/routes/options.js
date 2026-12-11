@@ -146,6 +146,7 @@ optionsRouter.get('/options', async (_req, res) => {
       soundEffects: false,
       sfxIntensity: 'medio',
       sfxReal: false,
+      stabilize: '',
       captions: true,
       captionTemplate: 'clean',
       captionColor: 'white',

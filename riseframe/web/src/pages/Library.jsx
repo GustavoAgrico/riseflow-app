@@ -9,7 +9,7 @@ import { adminDownloadShowcase, adminRemoveShowcase, adminSetShowcase, adminShow
 const MODE_LABEL = { auto: 'Automático', render: 'Timeline', clips: 'Clipes curtos', transcribe: 'Transcrição' };
 const fmtDate = (ms) => new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' });
 
-export default function Library({ onNewVideo, onOpen }) {
+export default function Library({ onNewVideo, onOpen, onReuse }) {
   const [jobs, setJobs] = useState(() => listJobs(true));
   const [filter, setFilter] = useState('all');
   // Admin: escolher um vídeo editado como demonstração "antes e depois" da página inicial.
@@ -101,6 +101,7 @@ export default function Library({ onNewVideo, onOpen }) {
                 key={j.id}
                 job={j}
                 onOpen={onOpen}
+                onReuse={onReuse}
                 extra={admin && j.downloadUrl && ['auto', 'render'].includes(j.mode) ? (
                   <button onClick={() => useAsDemo(j)} title="Usar como demonstração na página inicial" disabled={show?.building}
                     style={{ width: 34, height: 34, borderRadius: 10, border: `1px solid ${C.border}`, background: 'transparent', display: 'grid', placeItems: 'center', color: C.orangeSoft, cursor: show?.building ? 'wait' : 'pointer', flexShrink: 0 }}>

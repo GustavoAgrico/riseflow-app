@@ -474,11 +474,12 @@ export default function Root() {
             onLibrary={() => go('library')}
             onTemplates={() => go('templates')}
             onOpen={(j) => go('editor', { reopen: j })}
+            onReuse={(job, file) => go('editor', { reuse: { job, file, at: Date.now() } })}
             onFormat={(id) => go('editor', { format: id })}
           />
         )}
         {view === 'rendering' && <Rendering onLibrary={() => go('library')} />}
-        {view === 'library' && <Library onNewVideo={() => go('editor')} onOpen={(j) => go('editor', { reopen: j })} />}
+        {view === 'library' && <Library onNewVideo={() => go('editor')} onOpen={(j) => go('editor', { reopen: j })} onReuse={(job, file) => go('editor', { reuse: { job, file, at: Date.now() } })} />}
         {view === 'templates' && <Templates onUse={(t) => go('editor', { template: t })} onNewVideo={() => go('editor')} />}
         {view === 'brand' && <BrandKit onNewVideo={() => go('editor')} />}
         {view === 'flow' && <EditFlow onNewVideo={() => go('editor')} />}
@@ -486,11 +487,12 @@ export default function Root() {
         {view === 'plans' && <Plans user={user} checkOnOpen={billingReturn} />}
         {view === 'editor' && (
           <Editor
-            key={typeof editorIntent === 'string' ? editorIntent : editorIntent?.template?.id || editorIntent?.reopen?.sourceId || editorIntent?.reopen?.id || editorIntent?.format || 'new'}
+            key={typeof editorIntent === 'string' ? editorIntent : editorIntent?.reuse ? `reuse-${editorIntent.reuse.at}` : editorIntent?.template?.id || editorIntent?.reopen?.sourceId || editorIntent?.reopen?.id || editorIntent?.format || 'new'}
             embedded
             intent={typeof editorIntent === 'string' ? editorIntent : null}
             template={editorIntent?.template || (editorIntent?.format ? { id: editorIntent.format, format: editorIntent.format } : null)}
             reopen={editorIntent?.reopen || null}
+            reuse={editorIntent?.reuse || null}
             onSettings={() => go('settings')}
             onHome={() => go('dashboard')}
           />
