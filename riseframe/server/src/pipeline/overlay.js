@@ -216,11 +216,12 @@ export function visualLayerParts(vis, { W, H, fps, dur }) {
     }
     // Máscara (círculo, retângulo, coração, estrela, linear, espelho): a imagem da máscara
     // (cinza, do tamanho da camada) multiplica o alfa da camada — combina com chroma e recorte.
-    if (cleanMask(m.mask) && Number.isInteger(m._maskIdx)) {
-      parts.push(`${chain},format=rgba,split[ma${i}][mb${i}]`);
-      parts.push(`[${m._maskIdx}:v]format=gray[mk${i}]`);
-      parts.push(`[mk${i}][mb${i}]scale2ref=iw:ih[mks${i}][mbr${i}]`);
-      parts.push(`[mbr${i}]alphaextract[aa${i}]`);
+    if (cleanMask(m.mask) && Number.isInteger(m._maskIdx) && m._maskH) {
+      // Tamanho fixo nos dois lados (sem scale2ref: ele trava o FFmpeg de vez em quando).
+      const sz = `${w0}:${h0 || m._maskH}`;
+      parts.push(`${chain},scale=${sz},format=rgba,split[ma${i}][mb${i}]`);
+      parts.push(`[${m._maskIdx}:v]format=gray,scale=${sz}[mks${i}]`);
+      parts.push(`[mb${i}]alphaextract[aa${i}]`);
       parts.push(`[mks${i}][aa${i}]blend=all_mode=multiply[am${i}]`);
       parts.push(`[ma${i}][am${i}]alphamerge[mm${i}]`);
       chain = `[mm${i}]null`;
@@ -443,7 +444,8 @@ export async function applyUserMedia(input, work, meta, options, onProgress = ()
     if (!mask) continue;
     const lw = m.mode === 'pip' ? Math.max(2, Math.round((W * clamp(m.scale, 0.05, 3, 0.4)) / 2) * 2) : W;
     const lh = m.mode === 'pip' ? Math.max(2, Math.round(lw * (m._aspect || 9 / 16))) : H;
-    // grade com no máximo ~1 megapixel (a borda suave não precisa de mais; o scale2ref ajusta)
+    m._maskH = lh;
+    // grade com no máximo ~1 megapixel (a borda suave não precisa de mais; o scale ajusta)
     const k = Math.min(1, Math.sqrt(1_000_000 / (lw * lh)));
     const gw = Math.max(2, Math.round(lw * k));
     const gh = Math.max(2, Math.round(lh * k));

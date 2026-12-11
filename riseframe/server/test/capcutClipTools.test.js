@@ -72,6 +72,11 @@ test('render: máscara em círculo mostra a camada no centro e o vídeo principa
     const r2 = await applyUserMedia(base, path.join(dir), meta, { userMedia: [{ file: layer, kind: 'video', start: 0, duration: 2, mode: 'cover', mask: { shape: 'estrela', w: 0.6, h: 0.8, feather: 0, invert: true }, muted: true }] });
     assert.ok(near(pixel(r2.output, 1, 158, 118), [0, 0, 255]), 'estrela invertida: centro mostra o principal');
     assert.ok(near(pixel(r2.output, 1, 4, 4), [255, 0, 0]), 'estrela invertida: canto mostra a camada');
+    // camada pequena (PiP) com máscara: mesmo tamanho dos dois lados, sem travar o FFmpeg
+    const r3 = await applyUserMedia(base, dir, meta, { userMedia: [{ file: layer, kind: 'video', start: 0, duration: 2, mode: 'pip', scale: 0.5, cx: 0.5, cy: 0.5, mask: { shape: 'circulo', w: 0.8, h: 0.8, feather: 0 }, muted: true }] });
+    assert.ok(r3.applied);
+    assert.ok(near(pixel(r3.output, 1, 158, 118), [255, 0, 0]), `pip: centro vermelho ${pixel(r3.output, 1, 158, 118)}`);
+    assert.ok(near(pixel(r3.output, 1, 4, 4), [0, 0, 255]), 'pip: canto do vídeo principal');
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

@@ -139,6 +139,10 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   sem motion (com motion, bate nas cenas).
 - "Revisar na timeline antes": o editor já abre com a trilha escolhida (gerada ou do acervo pelo
   clima), depois do motion/VSL para bater nas cenas; sons reais e estabilização também seguem.
+- **Correção da máscara no render**: o `scale2ref` (ajustar a máscara ao tamanho da camada)
+  travava o FFmpeg em ~1 de cada 6 renders e segurou a publicação. Agora a camada e a máscara
+  ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
+  Teste novo: máscara numa camada pequena (PiP).
 
 ## Ideias para depois — feitas na v1.115
 
