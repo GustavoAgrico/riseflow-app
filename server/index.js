@@ -311,7 +311,8 @@ app.use('/api/access-requests', accessRequestsRoutes.publicRouter)
 
 // Telegram e Meta: injetam Socket.io + a mesma cadeia IA→funis do WhatsApp.
 const incomingHandler = ({ jid, text, pushName, fromMe, userId }) =>
-  aiRespond({ jid, text, pushName, fromMe, userId })
+  require('./schedulingAgent/agent').onIncoming({ jid, text, pushName, fromMe, userId })
+    .then((booked) => (booked ? true : aiRespond({ jid, text, pushName, fromMe, userId })))
     .then((handled) => (handled ? null : handleIncomingMessage({ jid, text, pushName, fromMe, userId })))
 telegram.init({ socketIo: io, incomingHandler })
 metaClient.init({ socketIo: io, incomingHandler })
@@ -365,6 +366,7 @@ app.use('/api/agents', auth, agentsRoutes)
 app.use('/api/approvals', auth, approvalsRoutes)
 app.use('/api/sales-pilot', auth, salesPilotRoutes)
 app.use('/api/lead-agent', auth, leadAgentRoutes)
+app.use('/api/scheduling-agent', auth, require('./routes/schedulingAgent'))
 app.use('/api/comment-dm', auth, commentDmRoutes)
 app.use('/api/lgpd', auth, lgpdRoutes)
 app.use('/api/routing', auth, routingRoutes)
@@ -423,6 +425,7 @@ server.listen(PORT, () => {
     require('./insights/memory').start()      // análise de conversas + memória do cliente
     require('./crm/automations').start()      // gatilhos do CRM (fila em crm_automation_runs)
     require('./leadAgent/agent').start()      // agente de qualificação e follow-up (ciclo de 5 min)
+    require('./schedulingAgent/agent').start() // agente de agendamento: lembretes da véspera
     aiCallQueue.start()
     agentsWorker.start()
   }

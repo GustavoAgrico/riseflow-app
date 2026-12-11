@@ -3,7 +3,7 @@ import { useLocation, Link } from 'react-router-dom'
 import {
   LayoutDashboard, GitBranch, Users, ContactRound, Plug, Zap, MessageSquare,
   BarChart3, PieChart, Settings, ChevronLeft, ChevronRight, ChevronDown, Search,
-  Crown, Filter, Megaphone, Calendar, CalendarCheck, UserCog, FileText, ClipboardList, Bot, Sparkles, Receipt, PhoneCall, Activity, TrendingUp, Target, FolderKanban, Building2, MessageCircleHeart, ShieldCheck, Star,
+  Crown, Filter, Megaphone, Calendar, CalendarCheck, UserCog, FileText, ClipboardList, Bot, Sparkles, Receipt, PhoneCall, Activity, TrendingUp, Target, FolderKanban, Building2, MessageCircleHeart, ShieldCheck, Star, CalendarClock,
 } from 'lucide-react'
 import { useApp } from '@context/AppContext'
 import { useAuth } from '@context/AuthContext'
@@ -12,7 +12,7 @@ import { NAV_GROUPS, NAV_DEFAULT_OPEN, NAV_ITEMS } from '@constants/config'
 import { pageFav, favIcon, favKey, visibleFavs } from '@lib/favorites'
 import clsx from 'clsx'
 
-const ICONS = { LayoutDashboard, GitBranch, Users, ContactRound, Plug, Zap, MessageSquare, BarChart3, PieChart, Settings, Filter, Megaphone, Calendar, CalendarCheck, UserCog, FileText, ClipboardList, Crown, Bot, Sparkles, Receipt, PhoneCall, Activity, TrendingUp, Target, Search, FolderKanban, Building2, MessageCircleHeart, ShieldCheck, Star }
+const ICONS = { LayoutDashboard, GitBranch, Users, ContactRound, Plug, Zap, MessageSquare, BarChart3, PieChart, Settings, Filter, Megaphone, Calendar, CalendarCheck, UserCog, FileText, ClipboardList, Crown, Bot, Sparkles, Receipt, PhoneCall, Activity, TrendingUp, Target, Search, FolderKanban, Building2, MessageCircleHeart, ShieldCheck, Star, CalendarClock }
 
 const getInitials = (name = '') =>
   name.split(' ').slice(0, 2).map(w => w[0] ?? '').join('').toUpperCase() || 'U'
