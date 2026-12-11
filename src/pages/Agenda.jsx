@@ -243,8 +243,10 @@ export const Agenda = () => {
     if (isDemoMode) { setMoveNote({ text: undoing ? 'Desfeito.' : movedText(e, to), undo }); return }
     const req = moveRequest(e, to)
     try {
-      await api.patch(req.url, req.body)
-      setMoveNote({ text: undoing ? 'Desfeito.' : movedText(e, to), undo })
+      const { data } = await api.patch(req.url, req.body)
+      const n = data?.client_notice
+      const aviso = n?.notified ? ' Cliente avisado no WhatsApp.' : n?.reason && n.reason !== 'sem mudança de horário' ? ` Cliente não foi avisado: ${n.reason}.` : ''
+      setMoveNote({ text: (undoing ? 'Desfeito.' : movedText(e, to)) + aviso, undo })
     } catch (err) {
       setEvents(list => applyMove(list, e.id, from))
       setMoveNote({ error: true, text: err?.response?.data?.error || 'Não foi possível remarcar. Tente de novo.' })

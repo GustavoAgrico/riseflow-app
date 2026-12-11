@@ -55,6 +55,9 @@ router.patch('/:id', guard, async (req, res) => {
     const userId = req.user.sub
     const fields = { ...req.body }
     delete fields.user_id
+    const notify = fields.notify_client !== false
+    delete fields.notify_client
+    const { data: before } = await supabase.from('meetings').select('*').eq('id', req.params.id).eq('user_id', userId).maybeSingle()
     const { data, error } = await supabase
       .from('meetings')
       .update(fields)
@@ -64,7 +67,10 @@ router.patch('/:id', guard, async (req, res) => {
       .single()
     if (error) throw error
     require('../googleCalendar').kick(userId)
-    res.json(data)
+    // Remarcou: avisa o cliente no WhatsApp com o novo horário.
+    let client_notice = null
+    if (notify && before) client_notice = await require('../schedulingAgent/reschedule').notifyReschedule(userId, before, data).catch(() => null)
+    res.json({ ...data, client_notice })
   } catch (e) {
     res.status(500).json({ error: e.message })
   }
