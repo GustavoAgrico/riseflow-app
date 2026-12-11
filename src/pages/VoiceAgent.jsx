@@ -10,6 +10,8 @@ import { useUndoToast } from '@components/UndoToast'
 import api from '@services/api'
 import socket from '@services/socket'
 import { useAuth } from '@context/AuthContext'
+import AgentTemplates from '@components/Agents/AgentTemplates'
+import { GUIDE_PLACEHOLDER } from '@constants/agentTemplates'
 
 const F = "'DM Sans', sans-serif"
 const C = { card: 'var(--card)', bd: 'var(--border)', tx: 'var(--ink-1)', mut: 'var(--ink-3)', org: '#FF6B35', pur: '#7C3AED', green: '#22C55E', red: '#EF4444', yellow: '#EAB308', cyan: '#22D3EE' }
@@ -128,6 +130,7 @@ function makePlayer() {
 function ConfigForm({ cfg, set, voices, schedulingReady, onSave, saving }) {
   return (
     <div style={{ display: 'grid', gap: 14 }}>
+      <AgentTemplates target="ligacao" cfg={cfg} onApply={set} />
       <Card>
         <Title icon={Bot} hint="Como o agente se apresenta. Ele sempre diz que é uma assistente virtual.">Quem liga</Title>
         <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
@@ -140,7 +143,7 @@ function ConfigForm({ cfg, set, voices, schedulingReady, onSave, saving }) {
           </Field>
         </div>
         <Field l="Sobre a empresa e a oferta (o que o agente pode contar na ligação)" style={{ marginTop: 10 }}>
-          <textarea style={{ ...inputStyle, minHeight: 70, resize: 'vertical' }} value={cfg.pitch} onChange={e => set({ pitch: e.target.value })} placeholder="Ex.: clínica de estética no centro; avaliação gratuita em dezembro." />
+          <textarea style={{ ...inputStyle, minHeight: 150, resize: 'vertical' }} value={cfg.pitch} onChange={e => set({ pitch: e.target.value })} placeholder={GUIDE_PLACEHOLDER} />
         </Field>
         <Field l="O que descobrir ao qualificar (uma pergunta por linha; vazio = perguntas do seu nicho)" style={{ marginTop: 10 }}>
           <textarea style={{ ...inputStyle, minHeight: 70, resize: 'vertical' }} value={cfg.questions} onChange={e => set({ questions: e.target.value })} placeholder={'Qual tratamento procura?\nPara quando?'} />

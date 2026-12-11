@@ -10,6 +10,8 @@ import { Segmented } from '@components/motion'
 import { useUndoToast } from '@components/UndoToast'
 import api from '@services/api'
 import { useAuth } from '@context/AuthContext'
+import AgentTemplates from '@components/Agents/AgentTemplates'
+import { GUIDE_PLACEHOLDER } from '@constants/agentTemplates'
 
 const F = "'DM Sans', sans-serif"
 const C = { card: 'var(--card)', bd: 'var(--border)', tx: 'var(--ink-1)', mut: 'var(--ink-3)', org: '#FF6B35', pur: '#7C3AED', green: '#22C55E', red: '#EF4444', yellow: '#EAB308', cyan: '#22D3EE' }
@@ -92,6 +94,7 @@ function ConfigForm({ cfg, setCfg, onSave, saving, defaultReminder }) {
 
   return (
     <div style={{ display: 'grid', gap: 14 }}>
+      <AgentTemplates target="whatsapp" cfg={cfg} onApply={set} />
       <Card>
         <Title icon={Bot} hint="Como o agente se apresenta no WhatsApp.">Negócio</Title>
         <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
@@ -159,8 +162,8 @@ function ConfigForm({ cfg, setCfg, onSave, saving, defaultReminder }) {
           <Field l="Endereço"><input style={inputStyle} value={cfg.address} onChange={e => set({ address: e.target.value })} placeholder="Rua das Flores, 100 — Centro" /></Field>
           <Field l="Link do mapa"><input style={inputStyle} value={cfg.maps_url} onChange={e => set({ maps_url: e.target.value })} placeholder="https://maps.app.goo.gl/…" /></Field>
         </div>
-        <Field l="Informações que o agente pode passar (pagamento, estacionamento, preparo…)" style={{ marginTop: 10 }}>
-          <textarea style={{ ...inputStyle, minHeight: 70, resize: 'vertical' }} value={cfg.extra_info} onChange={e => set({ extra_info: e.target.value })} />
+        <Field l="Sobre a empresa e informações que o agente pode passar (o que faz, para quem, diferenciais, pagamento…)" style={{ marginTop: 10 }}>
+          <textarea style={{ ...inputStyle, minHeight: 150, resize: 'vertical' }} value={cfg.extra_info} onChange={e => set({ extra_info: e.target.value })} placeholder={GUIDE_PLACEHOLDER} />
         </Field>
         <Field l="Assuntos a mais que vão direto para a equipe (além de saúde, preço fora da lista, remarcar/cancelar e reclamação)" style={{ marginTop: 10 }}>
           <textarea style={{ ...inputStyle, minHeight: 50, resize: 'vertical' }} value={cfg.handoff_extra} onChange={e => set({ handoff_extra: e.target.value })} placeholder="ex.: convênio, orçamento de pacote" />
