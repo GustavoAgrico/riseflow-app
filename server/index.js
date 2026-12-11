@@ -312,6 +312,9 @@ app.use('/api/calendar', calendarRoutes.feedRouter)
 // Aprovar/recusar solicitação de plano — PÚBLICO, autenticado pelo token do link.
 app.use('/api/access-requests', accessRequestsRoutes.publicRouter)
 
+// Escritório virtual (Habblaud): pareamento da ponte é público; os eventos usam a chave da ponte (ver routes/office.js).
+app.use('/api/office', require('./routes/office'))
+
 // Telegram e Meta: injetam Socket.io + a mesma cadeia IA→funis do WhatsApp.
 const incomingHandler = ({ jid, text, pushName, fromMe, userId }) =>
   require('./schedulingAgent/agent').onIncoming({ jid, text, pushName, fromMe, userId })

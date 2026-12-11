@@ -452,6 +452,8 @@ async function answer({ userId, jid, pushName, items, since }, deps) {
   }
 
   const history = await deps.history(userId, phone, since)
+  const office = require('../office/feed')
+  office.track(userId, 'agendamento', 'prompt', { text: `Mensagem de ${office.firstName(pushName) || 'cliente'} no WhatsApp` })
 
   try {
     const r = await runAgent({ config, userId, phone, pushName, history, latest: parts.join('\n'), keys, send }, { runChain: deps.runChain })
@@ -459,12 +461,22 @@ async function answer({ userId, jid, pushName, items, since }, deps) {
     bump(`${userId}:${phone}`)
     const done = r.actions.filter(a => a.tool !== 'ver_horarios_livres').map(a => a.tool)
     console.log(`[agendamento] respondeu ${phone} via ${r.provider}${done.length ? ` · ${done.join(', ')}` : ''}`)
+    for (const t of done) office.track(userId, 'agendamento', 'activity', { kind: 'write', text: TOOL_LABEL[t] || t })
+    office.track(userId, 'agendamento', 'activity', { kind: 'respond', text: `Respondeu ${office.firstName(pushName) || 'cliente'}` })
+    office.track(userId, 'agendamento', 'idle')
   } catch (e) {
     console.error('[agendamento] turno falhou:', e?.message || e)
+    office.track(userId, 'agendamento', 'activity', { kind: 'error', text: 'A IA não respondeu' })
+    office.track(userId, 'agendamento', 'idle')
     if (e?.name === 'NoProviderError' || e?.name === 'KeysRejectedError') {
       notify(userId, 'Agente de agendamento sem IA', 'Nenhuma chave de IA funcionou. Confira em Configurações → API & Webhooks.', '/settings')
     }
   }
+}
+
+const TOOL_LABEL = {
+  marcar_horario: 'Marcou um horário na agenda', remarcar_horario: 'Remarcou um horário', cancelar_horario: 'Cancelou um horário',
+  enviar_localizacao: 'Mandou a localização', chamar_atendente: 'Chamou um atendente humano',
 }
 
 // ── Teste na tela (sem WhatsApp) ──────────────────────────────────────────────

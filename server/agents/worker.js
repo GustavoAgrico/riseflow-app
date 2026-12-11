@@ -5,6 +5,7 @@
 // Cada chamada de ferramenta fica no log com chave por item da fila: a retentativa reaproveita
 // o resultado em vez de repetir a ação. Liga só onde ENGINES_ENABLED != 'false'.
 const crypto = require('crypto')
+const office = require('../office/feed')
 const { supabase, isConfigured } = require('../supabaseClient')
 const { emitToUser } = require('../realtime')
 const service = require('./service')
@@ -79,6 +80,7 @@ async function buildToolkit(job, agent) {
       return data?.payload?.result || null
     },
     logEvent: async ({ callKey, ...payload }) => {
+      office.track(job.user_id, `equipe:${agent.id}`, 'activity', { kind: 'run', text: `Usando ${payload.tool || payload.name || 'uma ferramenta'}` })
       await supabase.from('agent_events').insert({
         user_id: job.user_id, agent_id: job.agent_id, thread_id: job.thread_id, type: 'tool_call',
         payload, idempotency_key: callKeyOf(job, callKey),
@@ -93,6 +95,7 @@ async function processJob(job) {
   try {
     const agent = await service.getAgent(job.user_id, job.agent_id)
     if (!agent) throw Object.assign(new Error('Agente não existe mais.'), { retryable: false })
+    office.track(job.user_id, `equipe:${agent.id}`, 'prompt', { text: 'Novo pedido no chat', title: `${agent.name} · ${agent.role || agent.kind}` })
     const [history, keys] = await Promise.all([
       service.historyForModel(job.user_id, job.thread_id),
       service.getAiKeys(job.user_id),
@@ -101,8 +104,11 @@ async function processJob(job) {
     const result = await runTurn({ agent, history, keys, toolkit, pageNote: pageContext.pageNote(job.user_id) })
     await complete(job, result.authorKind, result.text, result.run)
     await setStatus(job, result.approvals?.length ? 'waiting_approval' : 'idle')
+    office.track(job.user_id, `equipe:${agent.id}`, result.approvals?.length ? 'waiting' : 'idle', { text: result.approvals?.length ? 'aprovar uma ação no CRM' : undefined })
   } catch (e) {
     console.warn('[agents] turno falhou', job.id, e?.message)
+    office.track(job.user_id, `equipe:${job.agent_id}`, 'activity', { kind: 'error', text: 'Não consegui responder agora' })
+    office.track(job.user_id, `equipe:${job.agent_id}`, 'idle')
     await fail(job, e).catch(err => console.error('[agents] falha ao registrar erro', job.id, err?.message))
   }
 }

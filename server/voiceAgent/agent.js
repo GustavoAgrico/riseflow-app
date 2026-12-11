@@ -9,6 +9,13 @@ const slots = require('../schedulingAgent/slots')
 const { openLiveWithFallback, VOICES } = require('./live')
 
 const PURPOSES = ['qualificar', 'confirmar', 'reativar']
+const office = require('../office/feed')
+const OFFICE_PURPOSE = { qualificar: 'qualificar', confirmar: 'confirmar horário', reativar: 'reativar' }
+const OFFICE_TOOL = {
+  ver_horarios_livres: 'Olhando a agenda', marcar_horario: 'Marcando um horário', confirmar_presenca: 'Confirmando presença',
+  remarcar_horario: 'Remarcando', cancelar_horario: 'Cancelando um horário', chamar_atendente: 'Chamando um atendente',
+  registrar_resultado: 'Anotando o resultado', encerrar_ligacao: 'Se despedindo',
+}
 const OUTCOMES = ['agendado', 'confirmado', 'remarcado', 'cancelado', 'interessado', 'sem_interesse', 'retornar', 'nao_ligar', 'caixa_postal', 'numero_errado']
 const DAYS = ['1-5', '1-6', '0-6']
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -309,6 +316,9 @@ async function startCall({ userId, purpose, target = {}, transport, sandbox = fa
     state.ended = true
     state.endReason = reason
     timers.forEach(clearTimeout)
+    const r = state.result || {}
+    office.track(userId, 'ligacao', 'activity', { kind: 'done', text: `Ligação encerrada${r.resultado ? `: ${String(r.resultado).replace(/_/g, ' ')}` : ''}` })
+    office.track(userId, 'ligacao', 'idle')
     flush()
     try { session?.close() } catch { /* já fechou */ }
     try { transport.hangup?.() } catch { /* já desligou */ }
@@ -323,6 +333,9 @@ async function startCall({ userId, purpose, target = {}, transport, sandbox = fa
     timers.push(setTimeout(() => end('agente'), playing + 700))
   }
 
+  office.track(userId, 'ligacao', 'prompt', {
+    text: `${sandbox ? 'Ligação de teste' : 'Ligação'} para ${office.firstName(target.name) || 'cliente'} (${OFFICE_PURPOSE[purpose] || purpose})`,
+  })
   session = await deps.openLive({
     apiKey: keys.gemini_key, model: cfg.model, voice: cfg.voice, system, tools: toolkit.tools,
     handlers: {
@@ -343,6 +356,7 @@ async function startCall({ userId, purpose, target = {}, transport, sandbox = fa
       async onToolCall(calls) {
         const responses = []
         for (const c of calls) {
+          office.track(userId, 'ligacao', 'activity', { kind: c.name === 'ver_horarios_livres' ? 'read' : 'write', text: OFFICE_TOOL[c.name] || c.name })
           const out = await toolkit.execute(c.name, c.args || {})
           transport.onAction?.({ tool: c.name, ok: !out?.erro && out?.ok !== false })
           responses.push({ id: c.id, name: c.name, response: out })

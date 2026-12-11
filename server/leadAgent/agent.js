@@ -201,6 +201,14 @@ async function onInbound({ userId, phone, name, text, channel = 'whatsapp' }) {
       .eq('user_id', userId).eq('contact_phone', phone).eq('status', 'pending')
     if (status === 'qualified' && !prev?.qualified_at) await onQualified(userId, lead, playbook, s)
     emitToUser(userId, 'lead_agent', { lead })
+    const office = require('../office/feed')
+    const who = office.firstName(row.contact_name) || 'lead'
+    office.track(userId, 'qualificacao', 'prompt', { text: `Lendo a resposta de ${who}` })
+    office.track(userId, 'qualificacao', 'activity', {
+      kind: status === 'qualified' ? 'done' : 'plan',
+      text: status === 'qualified' ? `${who} qualificado (nota ${ev.score})` : status === 'disqualified' ? `${who} desqualificado` : `Qualificando ${who} (nota ${ev.score})`,
+    })
+    office.track(userId, 'qualificacao', 'idle')
     return lead
   } catch (e) {
     if (!e?.missing) console.warn('[agente-leads] recebimento:', e?.message ?? e)
