@@ -157,7 +157,8 @@ describe('ligação (sessão)', () => {
 
     await h.onToolCall([{ id: '1', name: 'registrar_resultado', args: { resultado: 'sem_interesse', nota: 20, resumo: 'Não quer voltar agora.' } }])
     await h.onToolCall([{ id: '2', name: 'encerrar_ligacao', args: {} }])
-    expect(live.sent.tools.map(r => r[0].name)).toEqual(['registrar_resultado', 'encerrar_ligacao'])
+    // O encerrar não é respondido enquanto a despedida chega (a resposta faria o modelo se despedir de novo).
+    expect(live.sent.tools.map(r => r[0].name)).toEqual(['registrar_resultado'])
     h.onAudio(Buffer.alloc(48 * 500)) // despedida de 500 ms
     h.onAgentText('Até logo!')
     h.onTurnComplete()
@@ -188,6 +189,23 @@ describe('ligação (sessão)', () => {
     expect(transport.hangup).toHaveBeenCalled()
     const state = await call.done
     expect(state.transcript.map(l => l.message)).toEqual(['Combinado, Carla! Até mais!'])
+    vi.useRealTimers()
+  })
+
+  it('encerrar sem ter falado nada: depois de 3 s libera a resposta para o modelo se despedir', async () => {
+    vi.useFakeTimers()
+    const live = fakeLive()
+    const transport = { play: vi.fn(), clear: vi.fn(), hangup: vi.fn() }
+    const call = await A.startCall({ userId: 'u1', purpose: 'qualificar', target: { name: 'Carla' }, transport, sandbox: true }, deps(live))
+    const h = live.h()
+    await h.onToolCall([{ id: '9', name: 'encerrar_ligacao', args: {} }])
+    expect(live.sent.tools).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(3100)
+    expect(live.sent.tools.map(r => r[0].name)).toEqual(['encerrar_ligacao'])
+    h.onAudio(Buffer.alloc(48 * 1000)); h.onAgentText('Até mais!'); h.onTurnComplete()
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(transport.hangup).toHaveBeenCalled()
+    await call.done
     vi.useRealTimers()
   })
 

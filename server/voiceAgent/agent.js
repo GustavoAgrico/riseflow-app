@@ -332,6 +332,17 @@ async function startCall({ userId, purpose, target = {}, transport, sandbox = fa
     const playing = state.firstAudioAt ? Math.max(0, state.audioMsTurn - (Date.now() - state.firstAudioAt)) : 0
     timers.push(setTimeout(() => end('agente'), playing + 700))
   }
+  // Pedido para encerrar sem devolver a resposta: o modelo não gera outra fala (era a despedida repetida).
+  // Desliga quando o áudio da despedida parar de chegar; se ele ainda não falou nada, libera a resposta.
+  let closeTimer = null
+  let pendingEnd = null
+  const armClose = (ms) => { clearTimeout(closeTimer); closeTimer = setTimeout(onQuiet, ms); timers.push(closeTimer) }
+  function onQuiet() {
+    if (state.ended) return
+    if (state.segAudioMs > 300) return hangupAfterSpeech()
+    if (pendingEnd) { const r = pendingEnd; pendingEnd = null; state.segAudioMs = 0; session.respondTools([r]); armClose(6000); return }
+    hangupAfterSpeech()
+  }
 
   office.track(userId, 'ligacao', 'prompt', {
     text: `${sandbox ? 'Ligação de teste' : 'Ligação'} para ${office.firstName(target.name) || 'cliente'} (${OFFICE_PURPOSE[purpose] || purpose})`,
@@ -344,6 +355,7 @@ async function startCall({ userId, purpose, target = {}, transport, sandbox = fa
         if (!state.firstAudioAt) state.firstAudioAt = Date.now()
         state.audioMsTurn += buf.length / 48 // 24 kHz × 2 bytes = 48 bytes por ms
         state.segAudioMs += buf.length / 48 // fala desde a última resposta de ferramenta
+        if (state.ending) armClose(1200)
         transport.play(buf)
       },
       onInterrupted() { transport.clear?.(); state.firstAudioAt = 0; state.audioMsTurn = 0 },
@@ -361,14 +373,13 @@ async function startCall({ userId, purpose, target = {}, transport, sandbox = fa
           office.track(userId, 'ligacao', 'activity', { kind: c.name === 'ver_horarios_livres' ? 'read' : 'write', text: OFFICE_TOOL[c.name] || c.name })
           const out = await toolkit.execute(c.name, c.args || {})
           transport.onAction?.({ tool: c.name, ok: !out?.erro && out?.ok !== false })
-          // Já se despediu antes de pedir para encerrar: não devolve a resposta (ela faria o modelo falar de novo,
-          // a despedida repetida) e desliga quando o áudio que está tocando acabar.
-          if (c.name === 'encerrar_ligacao' && state.segAudioMs > 800) { hangupNow = true; continue }
+          if (c.name === 'encerrar_ligacao') { hangupNow = true; pendingEnd = { id: c.id, name: c.name, response: out }; continue }
           responses.push({ id: c.id, name: c.name, response: out })
         }
         if (hangupNow) {
           if (responses.length && !state.ended) session.respondTools(responses)
-          if (!state.ended) hangupAfterSpeech()
+          // Já falou a despedida: desliga quando o áudio acabar. Ainda não: espera a fala que costuma vir junto.
+          if (!state.ended) { if (state.segAudioMs > 800) pendingEnd = null; armClose(state.segAudioMs > 800 ? 1200 : 3000) }
           return
         }
         if (!state.ended) session.respondTools(responses)
