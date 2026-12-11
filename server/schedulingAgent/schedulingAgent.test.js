@@ -13,9 +13,9 @@ const CFG = A.normalizeConfig({
 })
 
 describe('agenda: horários livres', () => {
-  it('respeita a antecedência mínima e espalha 2 por dia', () => {
+  it('respeita a antecedência mínima e espalha 2 por dia (manhã e tarde)', () => {
     const free = S.freeSlots(CFG, [], { duration: 60, now: NOW, limit: 4 })
-    expect(free.map(f => `${f.date} ${f.time}`)).toEqual(['2026-12-14 11:00', '2026-12-14 11:30', '2026-12-15 09:00', '2026-12-15 09:30'])
+    expect(free.map(f => `${f.date} ${f.time}`)).toEqual(['2026-12-14 11:00', '2026-12-14 12:00', '2026-12-15 09:00', '2026-12-15 12:00'])
     expect(free[0].label).toBe('segunda, 14/12 às 11:00')
   })
   it('não encosta em outro atendimento (com o intervalo de limpeza)', () => {
@@ -59,7 +59,8 @@ describe('agente: configuração, prompt e lembrete', () => {
   it('prompt tem serviços, regra das 2 opções e saúde só para clínica', () => {
     const p = A.systemPrompt(CFG, { now: NOW, contactName: 'Maria', phone: '5511999990000' })
     expect(p).toMatch(/Limpeza de pele — 60 min — R\$ 180/)
-    expect(p).toMatch(/EXATAMENTE 2 opções/)
+    expect(p).toMatch(/ofereça logo 3 opções/)
+    expect(p).toMatch(/NÃO pergunte antes qual dia ou turno/)
     expect(p).toMatch(/segunda, 14\/12\/2026, 09:00/)
     expect(p).toMatch(/dúvida de saúde/)
     expect(A.systemPrompt({ ...CFG, business_kind: 'salao' }, { now: NOW })).not.toMatch(/dúvida de saúde/)

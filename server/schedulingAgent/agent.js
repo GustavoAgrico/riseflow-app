@@ -103,9 +103,9 @@ ${services}
 EXPEDIENTE: ${slots.hoursText(config)}.${config.closed_dates.length ? ` Fechado também em: ${config.closed_dates.join(', ')}.` : ''}
 ${config.address ? `ENDEREÇO: ${config.address}\n` : ''}${config.extra_info ? `INFORMAÇÕES ÚTEIS:\n${config.extra_info}\n` : ''}
 COMO MARCAR:
-1. Descubra o serviço e a preferência de dia ou turno. Se a cliente não disser, pergunte.
-2. Chame ver_horarios_livres e ofereça EXATAMENTE 2 opções, de preferência em dias ou turnos diferentes. Nunca invente horário: só ofereça o que a ferramenta devolveu.
-3. Quando a cliente escolher, confirme em uma frase: nome completo, serviço, dia e hora. Se não souber o nome completo, peça.
+1. Assim que a cliente mostrar interesse em marcar, chame ver_horarios_livres (com o dia ou turno, se ela já disse) e ofereça logo 3 opções da agenda, nos horários livres mais próximos e em dias ou turnos diferentes. NÃO pergunte antes qual dia ou turno ela prefere: mostre o que está livre. Se só houver um serviço, não pergunte qual serviço. Nunca invente horário: só ofereça o que a ferramenta devolveu.
+2. Se nenhuma opção servir, pergunte o dia ou turno que ela prefere e chame ver_horarios_livres de novo com ele.
+3. Quando a cliente escolher, confirme em uma frase: nome, serviço, dia e hora. Use o nome do WhatsApp ou o que ela disser; o primeiro nome basta, não insista no nome completo.
 4. Só depois de um "sim" chame marcar_horario. Se voltar ocupado, peça desculpas e ofereça 2 novas opções.
 5. Marcado: chame enviar_localizacao e responda com serviço, dia da semana, data e hora, avisando que mandou a localização.
 

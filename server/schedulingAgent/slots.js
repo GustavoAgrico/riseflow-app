@@ -69,16 +69,28 @@ function freeSlots(config, busy, { duration = 60, date = null, period = null, li
   const days = date ? [date] : Array.from({ length: (Number(config.days_ahead) || 30) + 1 }, (_, i) => addDays(t.date, i))
   const band = PERIODS[period] || null
   const out = []
+  // Sem dia nem turno pedidos: por dia, o primeiro livre de manhã e o primeiro à tarde/noite,
+  // para as opções saírem espalhadas (e não 08:00 e 08:30 do mesmo dia).
+  const spread = !date && !band
   for (const d of days) {
     const open = openHours(config, d)
     if (!open) continue
-    let n = 0
-    for (let s = open[0]; s + duration <= open[1] && n < (date ? limit : perDay); s += step) {
+    const day = []
+    for (let s = open[0]; s + duration <= open[1]; s += step) {
       if (band && (s < band[0] || s >= band[1])) continue
       if (!inWindow(config, d, s, now) || !fits(config, busy, d, s, duration)) continue
-      out.push({ date: d, time: fromMin(s), label: labelOf(d, fromMin(s)) })
-      n++
+      day.push(s)
+      if (!spread && day.length >= (date ? limit : perDay)) break
     }
+    let pick = day
+    if (spread) {
+      const am = day.find(s => s < 12 * 60)
+      const pm = day.find(s => s >= 12 * 60)
+      pick = [am, pm].filter(s => s != null)
+      if (pick.length < perDay) pick = [...new Set([...pick, ...day])].sort((a, b) => a - b)
+      pick = pick.slice(0, perDay)
+    }
+    for (const s of pick) out.push({ date: d, time: fromMin(s), label: labelOf(d, fromMin(s)) })
     if (out.length >= limit) break
   }
   return out.slice(0, limit)
