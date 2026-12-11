@@ -782,6 +782,10 @@ export const mediaStatus = (id) => jsonReq('GET', `${BASE}/media/${id}/status`);
 export const searchFreeMusicApi = ({ q = '', mood = '', dur = 30 } = {}) => jsonReq('GET', `${BASE}/music/search?${new URLSearchParams({ q, mood, dur: String(Math.round(dur)) })}`).then((d) => d.tracks || []);
 /** Baixa a faixa escolhida para a biblioteca (devolve a mídia, o crédito e onde ela entra). */
 export const useFreeMusicApi = (id, dur) => jsonReq('POST', `${BASE}/music/use`, { id, dur });
+/** VoiceStudio (app de vozes local): situação e vozes salvas. */
+export const voiceStudioApi = () => jsonReq('GET', `${BASE}/voices/studio`);
+/** Narração com IA pelo VoiceStudio (vai para a biblioteca como áudio). */
+export const generateVoiceApi = (body) => jsonReq('POST', `${BASE}/voices/generate`, body);
 /** Trilha original gerada sob medida (vai para a biblioteca como áudio). */
 export const generateSoundtrack = (body) => jsonReq('POST', `${BASE}/soundtrack`, body);
 export const getMediaLibrary = () => jsonReq('GET', `${BASE}/media/library`).then((d) => d.media || []);

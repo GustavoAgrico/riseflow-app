@@ -32,6 +32,7 @@ import { outputTarget, cleanFitRanges } from '../pipeline/render.js';
 import { brollCandidates, sortByRelevance, rankByRelevance, resolveSource, googleConfig, googleReady, download } from '../pipeline/broll.js';
 import { detectFaces, detectFacesAtUrl, isPublicUrl } from '../pipeline/brollFaces.js';
 import { realPool } from '../pipeline/realSfx.js';
+import { voiceStudioStatus, listVoiceProfiles, generateVoice, cleanNarration, wavDuration } from '../pipeline/voiceStudio.js';
 import { REAL_KINDS } from '../../../shared/realSfx.js';
 import { freesoundKey, searchFreesound, searchOpenverse, okSfxUrl, onlineSfxFile, isSoundza, knownSoundza, searchSoundza, soundzaKey } from '../pipeline/sfxOnline.js';
 import { sanitizeColorAdjust, colorFilter, manualAdjustVf, fastColorChain } from '../pipeline/color.js';
@@ -1315,6 +1316,64 @@ jobsRouter.post('/soundtrack', requireAuth, requireVerified, async (req, res) =>
     res.status(201).json({ ...pub, plan: { style: plan.style, label: plan.label, bpm: plan.bpm, hits: plan.hits, total: plan.total } });
   } catch (err) {
     res.status(500).json({ error: err.message || 'não deu para gerar a trilha' });
+  }
+});
+
+// ── Narração com IA pelo VoiceStudio (app de vozes local, server/src/pipeline/voiceStudio.js) ──
+// GET /api/voices/studio → { ok, url, engine, voices: [{ id, name, language, kind }] }
+jobsRouter.get('/voices/studio', requireAuth, async (req, res) => {
+  const st = await voiceStudioStatus();
+  if (!st.ok) return res.json({ ...st, voices: [] });
+  try {
+    res.json({ ...st, voices: await listVoiceProfiles() });
+  } catch (err) {
+    res.json({ ...st, voices: [], error: err.message });
+  }
+});
+// POST /api/voices/generate { text, profileId?, refMediaId?, refText?, consent?, speed?, instruct? }
+// → a narração (WAV) na biblioteca de mídias, pronta para a faixa de áudio
+const voiceGenerations = new Map(); // userId → { day, n }
+jobsRouter.post('/voices/generate', requireAuth, requireVerified, async (req, res) => {
+  const b = req.body || {};
+  const text = cleanNarration(b.text);
+  if (!text) return res.status(400).json({ error: 'Escreva o texto da narração.' });
+  const day = new Date().toISOString().slice(0, 10);
+  const used = voiceGenerations.get(req.user.id);
+  const n = used && used.day === day ? used.n : 0;
+  if (n >= (Number(process.env.VOICESTUDIO_DAILY) || 200)) return res.status(429).json({ error: 'Limite diário de narrações atingido — volta amanhã.' });
+  let refFile = '';
+  if (b.refMediaId || b.refJobId) {
+    // clonar a voz do vídeo do projeto (ou de um áudio da biblioteca): só da própria conta e
+    // com a permissão do dono da voz
+    if (b.consent !== true) return res.status(400).json({ error: 'Para clonar uma voz, confirme que você tem a permissão do dono da voz.' });
+    let refPath = '';
+    if (b.refJobId) {
+      const src = queue.get(String(b.refJobId));
+      if (src && (!src.ownerId || src.ownerId === req.user.id) && src.inputPath && fs.existsSync(src.inputPath)) refPath = src.inputPath;
+    } else {
+      const m = resolveMedia(String(b.refMediaId));
+      if (m && (!m.ownerId || m.ownerId === String(req.user.id)) && ['audio', 'video'].includes(m.kind)) refPath = m.path;
+    }
+    if (!refPath) return res.status(404).json({ error: 'áudio de referência não encontrado' });
+    const m = { path: refPath };
+    // 15 s de fala, mono 24 kHz (o VoiceStudio pede 5–15 s de fala limpa)
+    refFile = path.join(config.paths.uploads, `vsref-${nanoid(8)}.wav`);
+    const from = Math.max(0, Number(b.refStart) || 0);
+    await runFfmpeg(['-y', '-ss', String(from), '-t', '15', '-i', m.path, '-vn', '-ac', '1', '-ar', '24000', refFile], { quiet: true });
+  }
+  try {
+    const wav = await generateVoice({ text, profileId: /^[\w-]{1,64}$/.test(String(b.profileId || '')) ? String(b.profileId) : '', refFile, refText: b.refText, speed: b.speed, instruct: b.instruct });
+    voiceGenerations.set(req.user.id, { day, n: n + 1 });
+    const id = nanoid(12);
+    const file = path.join(config.paths.uploads, `${id}.wav`);
+    fs.writeFileSync(file, wav);
+    const words = text.split(/\s+/).slice(0, 6).join(' ');
+    const pub = registerMedia({ id, filePath: file, kind: 'audio', originalname: `Narração: ${words}${text.split(/\s+/).length > 6 ? '…' : ''}.wav`, durationSec: wavDuration(wav), ownerId: req.user?.id });
+    res.status(201).json(pub);
+  } catch (err) {
+    res.status(err.status || 502).json({ error: err.message || 'não deu para gerar a narração' });
+  } finally {
+    if (refFile) fs.rmSync(refFile, { force: true });
   }
 });
 

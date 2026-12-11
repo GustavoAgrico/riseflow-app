@@ -94,6 +94,18 @@ transformação o centro do quadro é a cor do disco; antes, o vídeo aparece.
 Fora por enquanto (o pacote é para anúncios de produto em 3D no navegador): painéis de UI
 em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras sobre o vídeo.
 
+## Narração com IA pelo VoiceStudio (v1.138)
+
+- Cartão **🎙️ Narração com IA** na aba Áudio do editor: texto → voz salva no VoiceStudio (ou
+  clonar a voz do próprio vídeo, 15 s a partir do cursor, só com a confirmação de permissão do
+  dono da voz) → a narração (WAV) entra na faixa de áudio no ponto atual e fica na biblioteca.
+- O Riseframe só conversa com a API local do VoiceStudio (`/health`, `/profiles`,
+  `POST /generate` multipart, idioma `pt-BR`) — não embute o app (AGPL-3.0) nem os modelos.
+  `VOICESTUDIO_URL` (padrão `http://127.0.0.1:3900`) e `VOICESTUDIO_KEY` para uma máquina remota.
+- Licença: os pesos do motor padrão (OmniVoice) são de uso **não comercial**; o cartão avisa.
+- Testado com um servidor que imita a API (formulário, chave, erros: fechado, sem chave,
+  carregando o modelo, resposta que não é WAV) e no navegador de ponta a ponta.
+
 ## Ideias para depois — feitas na v1.115
 
 | Ideia | Como ficou |

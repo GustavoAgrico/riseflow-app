@@ -5,7 +5,7 @@ import { PrimaryButton, GhostButton } from './ui.jsx';
 import Icon from './Icon.jsx';
 import Processing from './Processing.jsx';
 import { pickExportTarget, setPendingExport } from '../exportTarget.js';
-import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl } from '../api.js';
+import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl, voiceStudioApi, generateVoiceApi } from '../api.js';
 import CostLine, { openPlans } from './CostLine.jsx';
 import { APP_VERSION } from '../version.js';
 import { useAuth } from '../AuthContext.jsx';
@@ -6625,6 +6625,74 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       {stTrack && <span style={{ fontSize: 10.5, color: C.faint }}>Na faixa de áudio: {stTrack.filename} · volume {Math.round((stTrack.volume ?? 0.28) * 100)}% (ajuste em Propriedades).{stTrack.credit ? '' : ' Cada "Trocar" compõe uma variação nova.'}</span>}
     </div>
   );
+  // ─── Narração com IA pelo VoiceStudio (app de vozes local, porta 3900) ───
+  const [vsInfo, setVsInfo] = useState(null); // { ok, url, engine, voices, error }
+  const [vsText, setVsText] = useState('');
+  const [vsVoice, setVsVoice] = useState('');
+  const [vsClone, setVsClone] = useState(false); // clonar a voz do próprio vídeo
+  const [vsConsent, setVsConsent] = useState(false);
+  const [vsSpeed, setVsSpeed] = useState(1);
+  const [vsBusy, setVsBusy] = useState('');
+  async function checkVoiceStudio() {
+    setVsBusy('check');
+    try { const d = await voiceStudioApi(); setVsInfo(d); if (!vsVoice && d.voices?.[0]) setVsVoice(d.voices[0].id); } catch (e) { setVsInfo({ ok: false, error: e.message, voices: [] }); } finally { setVsBusy(''); }
+  }
+  async function makeNarration() {
+    if (!vsText.trim()) { sayAuto('Escreva o texto da narração.'); return; }
+    setVsBusy('gen');
+    try {
+      const info = await generateVoiceApi({ text: vsText, speed: vsSpeed, ...(vsClone ? { refJobId: sourceId, refStart: Math.max(0, cur), consent: vsConsent } : { profileId: vsVoice }) });
+      addMediaItem(info, { start: cur, volume: 1, narration: true });
+      setLibrary(null);
+      sayAuto(`Narração criada (${Number(info.durationSec || 0).toFixed(1)} s) e posta na faixa de áudio em ${cur.toFixed(1)} s`);
+    } catch (e) {
+      sayAuto(`Não deu para gerar a narração: ${e.message}`);
+    } finally {
+      setVsBusy('');
+    }
+  }
+  const narrationCard = (
+    <div data-voicestudio-card style={{ ...autoCardStyle, marginBottom: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+        <b style={{ fontSize: 13.5 }}>🎙️ Narração com IA</b>
+        <span style={{ fontSize: 11.5, color: C.faint }}>pelo VoiceStudio, no seu computador</span>
+      </div>
+      <span style={{ fontSize: 11, color: C.muted, lineHeight: 1.4 }}>Escreva o texto e escolha uma voz salva no VoiceStudio (ou clone a voz deste vídeo). A narração entra na faixa de áudio no ponto atual. Precisa do app VoiceStudio aberto.</span>
+      {!vsInfo && <button type="button" data-voicestudio-check onClick={checkVoiceStudio} disabled={!!vsBusy} style={{ ...miniBtn(true, !!vsBusy) }}>{vsBusy === 'check' ? 'Procurando…' : 'Conectar ao VoiceStudio'}</button>}
+      {vsInfo && !vsInfo.ok && (
+        <div style={{ display: 'grid', gap: 6 }}>
+          <span data-voicestudio-error style={{ fontSize: 11, color: '#F0526B', lineHeight: 1.4 }}>{vsInfo.error}</span>
+          <button type="button" onClick={checkVoiceStudio} disabled={!!vsBusy} style={{ ...miniBtn(false, !!vsBusy) }}>{vsBusy === 'check' ? 'Procurando…' : 'Tentar de novo'}</button>
+        </div>
+      )}
+      {vsInfo?.ok && (
+        <div style={{ display: 'grid', gap: 6 }}>
+          <span style={{ fontSize: 10.5, color: C.faint }}>Conectado{vsInfo.engine ? ` · motor ${vsInfo.engine}` : ''}{vsInfo.device ? ` · ${vsInfo.device}` : ''}</span>
+          <textarea data-voicestudio-text value={vsText} onChange={(e) => setVsText(e.target.value)} rows={4} maxLength={3000} placeholder="Texto da narração (português do Brasil)"
+            style={{ width: '100%', boxSizing: 'border-box', borderRadius: 8, border: `1px solid ${C.border}`, background: '#101014', color: C.text, padding: 8, fontSize: 12, fontFamily: 'inherit', resize: 'vertical' }} />
+          <div style={{ display: 'flex', gap: 4 }}>
+            {chip(!vsClone, () => setVsClone(false), 'Voz salva', 'vs-saved')}
+            {chip(vsClone, () => setVsClone(true), 'Clonar a voz deste vídeo', 'vs-clone')}
+          </div>
+          {!vsClone ? (vsInfo.voices?.length
+            ? <Sel value={vsVoice} opts={vsInfo.voices.map((v) => ({ id: v.id, label: `${v.name}${v.language ? ` (${v.language})` : ''}` }))} onChange={setVsVoice} />
+            : <span style={{ fontSize: 10.5, color: C.faint }}>Nenhuma voz salva no VoiceStudio — sem escolher, ele usa a voz padrão. Crie vozes em "Voice Clone" no app.</span>)
+            : (
+              <label style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 11, color: C.muted, lineHeight: 1.4 }}>
+                <input type="checkbox" data-voicestudio-consent checked={vsConsent} onChange={(e) => setVsConsent(e.target.checked)} />
+                <span>A voz é minha ou tenho permissão do dono dela. Uso 15 s da fala a partir do ponto atual ({cur.toFixed(1)} s) — deixe o cursor num trecho de fala limpa.</span>
+              </label>
+            )}
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: C.muted }}>Velocidade
+            <input type="range" min={0.7} max={1.3} step={0.05} value={vsSpeed} onChange={(e) => setVsSpeed(Number(e.target.value))} style={{ flex: 1 }} />
+            <span style={{ width: 36, textAlign: 'right' }}>{vsSpeed.toFixed(2)}×</span>
+          </label>
+          <button type="button" data-voicestudio-make onClick={makeNarration} disabled={!!vsBusy || (vsClone && !vsConsent)} style={{ ...miniBtn(true, !!vsBusy || (vsClone && !vsConsent)) }}>{vsBusy === 'gen' ? 'Gerando a voz…' : 'Gerar narração'}</button>
+          <span style={{ fontSize: 10, color: C.faint, lineHeight: 1.4 }}>O motor padrão do VoiceStudio (OmniVoice) é de uso não comercial; para vídeos comerciais escolha no VoiceStudio um motor com licença comercial.</span>
+        </div>
+      )}
+    </div>
+  );
   const vslCard = (
     <div data-vsl-card style={{ ...autoCardStyle, marginBottom: 0 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
@@ -9961,7 +10029,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           )}
 
           {/* Volume da fala: geral, mudo e trechos com volume próprio */}
-          {tab === 'audio' && <div style={{ marginBottom: 12 }}>{soundtrackCard}</div>}
+          {tab === 'audio' && <div style={{ marginBottom: 12, display: 'grid', gap: 12 }}>{soundtrackCard}{narrationCard}</div>}
           {tab === 'audio' && (
             <div style={{ background: 'rgba(0,0,0,0.28)', border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }}>
               <div style={{ paddingBottom: 10, marginBottom: 10, borderBottom: `1px solid ${C.border}`, display: 'grid', gap: 8 }}>
