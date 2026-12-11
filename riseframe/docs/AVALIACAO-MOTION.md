@@ -71,6 +71,29 @@ Contas novas em `shared/textMotion.js` (`ANIM_PRESETS`, `animPatch`, `beatTimes`
 - Editor: botões ▶ para ouvir as gravações de cada tipo; o resultado lista quantos efeitos
   usaram gravação real. Código: `shared/realSfx.js`, `server/src/pipeline/realSfx.js`.
 
+## Motion Design premium (v1.137) — regras do pacote "Motion Design" do dono
+
+Novo estilo do motion automático: **🎞️ Motion Design (cenas que se transformam)**
+(`shared/designMotion.js`), com as regras de direção do pacote:
+
+| Regra do pacote | Como entrou |
+|---|---|
+| Toda cena se transforma na seguinte (sem fusão) | disco no centro: antecipação (~8%), cresce até cobrir o quadro na cor da marca, a cena seguinte entra por baixo |
+| A próxima cena entra a 93% → 100% | por baixo do disco a câmera volta para 1,0 e empurra até ~1,1 |
+| Câmera contínua, nunca recua | um empurrão por cena, rápido no começo e devagar depois (ease-out exponencial); o recuo só acontece escondido pelo disco; o rosto fica no lugar |
+| Sempre algo se movendo | o empurrão dura a cena inteira |
+| O que importa no centro | textos centralizados, chamada final no centro, sem a câmera derivar no último plano |
+| Texto: caixa de frase, linhas curtas, palavra a palavra do desfoque ao nítido | nova animação **Palavras em foco** (`palavras-foco`, sem escala nem pulo, 0,075 s entre palavras), ponto final, até 2 linhas |
+| Chamada para ação clara | caixa de busca no centro que digita a chamada (com cursor) quando a fala final pede (link, comenta, segue…) |
+| Som: whoosh só no movimento, batida suave na transformação, repetições nunca iguais | clique tonal que sobe de tom (0,9 → 1,3) e muda de volume; batida suave em cada transformação; subida terminando no momento final + batida grave |
+
+Novo no motor de som: **tom** (`pitch`, 0,5–2) por efeito sonoro, igual na prévia
+(`playbackRate`) e no render (`asetrate`). Conferido pelos pixels: no instante da
+transformação o centro do quadro é a cor do disco; antes, o vídeo aparece.
+
+Fora por enquanto (o pacote é para anúncios de produto em 3D no navegador): painéis de UI
+em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras sobre o vídeo.
+
 ## Ideias para depois — feitas na v1.115
 
 | Ideia | Como ficou |

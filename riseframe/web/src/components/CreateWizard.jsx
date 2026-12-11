@@ -36,6 +36,28 @@ function loadStyleFonts() {
 // Quadro da miniatura: depois que todas as palavras do exemplo entraram (a última em ~1 s).
 const PREVIEW_T = 2.2;
 const _thumbCache = new Map();
+/** Miniatura do estilo Motion Design: disco crescendo (a próxima cena), texto em foco no centro. */
+function drawDesignThumb(ctx, W, H) {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#2b2633');
+  g.addColorStop(1, '#141118');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.beginPath(); ctx.ellipse(W / 2, H * 0.4, W * 0.2, H * 0.12, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillRect(W * 0.22, H * 0.52, W * 0.56, H * 0.5);
+  ctx.fillStyle = '#0D0B14';
+  ctx.beginPath(); ctx.arc(W * 0.5, H * 0.5, W * 0.34, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(185,166,255,0.6)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(W * 0.5, H * 0.5, W * 0.4, 0, Math.PI * 2); ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.font = '700 11px Poppins, sans-serif';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText('Cada cena vira', W / 2, H * 0.74);
+  ctx.fillStyle = '#B9A6FF';
+  ctx.fillText('a próxima.', W / 2, H * 0.74 + 13);
+}
 /** Miniatura do estilo Criador: pessoa no escuro, palavra limão com brilho, risco e anel. */
 function drawCreatorThumb(ctx, W, H) {
   const g = ctx.createRadialGradient(W * 0.5, H * 0.35, 4, W * 0.5, H * 0.4, H * 0.7);
@@ -97,9 +119,9 @@ function MotionStyleThumb({ style, selected, onClick, label }) {
     const H = 192;
     c.width = W;
     c.height = H;
-    if (style === 'criador') {
+    if (style === 'criador' || style === 'design') {
       const ctx = c.getContext('2d');
-      drawCreatorThumb(ctx, W, H);
+      if (style === 'design') drawDesignThumb(ctx, W, H); else drawCreatorThumb(ctx, W, H);
       _thumbCache.set(key, ctx.getImageData(0, 0, W, H));
       return;
     }

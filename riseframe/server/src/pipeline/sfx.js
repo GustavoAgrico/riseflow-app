@@ -728,7 +728,10 @@ export function buildSfxMix(events, opts = {}) {
     const vol = +((lv[s.base] ?? lv.pop) * s.gain * (Number.isFinite(Number(e.volume)) ? Math.max(0, Math.min(2, Number(e.volume))) : 1)).toFixed(3);
     const ms = Math.round(e.at * 1000);
     const idx = i + 1; // input 0 é o vídeo original
-    parts.push(`[${idx}:a]${fromFile ? 'aformat=sample_rates=44100:channel_layouts=stereo,' : ''}adelay=${ms}|${ms},volume=${vol}[e${i}]`);
+    // tom (0,5–2): o mesmo som com outra altura (sons repetidos nunca soam iguais)
+    const p = Number(e.pitch);
+    const pitch = Number.isFinite(p) && p > 0 && Math.abs(p - 1) > 0.005 ? `asetrate=${Math.round(44100 * Math.max(0.5, Math.min(2, p)))},aresample=44100,` : '';
+    parts.push(`[${idx}:a]${fromFile || pitch ? 'aformat=sample_rates=44100:channel_layouts=stereo,' : ''}${pitch}adelay=${ms}|${ms},volume=${vol}[e${i}]`);
     order.push(e.file ? `file:${e.file}` : e.type);
   });
   const labels = list.map((_, i) => `[e${i}]`);

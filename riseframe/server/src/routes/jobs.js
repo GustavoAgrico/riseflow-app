@@ -873,7 +873,7 @@ export function parseOptions(raw) {
       ? o.sfxMoments
           .filter((m) => m && Number.isFinite(Number(m.t)) && Number(m.t) >= 0 && (Object.hasOwn(SFX_LIBRARY, m.type) || (m.type === 'online' && okSfxUrl(m.url))))
           .slice(0, 150)
-          .map((m) => ({ t: Number(m.t), type: m.type, ...(m.type === 'online' ? { url: m.url } : {}), ...(m.volume != null && Number.isFinite(Number(m.volume)) && Number(m.volume) !== 1 ? { volume: Math.max(0, Math.min(2, Number(m.volume))) } : {}) }))
+          .map((m) => ({ t: Number(m.t), type: m.type, ...(m.type === 'online' ? { url: m.url } : {}), ...(m.volume != null && Number.isFinite(Number(m.volume)) && Number(m.volume) !== 1 ? { volume: Math.max(0, Math.min(2, Number(m.volume))) } : {}), ...(Number(m.pitch) > 0 && Number(m.pitch) !== 1 ? { pitch: +Math.max(0.5, Math.min(2, Number(m.pitch))).toFixed(3) } : {}) }))
       : [],
     // Transições (flash/esmaecer/brilho/blur) nos cortes e/ou nas entradas de B-roll.
     transition: Object.hasOwn(TRANSITIONS, o.transition) ? o.transition : 'none',

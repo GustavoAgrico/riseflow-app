@@ -32,6 +32,8 @@ export const KINETIC_THEMES = {
   'premium-ia': '✨ Premium com IA (Claude)',
   // criador: tipografia limão sobre a pessoa, zoom no rosto com anel, risco, alertas e sons
   criador: '🎬 Criador (limão, câmera e som)',
+  // Motion Design: cenas que se transformam, câmera contínua, texto em foco no centro
+  design: '🎞️ Motion Design (cenas que se transformam)',
   reel: 'Reel editado (sobre a pessoa)',
   estrategia: 'Estratégia (creme e preto)',
   minimalista: 'Minimalista (cards e palavras)',

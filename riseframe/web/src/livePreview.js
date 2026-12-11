@@ -109,7 +109,7 @@ function brownNoise(ac, seconds) {
 const sfxBuffers = new Map(); // url → Promise<AudioBuffer>
 const SFX_GAIN = { suave: 0.55, medio: 0.8, forte: 1 };
 /** Toca o som `url` (prévia), no volume da intensidade. Baixa e guarda na 1ª vez. */
-export function playSfxUrl(url, intensity = 'medio', vol = 1) {
+export function playSfxUrl(url, intensity = 'medio', vol = 1, pitch = 1) {
   try {
     const ac = ctx();
     if (!ac || !url) return;
@@ -119,6 +119,8 @@ export function playSfxUrl(url, intensity = 'medio', vol = 1) {
     sfxBuffers.get(url).then((buf) => {
       const src = ac.createBufferSource();
       src.buffer = buf;
+      // tom do som (como o render: asetrate muda altura e velocidade juntos)
+      if (Number(pitch) > 0 && Number(pitch) !== 1) src.playbackRate.value = Math.max(0.5, Math.min(2, Number(pitch)));
       const g = ac.createGain();
       g.gain.value = (SFX_GAIN[intensity] || SFX_GAIN.medio) * Math.max(0, Math.min(2, Number(vol) || 0));
       src.connect(g).connect(ac.destination);

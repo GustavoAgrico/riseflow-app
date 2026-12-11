@@ -29,6 +29,7 @@ import { kineticPlan, KINETIC_THEMES, KINETIC_AMOUNT } from '../../../shared/kin
 import { SOUNDTRACK_STYLES, soundtrackHits } from '../../../shared/soundtrack.js';
 import { MUSIC_MOODS, musicHitSfx } from '../../../shared/freeMusic.js';
 import { creatorPlan } from '../../../shared/creatorMotion.js';
+import { designPlan } from '../../../shared/designMotion.js';
 import { VSL_THEMES, VSL_CARD, VSL_SPLIT_SCALE, VSL_SWITCH, vslPlan, vslEditorParts, vslProofMedia, vslSplitPoses, nudgeVslSplit, restyleVslMedia, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
 import { explainerPlan, drawExplainer, EXPLAINER_FONT_FILES, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import PromptMotionStudio from './PromptMotionStudio.jsx';
@@ -1167,7 +1168,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       } else if (vc.on && vc.playing) {
         const t0 = vc.t;
         const t = t0 + (Math.min(100, now - lastNow) / 1000) * (F.speed || 1);
-        for (const e of F.sfx || []) if (e.at > t0 && e.at <= t && (e.at < 0 || e.at > F.dur)) playSfxUrl(e.url ? sfxOnlineUrl(e.url) : sfxUrl(e.type), F.intensity, e.vol ?? 1);
+        for (const e of F.sfx || []) if (e.at > t0 && e.at <= t && (e.at < 0 || e.at > F.dur)) playSfxUrl(e.url ? sfxOnlineUrl(e.url) : sfxUrl(e.type), F.intensity, e.vol ?? 1, e.pitch ?? 1);
         if (t0 < 0 && t >= 0) {
           // chegou no vídeo principal: ele começa a tocar
           vc.on = false;
@@ -1391,7 +1392,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         // Sons nos mesmos pontos do render: os automáticos (se ligados) e os colocados à mão,
         // cada um com o som REAL da biblioteca (o mesmo arquivo do render).
         if (!v.paused && lastT != null && t > lastT && t - lastT < 0.6) {
-          for (const e of L.sfxEvents) if (e.at > lastT && e.at <= t) playSfxUrl(e.url ? sfxOnlineUrl(e.url) : sfxUrl(e.type), L.fx.sfxIntensity, e.vol ?? 1);
+          for (const e of L.sfxEvents) if (e.at > lastT && e.at <= t) playSfxUrl(e.url ? sfxOnlineUrl(e.url) : sfxUrl(e.type), L.fx.sfxIntensity, e.vol ?? 1, e.pitch ?? 1);
         }
         // Transição no ponto (flash, escurecer, brilho, desfoque) — igual ao render.
         const tro = transOverlayRef.current;
@@ -3534,7 +3535,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         // legendas adicionadas à mão (tempo original; o servidor leva para o vídeo cortado)
         extraCaptions: visXcaps.filter((c) => c.text.trim()).map((c) => ({ text: c.text, start: +c.start.toFixed(2), end: +c.end.toFixed(2) })),
         // Efeitos sonoros colocados à mão (tempo original; o servidor remapeia após os cortes).
-        sfxMoments: sfxMoments.map((m) => ({ t: +m.t.toFixed(2), type: m.type, ...(m.type === 'online' ? { url: m.url } : {}), ...(m.volume != null && m.volume !== 1 ? { volume: +Number(m.volume).toFixed(2) } : {}) })),
+        sfxMoments: sfxMoments.map((m) => ({ t: +m.t.toFixed(2), type: m.type, ...(m.type === 'online' ? { url: m.url } : {}), ...(m.volume != null && m.volume !== 1 ? { volume: +Number(m.volume).toFixed(2) } : {}), ...(m.pitch && m.pitch !== 1 ? { pitch: +Number(m.pitch).toFixed(3) } : {}) })),
         // B-roll revisado: trava o que entra em cada momento (e liga o B-roll).
         // sem B-roll na timeline, o vídeo final também não busca imagens sozinho (o que sai é o
         // que está na timeline)
@@ -6231,6 +6232,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     // estilo Criador: sobre a pessoa, com zoom no rosto (rosto achado no vídeo), risco, alertas e sons
     const plan = kinTheme === 'criador'
       ? creatorPlan({ segments: smartSegments(), dur, aspect, face: vslFace, amount: kinAmount, existing: keep.filter((l) => l.end - l.start < dur * 0.8), available: sfxAvailable() })
+      : kinTheme === 'design'
+      ? designPlan({ segments: smartSegments(), dur, aspect, face: vslFace, amount: kinAmount, existing: keep.filter((l) => l.end - l.start < dur * 0.8), available: sfxAvailable() })
       : kineticPlan({ segments: smartSegments(), dur, aspect, theme: kinTheme, amount: kinAmount, existing: keep.filter((l) => l.end - l.start < dur * 0.8), available: sfxAvailable(),
         backgrounds: kinBgs.length ? kinBgs.map(({ ref, kind, ar, light }) => ({ ref, kind, ar, light })) : null });
     const now = Date.now();
@@ -6261,7 +6264,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       return [...rest, ...els];
     });
     const keepSfx = sfxMoments.filter((m) => !(m.smart && m.motion));
-    const sfx = kinSfx ? plan.sfx.filter((m) => !keepSfx.some((x) => Math.abs(x.t - m.t) < 0.12)).map((m, i) => ({ key: `s${now}_k${i}`, t: m.t, type: m.type, volume: m.volume, smart: true, motion: true, why: m.why })) : [];
+    const sfx = kinSfx ? plan.sfx.filter((m) => !keepSfx.some((x) => Math.abs(x.t - m.t) < 0.12)).map((m, i) => ({ key: `s${now}_k${i}`, t: m.t, type: m.type, volume: m.volume, ...(m.pitch ? { pitch: m.pitch } : {}), smart: true, motion: true, why: m.why })) : [];
     setSfxMoments([...keepSfx, ...sfx].sort((a, b) => a.t - b.t));
     // a legenda some enquanto a cena está na tela (a frase já está no motion) e volta ao tirar
     const inScene = (w) => plan.scenes.some((sc) => (w.start + w.end) / 2 >= sc.start && (w.start + w.end) / 2 <= sc.end);
@@ -8132,7 +8135,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       ...(fx.sfxBrollType !== 'none' ? (brollReview?.moments || []).filter((m) => !m.removed).map((m) => ({ at: Number(m.start) - leadOf(fx.sfxBrollType), type: fx.sfxBrollType })) : []),
       ...(fx.sfxCutType && fx.sfxCutType !== 'none' ? cutPoints.map((t) => ({ at: t - leadOf(fx.sfxCutType), type: fx.sfxCutType })) : []),
     ] : []),
-    ...sfxMoments.map((m) => ({ at: m.t - leadOf(m.type), type: m.type, vol: m.volume ?? 1, ...(m.type === 'online' ? { url: m.url } : {}) })),
+    ...sfxMoments.map((m) => ({ at: m.t - leadOf(m.type), type: m.type, vol: m.volume ?? 1, ...(m.pitch ? { pitch: m.pitch } : {}), ...(m.type === 'online' ? { url: m.url } : {}) })),
   ];
   // Faixa S1 (abaixo do áudio): os efeitos sonoros no ponto em que tocam
   const sfxLaneItems = [
