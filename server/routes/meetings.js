@@ -43,6 +43,7 @@ router.post('/', guard, async (req, res) => {
       .select()
       .single()
     if (error) throw error
+    require('../googleCalendar').kick(userId)
     res.json(data)
   } catch (e) {
     res.status(500).json({ error: e.message })
@@ -62,6 +63,7 @@ router.patch('/:id', guard, async (req, res) => {
       .select()
       .single()
     if (error) throw error
+    require('../googleCalendar').kick(userId)
     res.json(data)
   } catch (e) {
     res.status(500).json({ error: e.message })
@@ -77,6 +79,7 @@ router.delete('/:id', guard, async (req, res) => {
       .eq('id', req.params.id)
       .eq('user_id', userId)
     if (error) throw error
+    require('../googleCalendar').removeMeeting(userId, req.params.id)
     res.json({ ok: true })
   } catch (e) {
     res.status(500).json({ error: e.message })

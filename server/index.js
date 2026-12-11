@@ -365,6 +365,7 @@ app.use('/api/crm-reports', auth, crmReportsRoutes)
 app.use('/api/pipeline', auth, pipelineRoutes)
 app.use('/api/proposals', auth, proposalsRoutes)
 app.use('/api/meetings', auth, meetingsRoutes)
+app.use('/api/google', auth, require('./routes/googleCalendar'))
 app.use('/api/ai-calls', auth, aiCallsRoutes)
 app.use('/api/prospecting', auth, prospectingRoutes)
 app.use('/api/ai-call-settings', auth, aiCallSettingsRoutes)
@@ -433,6 +434,7 @@ server.listen(PORT, () => {
     require('./crm/automations').start()      // gatilhos do CRM (fila em crm_automation_runs)
     require('./leadAgent/agent').start()      // agente de qualificação e follow-up (ciclo de 5 min)
     require('./schedulingAgent/agent').start() // agente de agendamento: lembretes da véspera
+    require('./googleCalendar').start()        // reuniões → Google Agenda (OAuth direto)
     require('./voiceAgent/queue').start() // agente de ligação: telefonia (se instalada) + fila automática
     aiCallQueue.start()
     agentsWorker.start()

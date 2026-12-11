@@ -261,6 +261,7 @@ function buildToolkit(ctx) {
         status: 'agendado', source: ctx.sandbox ? 'teste' : 'agente', service: s.name,
       }).select('id').single()
       if (error) throw error
+      if (!ctx.sandbox) require('../googleCalendar').kick(ctx.userId)
       if (!ctx.sandbox) notify(ctx.userId, ctx.channel === 'ligacao' ? 'Novo agendamento por ligação' : 'Novo agendamento pelo WhatsApp', `${name} marcou ${s.name} para ${chk.label}.`)
       return { ok: true, agendado: chk.label, servico: s.name, id: meeting.id }
     },

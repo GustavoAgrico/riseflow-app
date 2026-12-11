@@ -11,6 +11,7 @@ import api, { API_ORIGIN } from '@services/api'
 import { useQueryAction } from '@hooks/useQueryAction'
 import { useIsMobile } from '@hooks/useIsMobile'
 import { WeekView } from '@components/Agenda/WeekView'
+import { GoogleCalendarCard } from '@components/Agenda/GoogleCalendarCard'
 import { weekDays, weekLabel, addDays, fromKey, canMove, moveResult, moveRequest, applyMove, sameSlot, movedText, LOCK_REASON } from '@lib/agendaGrid'
 
 const C = { bg: 'var(--bg)', card: 'var(--card)', bd: 'var(--border)', tx: 'var(--ink-1)', mut: 'var(--ink-4)', pur: '#7C3AED', org: '#FF6B35' }
@@ -105,7 +106,7 @@ export const Agenda = () => {
   const [month, setMonth] = useState(() => new Date().getMonth())
   const [year, setYear] = useState(() => new Date().getFullYear())
   const [selectedDay, setSelectedDay] = useState(null)
-  const [showSyncPanel, setShowSyncPanel] = useState(false)
+  const [showSyncPanel, setShowSyncPanel] = useState(() => new URLSearchParams(window.location.search).get('sync') === '1')
   const [showMeetingForm, setShowMeetingForm] = useState(false)
   const [meetingForm, setMeetingForm] = useState({ title: '', date: '', time: '', duration: '60', client_name: '', client_id: null, location: '', description: '' })
   const [saving, setSaving] = useState(false)
@@ -376,7 +377,7 @@ export const Agenda = () => {
               style={{ padding: '8px 20px', borderRadius: 8, border: 'none', background: '#F59E0B', color: '#000', fontWeight: 700, fontSize: 13, cursor: 'pointer', opacity: meetingForm.title.trim() && meetingForm.date && !saving ? 1 : 0.5 }}>
               {saving ? 'Salvando…' : 'Salvar reunião'}
             </button>
-            <span style={{ fontSize: 11, color: C.mut }}>Vai para o Google Calendar pelo link de assinatura (em Sincronizar)</span>
+            <span style={{ fontSize: 11, color: C.mut }}>Com o Google Agenda conectado (em Sincronizar), vai para lá na hora</span>
           </div>
         </div>
       )}
@@ -387,6 +388,7 @@ export const Agenda = () => {
           <p className="rf-section-title" style={{ marginBottom: 16 }}>Sincronização e Notificações</p>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
+            <GoogleCalendarCard />
             {/* iCal subscription */}
             <div style={{ background: C.bg, border: `1px solid ${C.bd}`, borderRadius: 12, padding: 16 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>

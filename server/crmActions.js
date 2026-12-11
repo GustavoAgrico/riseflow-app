@@ -136,6 +136,7 @@ async function scheduleMeeting(userId, { phone, name, title, date, time, duratio
     client_id: client.id,
   }).select('*').single()
   if (error) throw error
+  require('./googleCalendar').kick(userId)
   return { meeting: data, client }
 }
 
