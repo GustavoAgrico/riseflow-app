@@ -374,7 +374,8 @@ async function startCall({ userId, purpose, target = {}, transport, sandbox = fa
 const temperatureOf = (n) => (n == null ? null : n >= 70 ? 'hot' : n >= 40 ? 'warm' : 'cold')
 
 async function finishCall({ userId, callId, purpose, target, state, sandbox }) {
-  if (sandbox || !callId || !isConfigured) return
+  // Teste no navegador não tem linha em ai_calls; teste pelo app do celular tem (só o registro, sem efeitos no CRM).
+  if (!callId || !isConfigured) return
   const r = state.result || {}
   const outcome = r.resultado || state.outcomeHint || (state.userSpoke ? 'interessado' : 'nao_atendeu')
   const score = r.nota ?? null
@@ -389,6 +390,7 @@ async function finishCall({ userId, callId, purpose, target, state, sandbox }) {
   }
   const { data: row, error } = await supabase.from('ai_calls').update(patch).eq('id', callId).eq('user_id', userId).select().single()
   if (error) throw error
+  if (sandbox) { require('../realtime').emitToUser(userId, 'voice_call_update', { id: callId, status: 'done', outcome }); return }
 
   if (purpose === 'qualificar' && target.clientId && score != null) {
     await supabase.from('lead_scores').insert({

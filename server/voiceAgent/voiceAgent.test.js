@@ -68,6 +68,22 @@ describe('telefonia', () => {
     expect(conf).not.toContain('from_user=')
     expect(conf).toContain('outbound_auth=rf_cca5eba3a63c_auth')
   })
+  it('celular de teste: ramal próprio numa porta separada, login estável por conta', () => {
+    process.env.JWT_SECRET = process.env.JWT_SECRET || 'segredo-de-teste'
+    const uid = 'cca5eba3-a63c-4b61-b311-34cc4d2e1364'
+    const login = tel.phoneLogin(uid)
+    expect(login.user).toBe('rf_cca5eba3a63c_fone')
+    expect(login.password).toMatch(/^[a-zA-Z0-9]{16,20}$/)
+    expect(tel.phoneLogin(uid).password).toBe(login.password)
+    expect(tel.phoneLogin('outra-conta').password).not.toBe(login.password)
+    const conf = tel.pjsipConfig([], { publicIp: '1.2.3.4', phones: [{ user_id: uid, password: login.password }], phonePort: 5080 })
+    expect(conf).toContain('[rf-fone]')
+    expect(conf).toContain('bind=0.0.0.0:5080')
+    expect(conf).toContain('[rf_cca5eba3a63c_fone]')
+    expect(conf).toContain('transport=rf-fone')
+    expect(conf).toContain('max_contacts=1')
+    expect(tel.pjsipConfig([], {})).not.toContain('[rf-fone]')
+  })
   it('lê a resposta do AMI', () => {
     expect(tel.parseAmi('Response: Success\r\nActionID: rf1\r\nOutput: linha 1\r\nOutput: linha 2')).toEqual({ Response: 'Success', ActionID: 'rf1', Output: 'linha 1\nlinha 2' })
   })

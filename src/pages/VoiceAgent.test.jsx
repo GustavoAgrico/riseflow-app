@@ -67,6 +67,18 @@ describe('Agente de Ligação', () => {
     expect(screen.getByText('Ligar').closest('button').disabled).toBe(true) // sem número SIP conectado
   })
 
+  it('celular de teste: mostra o login (senha oculta) e liga para o app', async () => {
+    routes['GET /voice-agent'] = { ...DATA, telephony: { installed: true, registered: false, text: 'Número SIP não configurado.' }, phone: { user: 'rf_abc_fone', password: 'SenhaSecreta123', domain: '1.2.3.4', port: 5080, transport: 'UDP', registered: true } }
+    view()
+    fireEvent.click(await screen.findByText('Telefonia'))
+    expect(screen.getByText('rf_abc_fone')).toBeTruthy()
+    expect(screen.queryByText('SenhaSecreta123')).toBeNull()
+    fireEvent.click(screen.getByText('Mostrar'))
+    expect(screen.getByText('SenhaSecreta123')).toBeTruthy()
+    fireEvent.click(screen.getByText('Ligar para o app'))
+    await waitFor(() => expect(calls.find(c => c.url === '/voice-agent/test-call')?.body).toEqual({ purpose: 'qualificar', name: 'Maria' }))
+  })
+
   it('sem a migração, explica o que rodar', async () => {
     routes['GET /voice-agent'] = Object.assign(new Error('x'), { response: { data: { missingMigration: true } } })
     view()

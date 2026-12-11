@@ -185,11 +185,60 @@ function ConfigForm({ cfg, set, voices, schedulingReady, onSave, saving }) {
   )
 }
 
+// ── Celular de teste (app grátis de ligação pela internet) ────────────────────
+function TestPhone({ phone, installed, onActivate, onCall, isDemoMode }) {
+  const [show, setShow] = useState(false)
+  const [form, setForm] = useState({ purpose: 'qualificar', name: 'Maria' })
+  const [busy, setBusy] = useState(false)
+  const row = (k, v, secret) => (
+    <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+      <span style={{ width: 120, color: C.mut }}>{k}</span>
+      <code style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{secret && !show ? '••••••••••••' : v}</code>
+      {secret && <Btn onClick={() => setShow(s => !s)} style={{ padding: '4px 10px' }}>{show ? 'Ocultar' : 'Mostrar'}</Btn>}
+    </div>
+  )
+  return (
+    <Card glow={phone?.registered ? C.green : null}>
+      <Title icon={Phone} hint="Ligação de verdade, de graça: o agente liga para um app no seu celular pela internet, passando pela mesma central de telefonia. Só não passa por operadora.">Celular de teste (app grátis)</Title>
+      {!installed ? <p style={{ margin: 0, fontSize: 13, color: C.mut }}>Disponível quando o servidor de telefonia estiver instalado.</p>
+        : !phone ? <Btn primary onClick={onActivate}>Ativar celular de teste</Btn>
+          : (
+            <div style={{ display: 'grid', gap: 10 }}>
+              <p style={{ margin: 0, fontSize: 13.5, fontWeight: 700, color: phone.registered ? C.green : C.yellow }}>
+                {phone.registered ? '● App conectado. Pode ligar.' : '○ App ainda não conectado.'}
+              </p>
+              <ol style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: C.mut, lineHeight: 1.6 }}>
+                <li>Instale o <b>Linphone</b> ou o <b>Zoiper</b> (grátis) no celular.</li>
+                <li>Adicione uma conta SIP com os dados abaixo (no Linphone: "Usar conta SIP"; transporte UDP).</li>
+                <li>Quando aparecer "conectado" aqui, escolha o objetivo e toque em Ligar para o app.</li>
+              </ol>
+              <div style={{ display: 'grid', gap: 6, padding: 10, borderRadius: 10, background: 'var(--bg)', border: `1px solid ${C.bd}` }}>
+                {row('Usuário', phone.user)}
+                {row('Senha', phone.password, true)}
+                {row('Domínio', `${phone.domain}:${phone.port}`)}
+                {row('Transporte', phone.transport)}
+              </div>
+              <form onSubmit={async e => { e.preventDefault(); setBusy(true); await onCall(form); setBusy(false) }} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                <Field l="Objetivo" style={{ minWidth: 190 }}>
+                  <select style={inputStyle} value={form.purpose} onChange={e => setForm(f => ({ ...f, purpose: e.target.value }))}>{PURPOSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                </Field>
+                <Field l="Nome de quem atende" style={{ minWidth: 150 }}>
+                  <input style={inputStyle} value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
+                </Field>
+                <Btn primary type="submit" disabled={busy || (!phone.registered && !isDemoMode)}><PhoneCall size={14} /> Ligar para o app</Btn>
+              </form>
+            </div>
+          )}
+    </Card>
+  )
+}
+
 // ── Telefonia ─────────────────────────────────────────────────────────────────
-function Telephony({ cfg, set, tel, onSave, saving, pass, setPass }) {
+function Telephony({ cfg, set, tel, onSave, saving, pass, setPass, phoneCard }) {
   const color = tel.registered ? C.green : tel.installed ? C.yellow : C.mut
   return (
     <div style={{ display: 'grid', gap: 14 }}>
+      {phoneCard}
       <Card glow={color}>
         <Title icon={Radio}>Situação</Title>
         <p style={{ margin: 0, fontSize: 13.5, fontWeight: 700, color }}>{tel.text}</p>
@@ -413,6 +462,15 @@ export function VoiceAgent() {
     } catch (e) { showToast(errMsg(e, 'Não foi possível ligar.')) }
   }
 
+  const activatePhone = async () => {
+    if (isDemoMode) { showToast('Modo demo: celular de teste simulado.'); return }
+    try { await api.post('/voice-agent/phone'); await load(); showToast('Celular de teste ativado. Configure o app com os dados abaixo.') } catch (e) { showToast(errMsg(e, 'Não foi possível ativar.')) }
+  }
+  const testCall = async (form) => {
+    if (isDemoMode) { showToast('Ligação simulada (modo demo).'); return }
+    try { await api.post('/voice-agent/test-call', form); showToast('Ligando para o app… atenda no celular.') } catch (e) { showToast(errMsg(e, 'Não foi possível ligar para o app.')) }
+  }
+
   const subtitle = 'Liga para confirmar horários, qualificar leads e reativar clientes, com voz em tempo real'
   if (missing) {
     return (
@@ -451,7 +509,10 @@ export function VoiceAgent() {
 
         {tab === 'config' && <ConfigForm cfg={cfg} set={set} voices={data?.voices || {}} schedulingReady={!!data?.schedulingReady} onSave={() => save()} saving={saving} />}
         {tab === 'test' && <TestCall isDemoMode={isDemoMode} showToast={showToast} />}
-        {tab === 'phone' && <Telephony cfg={cfg} set={set} tel={tel} onSave={() => save({}, 'Telefonia salva.')} saving={saving} pass={pass} setPass={setPass} />}
+        {tab === 'phone' && (
+          <Telephony cfg={cfg} set={set} tel={tel} onSave={() => save({}, 'Telefonia salva.')} saving={saving} pass={pass} setPass={setPass}
+            phoneCard={<TestPhone phone={data?.phone} installed={tel.installed} onActivate={activatePhone} onCall={testCall} isDemoMode={isDemoMode} />} />
+        )}
         {tab === 'calls' && <Calls calls={data?.calls || []} onCall={call} canDial={!!cfg.enabled && tel.registered} />}
       </div>
       {toastEl}

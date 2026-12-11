@@ -18,11 +18,12 @@ router.get('/', async (req, res) => {
   try {
     const cfg = await agent.getConfig(userId)
     const since7 = new Date(Date.now() - 7 * 86_400_000).toISOString()
-    const [{ data: calls, error }, sched, tel] = await Promise.all([
+    const [{ data: calls, error }, sched, tel, phoneSt] = await Promise.all([
       supabase.from('ai_calls').select('id, client_id, meeting_id, to_number, status, purpose, outcome, summary, score, next_step, duration_secs, error, created_at, transcript')
         .eq('user_id', userId).eq('engine', 'proprio').order('created_at', { ascending: false }).limit(40),
       require('../schedulingAgent/agent').getConfig(userId).catch(() => null),
       telephony.status(userId, cfg),
+      cfg.saved ? telephony.phoneStatus(userId) : { registered: false },
     ])
     if (error) throw error
     const ids = [...new Set((calls || []).map(c => c.client_id).filter(Boolean))]
@@ -32,6 +33,7 @@ router.get('/', async (req, res) => {
     res.json({
       config: agent.publicConfig(cfg),
       telephony: tel,
+      phone: cfg.saved && telephony.enabled() ? { ...telephony.phoneLogin(userId), ...phoneSt } : null,
       schedulingReady: !!sched?.services?.length,
       voices: VOICES,
       calls: (calls || []).map(c => ({ ...c, client_name: names[c.client_id] || null })),
@@ -52,6 +54,31 @@ router.put('/', async (req, res) => {
     try { sync = await telephony.sync() } catch (e) { sync = { ok: false, reason: e.message } }
     res.json({ config: agent.publicConfig(cfg), sync })
   } catch (e) { fail(res, e, 'Erro ao salvar.') }
+})
+
+// Celular de teste: garante a configuração da conta e carrega o ramal do app no Asterisk.
+router.post('/phone', async (req, res) => {
+  const userId = req.user.sub
+  try {
+    if (!telephony.enabled()) throw agent.httpError(503, 'O servidor de telefonia ainda não foi instalado.')
+    const cfg = await agent.getConfig(userId)
+    if (!cfg.saved) {
+      const { error } = await supabase.from('voice_agent').upsert({ user_id: userId }, { onConflict: 'user_id' })
+      if (error) throw error
+    }
+    await telephony.sync()
+    res.json({ phone: { ...telephony.phoneLogin(userId), ...(await telephony.phoneStatus(userId)) } })
+  } catch (e) { fail(res, e, 'Erro ao ativar o celular de teste.') }
+})
+
+// Liga para o app do celular de teste: { purpose, name }
+router.post('/test-call', async (req, res) => {
+  const { purpose, name } = req.body || {}
+  try {
+    if (!agent.PURPOSES.includes(purpose)) throw agent.httpError(400, 'Escolha o objetivo da ligação.')
+    const row = await telephony.placeTestCall({ userId: req.user.sub, purpose, name })
+    res.status(201).json({ call: row })
+  } catch (e) { fail(res, e, 'Erro ao ligar para o app.') }
 })
 
 // Ligar agora: { purpose, client_id } | { purpose: 'confirmar', meeting_id } | { purpose, phone, name }

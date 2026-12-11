@@ -21,6 +21,20 @@ const env = () => ({
   publicIp: process.env.VOICE_PUBLIC_IP || '',
 })
 const enabled = () => Boolean(env().amiSecret)
+const FONE_PORT = Number(process.env.VOICE_PHONE_PORT || 5080)
+
+// Celular de teste: o app de ligação pela internet (Linphone/Zoiper) entra como ramal da conta.
+// Login = nome do ramal; senha derivada do segredo do servidor (não fica no banco nem no código).
+const phoneUserOf = (userId) => `${endpointOf(userId)}_fone`
+function phonePassOf(userId) {
+  const secret = process.env.TOKEN_ENC_KEY || process.env.JWT_SECRET || ''
+  if (!secret) return null
+  return crypto.createHmac('sha256', secret).update(`fone:${userId}`).digest('base64').replace(/[^a-zA-Z0-9]/g, '').slice(0, 20)
+}
+function phoneLogin(userId) {
+  const password = phonePassOf(userId)
+  return password ? { user: phoneUserOf(userId), password, domain: env().publicIp || '167.234.229.1', port: FONE_PORT, transport: 'UDP' } : null
+}
 // Twilio (Elastic SIP Trunking): sem registro, número em E.164 com "+" e o número de origem
 // precisa ser um número da Twilio. Reconhecida pelo endereço de Termination (…pstn….twilio.com).
 const isTwilio = (host) => /\.pstn\.([a-z0-9-]+\.)?twilio\.com$/i.test(String(host || ''))
@@ -99,7 +113,7 @@ function startAudioServer(port = env().audioPort) {
         transport = socketTransport(sock)
         await supabase.from('ai_calls').update({ status: 'in-progress', updated_at: new Date().toISOString() }).eq('id', p.callId)
         try {
-          call = await agent.startCall({ userId: p.userId, purpose: p.purpose, target: p.target, transport, callId: p.callId })
+          call = await agent.startCall({ userId: p.userId, purpose: p.purpose, target: p.target, transport, callId: p.callId, sandbox: !!p.sandbox })
           call.done.finally(() => release(p.userId))
         } catch (e) {
           console.warn('[ligação] não começou:', e.message)
@@ -203,13 +217,22 @@ function amiClient() {
 }
 
 // ── Troncos SIP (um por conta) ────────────────────────────────────────────────
-function pjsipConfig(rows, { publicIp = '' } = {}) {
+function pjsipConfig(rows, { publicIp = '', phones = [], phonePort = FONE_PORT } = {}) {
+  const nat = publicIp ? [`external_media_address=${publicIp}`, `external_signaling_address=${publicIp}`, 'local_net=10.0.0.0/8', 'local_net=172.16.0.0/12', 'local_net=192.168.0.0/16'] : []
   const lines = [
     '; Gerado pelo RiseFlow (voiceAgent/telephony.js). Não edite: é reescrito ao salvar a telefonia.',
-    '[rf-udp]', 'type=transport', 'protocol=udp', 'bind=0.0.0.0:5060',
-    ...(publicIp ? [`external_media_address=${publicIp}`, `external_signaling_address=${publicIp}`, 'local_net=10.0.0.0/8', 'local_net=172.16.0.0/12', 'local_net=192.168.0.0/16'] : []),
-    '',
+    '[rf-udp]', 'type=transport', 'protocol=udp', 'bind=0.0.0.0:5060', ...nat, '',
   ]
+  if (phones.length) lines.push('[rf-fone]', 'type=transport', 'protocol=udp', `bind=0.0.0.0:${phonePort}`, ...nat, '')
+  for (const p of phones) {
+    const id = phoneUserOf(p.user_id)
+    lines.push(
+      `[${id}_auth]`, 'type=auth', 'auth_type=userpass', `username=${id}`, `password=${String(p.password).replace(/[\r\n;]/g, '')}`, '',
+      `[${id}]`, 'type=aor', 'max_contacts=1', 'remove_existing=yes', 'qualify_frequency=30', '',
+      `[${id}]`, 'type=endpoint', 'transport=rf-fone', 'context=rf-inbound', 'disallow=all', 'allow=ulaw,alaw',
+      `auth=${id}_auth`, `aors=${id}`, 'direct_media=no', 'rtp_symmetric=yes', 'force_rport=yes', 'rewrite_contact=yes', '',
+    )
+  }
   for (const r of rows) {
     const id = endpointOf(r.user_id)
     const host = r.sip_host
@@ -242,11 +265,12 @@ function pjsipConfig(rows, { publicIp = '' } = {}) {
 // Reescreve o arquivo do Asterisk com os troncos de todas as contas e recarrega.
 async function sync() {
   if (!enabled() || !isConfigured) return { ok: false, reason: 'telefonia desligada' }
-  const { data, error } = await supabase.from('voice_agent').select('user_id, sip_host, sip_port, sip_user, sip_pass').not('sip_host', 'is', null)
+  const { data, error } = await supabase.from('voice_agent').select('user_id, sip_host, sip_port, sip_user, sip_pass')
   if (error) throw error
-  const rows = (data || []).filter(r => r.sip_user && r.sip_pass)
+  const rows = (data || []).filter(r => r.sip_host && r.sip_user && r.sip_pass)
     .map(r => ({ ...r, sip_pass: require('../secretCrypto').decryptSecret(r.sip_pass) })).filter(r => r.sip_pass)
-  const text = pjsipConfig(rows, { publicIp: env().publicIp })
+  const phones = (data || []).map(r => ({ user_id: r.user_id, password: phonePassOf(r.user_id) })).filter(p => p.password)
+  const text = pjsipConfig(rows, { publicIp: env().publicIp, phones })
   const file = env().pjsipFile
   const old = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
   if (old !== text) {
@@ -276,6 +300,15 @@ async function status(userId, cfg = null) {
   } catch (e) {
     return { installed: true, registered: false, text: `Servidor de telefonia sem resposta: ${e.message}` }
   }
+}
+
+// O app do celular de teste está conectado (registrado) agora?
+async function phoneStatus(userId) {
+  if (!enabled()) return { registered: false }
+  try {
+    const out = await amiClient().command(`pjsip show aor ${phoneUserOf(userId)}`)
+    return { registered: /contact\s*:\s*\S+/i.test(out) && !/Unable to find/i.test(out) }
+  } catch { return { registered: false } }
 }
 
 // ── Discar ────────────────────────────────────────────────────────────────────
@@ -321,6 +354,14 @@ async function placeCall({ userId, purpose, target, source = 'manual' }) {
   }).select().single()
   if (error) throw error
 
+  return dial({
+    userId, row, purpose, target, source,
+    channel: `PJSIP/${twilio ? '+' : ''}${number}@${endpointOf(userId)}`,
+    callerId: `"${cfg.business_name.replace(/"/g, '')}" <${twilio ? '+' : ''}${cfg.sip_caller_id}>`,
+  })
+}
+
+async function dial({ userId, row, purpose, target, channel, callerId, sandbox = false, source = 'teste' }) {
   const id = crypto.randomUUID()
   active.set(userId, activeCount(userId) + 1)
   const timer = setTimeout(() => {
@@ -329,7 +370,7 @@ async function placeCall({ userId, purpose, target, source = 'manual' }) {
     release(userId)
     failCall(userId, row.id, 'Ninguém atendeu.', 'no_answer')
   }, 75_000)
-  pending.set(id, { userId, callId: row.id, purpose, target, timer })
+  pending.set(id, { userId, callId: row.id, purpose, target, timer, sandbox })
 
   const client = amiClient()
   const off = client.onEvent((ev) => {
@@ -346,8 +387,7 @@ async function placeCall({ userId, purpose, target, source = 'manual' }) {
   try {
     const r = await client.action({
       Action: 'Originate', ActionID: `orig-${id}`, Async: 'true', Timeout: 45000,
-      Channel: `PJSIP/${twilio ? '+' : ''}${number}@${endpointOf(userId)}`,
-      CallerID: `"${cfg.business_name.replace(/"/g, '')}" <${twilio ? '+' : ''}${cfg.sip_caller_id}>`,
+      Channel: channel, CallerID: callerId,
       Application: 'AudioSocket', Data: `${id},127.0.0.1:${env().audioPort}`,
     })
     if (r.Response !== 'Success') throw new Error(r.Message || 'Asterisk recusou a ligação.')
@@ -363,6 +403,20 @@ async function placeCall({ userId, purpose, target, source = 'manual' }) {
   return row
 }
 
+// Liga para o app do celular de teste. Mesma ligação real (Asterisk + áudio + agente), sem
+// operadora; os horários marcados saem como [Teste].
+async function placeTestCall({ userId, purpose, name }) {
+  if (!enabled()) throw agent.httpError(503, 'O servidor de telefonia ainda não foi instalado.')
+  if (!(await phoneStatus(userId)).registered) throw agent.httpError(409, 'O app do celular de teste não está conectado. Abra o app e confira o login.')
+  if (activeCount(userId) >= 1) throw agent.httpError(429, 'Já há uma ligação em andamento. Aguarde terminar.')
+  const target = await require('./browserTest').sandboxTarget(userId, purpose, name)
+  const { data: row, error } = await supabase.from('ai_calls').insert({
+    user_id: userId, to_number: 'app de teste', status: 'dialing', engine: 'proprio', purpose,
+  }).select().single()
+  if (error) throw error
+  return dial({ userId, row, purpose, target, channel: `PJSIP/${phoneUserOf(userId)}`, callerId: '"Agente de Ligação" <1000>', sandbox: true })
+}
+
 let started = false
 function start() {
   if (started || !enabled()) return
@@ -372,6 +426,6 @@ function start() {
 }
 
 module.exports = {
-  enabled, endpointOf, isTwilio, frame, frameReader, uuidOf, socketTransport, parseAmi, pjsipConfig, dialNumber,
+  enabled, endpointOf, isTwilio, phoneLogin, phoneStatus, placeTestCall, FONE_PORT, frame, frameReader, uuidOf, socketTransport, parseAmi, pjsipConfig, dialNumber,
   sync, status, placeCall, activeCount, start, KIND, _pending: pending,
 }
