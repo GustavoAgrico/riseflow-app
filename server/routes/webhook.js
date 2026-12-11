@@ -92,7 +92,9 @@ module.exports = function createWebhookRouter(io) {
           // esta mensagem (evita resposta dupla). A IA cede sozinha quando há
           // funil aguardando resposta ou conversa transferida para humano.
           // Fire-and-forget: não bloqueia a resposta do webhook.
-          aiRespond({ jid, text, pushName, fromMe, userId })
+          // Agente de Agendamento (quando ligado) vem antes do Atendente IA e dos funis.
+          require('../schedulingAgent/agent').onIncoming({ jid, text, pushName, fromMe, userId, mediaUrl: m.mediaUrl || null, type: m.messageType || 'text' })
+            .then((booked) => (booked ? true : aiRespond({ jid, text, pushName, fromMe, userId })))
             .then((handled) => (handled ? null : handleIncomingMessage({ jid, text, pushName, fromMe, userId })))
             .catch((err) => console.error('[webhook] IA/flowEngine:', err?.message ?? err))
         }

@@ -26,7 +26,7 @@ const BASE = [
   '/dashboard', '/hoje', '/chat', '/smart-attendant',
   '/flows', '/flows-novo', '/flow-builder',
   '/crm', '/clients', '/empresas', '/analytics', '/funnel',
-  '/campaigns', '/schedules', '/templates', '/calls', '/proposals', '/agenda', '/notifications', '/projetos', '/vendas-ia', '/agente-leads',
+  '/campaigns', '/schedules', '/templates', '/calls', '/proposals', '/agenda', '/notifications', '/projetos', '/vendas-ia', '/agente-leads', '/agente-agendamento', '/agente-ligacao', '/escritorio', '/google-agenda/retorno',
   '/perfil', // perfil e favoritos da própria pessoa
 ]
 

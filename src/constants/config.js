@@ -73,6 +73,8 @@ export const NAV_GROUPS = [
     items: [
       { id: 'sales-pilot', label: 'Piloto de Vendas', icon: 'Bot', path: '/vendas-ia', badge: 'IA' },
       { id: 'lead-agent', label: 'Agente de Qualificação', icon: 'Target', path: '/agente-leads', badge: 'IA' },
+      { id: 'scheduling-agent', label: 'Agente de Agendamento', icon: 'CalendarClock', path: '/agente-agendamento', badge: 'IA' },
+      { id: 'voice-agent', label: 'Agente de Ligação', icon: 'PhoneCall', path: '/agente-ligacao', badge: 'IA' },
       { id: 'funnel', label: 'Funil de vendas', icon: 'Filter', path: '/funnel' },
       { id: 'proposals', label: 'Propostas', icon: 'FileText', path: '/proposals' },
       { id: 'projects', label: 'Projetos', icon: 'FolderKanban', path: '/projetos' },

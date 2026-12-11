@@ -176,6 +176,9 @@ io.on('connection', (socket) => {
     }
   })
 
+  // Teste do agente de ligação pelo microfone do navegador (voiceAgent/browserTest.js).
+  require('./voiceAgent/browserTest').attach(socket)
+
   // Transferência manual disparada pelo frontend: repassa à equipe da MESMA conta.
   // Socket sem login não repassa (antes ia para todas as contas — e qualquer um
   // podia forjar um aviso de transferência para todo mundo).
@@ -309,9 +312,13 @@ app.use('/api/calendar', calendarRoutes.feedRouter)
 // Aprovar/recusar solicitação de plano — PÚBLICO, autenticado pelo token do link.
 app.use('/api/access-requests', accessRequestsRoutes.publicRouter)
 
+// Escritório virtual (Habblaud): pareamento da ponte é público; os eventos usam a chave da ponte (ver routes/office.js).
+app.use('/api/office', require('./routes/office'))
+
 // Telegram e Meta: injetam Socket.io + a mesma cadeia IA→funis do WhatsApp.
 const incomingHandler = ({ jid, text, pushName, fromMe, userId }) =>
-  aiRespond({ jid, text, pushName, fromMe, userId })
+  require('./schedulingAgent/agent').onIncoming({ jid, text, pushName, fromMe, userId })
+    .then((booked) => (booked ? true : aiRespond({ jid, text, pushName, fromMe, userId })))
     .then((handled) => (handled ? null : handleIncomingMessage({ jid, text, pushName, fromMe, userId })))
 telegram.init({ socketIo: io, incomingHandler })
 metaClient.init({ socketIo: io, incomingHandler })
@@ -358,6 +365,7 @@ app.use('/api/crm-reports', auth, crmReportsRoutes)
 app.use('/api/pipeline', auth, pipelineRoutes)
 app.use('/api/proposals', auth, proposalsRoutes)
 app.use('/api/meetings', auth, meetingsRoutes)
+app.use('/api/google', auth, require('./routes/googleCalendar'))
 app.use('/api/ai-calls', auth, aiCallsRoutes)
 app.use('/api/prospecting', auth, prospectingRoutes)
 app.use('/api/ai-call-settings', auth, aiCallSettingsRoutes)
@@ -365,6 +373,8 @@ app.use('/api/agents', auth, agentsRoutes)
 app.use('/api/approvals', auth, approvalsRoutes)
 app.use('/api/sales-pilot', auth, salesPilotRoutes)
 app.use('/api/lead-agent', auth, leadAgentRoutes)
+app.use('/api/scheduling-agent', auth, require('./routes/schedulingAgent'))
+app.use('/api/voice-agent', auth, require('./routes/voiceAgent'))
 app.use('/api/comment-dm', auth, commentDmRoutes)
 app.use('/api/lgpd', auth, lgpdRoutes)
 app.use('/api/routing', auth, routingRoutes)
@@ -423,6 +433,9 @@ server.listen(PORT, () => {
     require('./insights/memory').start()      // análise de conversas + memória do cliente
     require('./crm/automations').start()      // gatilhos do CRM (fila em crm_automation_runs)
     require('./leadAgent/agent').start()      // agente de qualificação e follow-up (ciclo de 5 min)
+    require('./schedulingAgent/agent').start() // agente de agendamento: lembretes da véspera
+    require('./googleCalendar').start()        // reuniões → Google Agenda (OAuth direto)
+    require('./voiceAgent/queue').start() // agente de ligação: telefonia (se instalada) + fila automática
     aiCallQueue.start()
     agentsWorker.start()
   }

@@ -206,6 +206,11 @@ async function aiRespond({ jid, text, pushName, fromMe, userId: ownerId }) {
       await sendText({ jid, userId, pushName, contact: { name: pushName } }, response)
       bump(phone)
       console.log('[IA] 🤖 Respondeu:', response.slice(0, 60))
+      const office = require('./office/feed')
+      const who = office.firstName(pushName) || 'cliente'
+      office.track(userId, 'atendente', 'prompt', { text: `Mensagem de ${who} no WhatsApp` })
+      office.track(userId, 'atendente', 'activity', { kind: response.startsWith('Vou transferir') ? 'communicate' : 'respond', text: response.startsWith('Vou transferir') ? `Passou ${who} para um humano` : `Respondeu ${who}` })
+      office.track(userId, 'atendente', 'idle')
     }
 
     // Ações no CRM depois da resposta (falhas ficam registradas em ai_actions).
