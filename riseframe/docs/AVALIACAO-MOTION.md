@@ -129,6 +129,17 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
 - **Substituir** (Propriedades do clipe): troca a imagem/vídeo mantendo tempo, posição, tamanho,
   animação, máscara e efeitos.
 
+## Som e trilha no assistente de criação (v1.140)
+
+- "O que você quer que a IA faça?" ficou em grupos que fazem sentido: **Cortes e fala**,
+  **Legendas**, **Imagem** (com **Estabilizar a imagem**: suave/médio/forte), **Som e trilha**
+  (Melhorar áudio · Efeitos sonoros com **Sons do app / Gravações reais** · **Trilha sonora**
+  gerada ou do acervo livre) e **Motion e destaques**.
+- A trilha deixou de ficar escondida dentro do Motion/VSL: é uma opção própria, que vale com ou
+  sem motion (com motion, bate nas cenas).
+- "Revisar na timeline antes": o editor já abre com a trilha escolhida (gerada ou do acervo pelo
+  clima), depois do motion/VSL para bater nas cenas; sons reais e estabilização também seguem.
+
 ## Ideias para depois — feitas na v1.115
 
 | Ideia | Como ficou |

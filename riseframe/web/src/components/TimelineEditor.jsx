@@ -6675,6 +6675,37 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       setMuBusy('');
     }
   }
+  // Trilha escolhida antes de abrir ("Trilha sonora" no assistente): entra sozinha no vídeo novo,
+  // depois do motion/VSL (para bater nas cenas). Só no vídeo novo e se ainda não há trilha.
+  const stAutoRef = useRef(false);
+  // funções da renderização mais nova (o motion já posto entra nas batidas)
+  const stFnRef = useRef(null);
+  stFnRef.current = { makeSoundtrack, useMusic, hasTrack: () => media.some((m) => m.soundtrack) };
+  useEffect(() => {
+    const want = String(options?.soundtrack || '');
+    if (stAutoRef.current || !restored || !want || !freshRef.current) return;
+    if (options?.vsl === true && !vslOn) return; // espera o VSL montar (as telas divididas são as batidas)
+    stAutoRef.current = true;
+    const t = setTimeout(async () => {
+      const F = stFnRef.current;
+      if (F.hasTrack()) return;
+      if (SOUNDTRACK_STYLES[want]) { F.makeSoundtrack(want); return; }
+      const mood = want.startsWith('livre:') ? want.slice(6) : '';
+      if (!MUSIC_MOODS[mood]) return;
+      setStSource('acervo');
+      setMuMood(mood);
+      try {
+        const list = await searchFreeMusicApi({ mood, dur });
+        setMuList(list);
+        if (list[0]) await stFnRef.current.useMusic(list[0]);
+        else sayAuto('Não achei música desse clima no acervo agora — escolha outra na aba Áudio › Trilha sonora.');
+      } catch (e) {
+        sayAuto(`O acervo de músicas não respondeu (${e.message}); criei a trilha do app no lugar.`);
+        stFnRef.current.makeSoundtrack('pulso');
+      }
+    }, 1500);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restored, vslOn]);
   const fmtMin = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '—');
   const soundtrackCard = (
     <div data-soundtrack-card style={{ ...autoCardStyle, marginBottom: 0 }}>
