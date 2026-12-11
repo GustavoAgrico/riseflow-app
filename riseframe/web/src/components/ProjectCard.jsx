@@ -19,8 +19,9 @@ const fmtWhen = (ms) => {
  * Cartão de um projeto (vídeo já editado): miniatura do resultado (enquanto o servidor
  * guarda o arquivo), formato, duração e as ações — continuar editando na timeline e baixar.
  */
-export default function ProjectCard({ job, onOpen, extra }) {
+export default function ProjectCard({ job, onOpen, onReuse, extra }) {
   const [thumbOk, setThumbOk] = useState(job.mode !== 'clips');
+  const reuseRef = React.useRef(null);
   const canEdit = Boolean(job.sourceId) && job.mode !== 'clips';
   const vertical = job.aspect === '9:16';
   return (
@@ -56,6 +57,16 @@ export default function ProjectCard({ job, onOpen, extra }) {
               {job.mode === 'clips' ? 'Ver e editar cortes' : 'Continuar editando'}
             </button>
           ) : <span style={{ flex: 1 }} />}
+          {canEdit && onReuse && (
+            <>
+              <input ref={reuseRef} type="file" accept="video/*" style={{ display: 'none' }}
+                onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onReuse(job, f); }} />
+              <button data-reuse-project onClick={() => reuseRef.current?.click()} title="Reutilizar este projeto com outro vídeo: mantém estilo, textos, imagens, efeitos e sons; a legenda vem do vídeo novo"
+                style={{ width: 34, height: 34, borderRadius: 10, border: `1px solid ${C.border}`, background: 'transparent', display: 'grid', placeItems: 'center', color: '#C4B5FD', cursor: 'pointer', flexShrink: 0 }}>
+                <Icon name="layers" size={15} strokeWidth={2} />
+              </button>
+            </>
+          )}
           {job.downloadUrl && job.mode !== 'clips' && (
             <a href={job.downloadUrl} title="Baixar" style={{ width: 34, height: 34, borderRadius: 10, display: 'grid', placeItems: 'center', background: GRAD, color: '#fff', textDecoration: 'none', flexShrink: 0 }}>
               <Icon name="download" size={15} strokeWidth={2.2} />

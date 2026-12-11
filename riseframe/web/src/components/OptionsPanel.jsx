@@ -166,6 +166,9 @@ export default function OptionsPanel({ catalog, options, onChange, disabled, vid
             <Segmented value={options.captionKeys || 'ritmo'} options={[{ id: 'ritmo', label: 'Ritmo (como no modelo)' }, { id: 'todas', label: 'Toda palavra' }]} onChange={(v) => set({ captionKeys: v })} />
           </Row>
         )}
+        <Row label="Estabilizar o vídeo" hint="Tira a tremida da câmera (celular na mão), cortando um pouco as bordas. Forte segura mais e corta mais.">
+          <Segmented value={options.stabilize || ''} options={[{ id: '', label: 'Desligado' }, { id: 'suave', label: 'Suave' }, { id: 'medio', label: 'Médio' }, { id: 'forte', label: 'Forte' }]} onChange={(v) => set({ stabilize: v })} />
+        </Row>
         <Row label="Sons reais (Openverse)" hint="Troca os efeitos sintetizados por gravações de verdade, livres (CC0): busca no Openverse, encaixa o pico de cada som no instante do efeito e escuta antes de usar (o que não soa certo fica de fora)">
           <Toggle on={options.sfxReal === true} onChange={(v) => set({ sfxReal: v })} />
         </Row>

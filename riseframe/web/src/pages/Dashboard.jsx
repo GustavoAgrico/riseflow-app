@@ -21,7 +21,7 @@ function Stat({ icon, label, value, tint }) {
 
 const QUICK = ['reels', 'tiktok', 'shorts', 'youtube', 'cortes'];
 
-export default function Dashboard({ user, onNewVideo, onBlank, onLibrary, onTemplates, onOpen, onFormat }) {
+export default function Dashboard({ user, onNewVideo, onBlank, onLibrary, onTemplates, onOpen, onFormat, onReuse }) {
   const first = (user?.name || '').split(' ')[0];
   const all = useMemo(() => listJobs(true), []);
   // estatísticas só com vídeos exportados; a lista mostra também os rascunhos
@@ -113,7 +113,7 @@ export default function Dashboard({ user, onNewVideo, onBlank, onLibrary, onTemp
           </div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 14 }}>
-            {shown.map((j) => <ProjectCard key={j.id} job={j} onOpen={onOpen} />)}
+            {shown.map((j) => <ProjectCard key={j.id} job={j} onOpen={onOpen} onReuse={onReuse} />)}
           </div>
         )}
 

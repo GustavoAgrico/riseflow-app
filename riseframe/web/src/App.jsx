@@ -18,10 +18,12 @@ import { formatById } from './formats.js';
 import { friendlyError } from './errors.js';
 import CaptionGallery from './components/CaptionGallery.jsx';
 import { recordJob, listJobs } from './history.js';
+import { reuseData } from '../../shared/projectReuse.js';
+import { unpackState } from './autosave.js';
 import CostLine from './components/CostLine.jsx';
 import { useAuth } from './AuthContext.jsx';
 
-export default function App({ embedded = false, onHome, onSettings, intent = null, template = null, reopen = null } = {}) {
+export default function App({ embedded = false, onHome, onSettings, intent = null, template = null, reopen = null, reuse = null } = {}) {
   const { refreshBilling } = useAuth();
   const [catalog, setCatalog] = useState(null);
   const [health, setHealth] = useState(null);
@@ -124,6 +126,30 @@ export default function App({ embedded = false, onHome, onSettings, intent = nul
       cancelled = true;
     };
   }, []);
+
+  /** Reutilizar um projeto com outro vídeo: o vídeo novo é transcrito e o editor abre com o
+   *  jeito do projeto (shared/projectReuse.js; aplicado pelo editor ao abrir o vídeo novo). */
+  function reuseWithVideo(f) {
+    setFile(f);
+    setError(null);
+    setUploadPct(0);
+    setPhase('uploading');
+    startedAtRef.current = Date.now();
+    transcribe(f, options, setUploadPct).then(followTranscribe).catch((e) => fail(e.message, 'upload'));
+  }
+  const reused = React.useRef(false);
+  useEffect(() => {
+    if (!reuse?.file || !reuse?.job?.sourceId || !options || reused.current) return;
+    reused.current = true;
+    (async () => {
+      try {
+        const doc = await loadProject(reuse.job.sourceId);
+        if (doc?.state) sessionStorage.setItem('rf_carry_style', JSON.stringify(reuseData(unpackState(doc.state), Number(doc.meta?.duration) || Number(reuse.job.durationSec) || 0)));
+      } catch { /* sem o projeto salvo: o vídeo novo abre com o padrão */ }
+      reuseWithVideo(reuse.file);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reuse, options]);
 
   // Aberto a partir de "Continuar editando" (Início / Meus projetos): vai direto para a timeline.
   const reopened = React.useRef(false);
@@ -467,6 +493,7 @@ export default function App({ embedded = false, onHome, onSettings, intent = nul
             initialTab={editorTab}
             fromSequence={Boolean(job?.fromSequence || job?.report?.sequence)}
             onRebuild={(j, how) => { if (how?.quiet) { openTranscribed(j, { keepTab: true }); return; } startedAtRef.current = Date.now(); followTranscribe(j); }}
+            onReuseVideo={reuseWithVideo}
             hidden={phase !== 'editing'}
             jobError={editorError}
             transcript={transcriptData}

@@ -32,6 +32,8 @@ import { outputTarget, cleanFitRanges } from '../pipeline/render.js';
 import { brollCandidates, sortByRelevance, rankByRelevance, resolveSource, googleConfig, googleReady, download } from '../pipeline/broll.js';
 import { detectFaces, detectFacesAtUrl, isPublicUrl } from '../pipeline/brollFaces.js';
 import { realPool } from '../pipeline/realSfx.js';
+import { reverseVideo, stabilizeVideo, cleanStabilize, STABILIZE_LEVELS } from '../pipeline/clipOps.js';
+import { cleanMask, cleanSpeed } from '../../../shared/layerMask.js';
 import { voiceStudioStatus, listVoiceProfiles, generateVoice, cleanNarration, wavDuration } from '../pipeline/voiceStudio.js';
 import { REAL_KINDS } from '../../../shared/realSfx.js';
 import { freesoundKey, searchFreesound, searchOpenverse, okSfxUrl, onlineSfxFile, isSoundza, knownSoundza, searchSoundza, soundzaKey } from '../pipeline/sfxOnline.js';
@@ -546,6 +548,9 @@ function sanitizeUserMedia(raw) {
       ...(kind !== 'audio' && cleanKey(m.chroma) ? { chroma: cleanKey(m.chroma) } : {}),
       // vídeo em loop (fundo animado das cenas): repete até o fim da camada
       ...(kind === 'video' && m.loop === true ? { loop: true } : {}),
+      // Velocidade do clipe (0,25–4×) e máscara (círculo, retângulo, coração…), como no CapCut
+      ...(kind === 'video' && Math.abs(cleanSpeed(m.speed) - 1) > 0.001 ? { speed: cleanSpeed(m.speed) } : {}),
+      ...(kind !== 'audio' && cleanMask(m.mask) ? { mask: cleanMask(m.mask) } : {}),
     };
     out.push(item);
     if (out.length >= 160) break; // teto de segurança
@@ -671,6 +676,8 @@ export function parseOptions(raw) {
     soundtrack: Object.hasOwn(SOUNDTRACK_STYLES, o.soundtrack || '') || isFreeMusicChoice(o.soundtrack) ? o.soundtrack : '',
     kineticAmount: o.kineticAmount === 'muitos' ? 'muitos' : 'chave',
     sfxIntensity: ['suave', 'medio', 'forte'].includes(o.sfxIntensity) ? o.sfxIntensity : 'medio',
+    // estabilizar o vídeo principal (vidstab, no render): '' | suave | medio | forte
+    stabilize: cleanStabilize(o.stabilize),
     // sons reais (gravações livres do Openverse, encaixadas no pico) no lugar dos sintetizados
     sfxReal: o.sfxReal === true,
     captions: o.captions !== false,
@@ -1316,6 +1323,36 @@ jobsRouter.post('/soundtrack', requireAuth, requireVerified, async (req, res) =>
     res.status(201).json({ ...pub, plan: { style: plan.style, label: plan.label, bpm: plan.bpm, hits: plan.hits, total: plan.total } });
   } catch (err) {
     res.status(500).json({ error: err.message || 'não deu para gerar a trilha' });
+  }
+});
+
+// POST /api/media/:id/process { op: 'reverse' | 'stabilize', level? } → uma CÓPIA processada
+// do vídeo na biblioteca (Inverter e Estabilizar do CapCut): a prévia e o render usam a cópia.
+const clipJobs = new Map(); // `${id}:${op}:${level}` → Promise (não processa o mesmo duas vezes)
+jobsRouter.post('/media/:id/process', requireAuth, requireVerified, async (req, res) => {
+  const op = req.body?.op === 'reverse' ? 'reverse' : req.body?.op === 'stabilize' ? 'stabilize' : '';
+  if (!op) return res.status(400).json({ error: 'operação inválida' });
+  const m = resolveMedia(String(req.params.id));
+  if (!m || (m.ownerId && m.ownerId !== String(req.user.id))) return res.status(404).json({ error: 'mídia não encontrada' });
+  if (m.kind !== 'video') return res.status(400).json({ error: 'só vídeos podem ser invertidos ou estabilizados' });
+  const level = op === 'stabilize' ? (cleanStabilize(req.body?.level) || 'medio') : '';
+  const key = `${m.id}:${op}:${level}`;
+  try {
+    if (!clipJobs.has(key)) {
+      clipJobs.set(key, (async () => {
+        const id = nanoid(12);
+        const file = path.join(config.paths.uploads, `${id}.mp4`);
+        if (op === 'reverse') await reverseVideo(m.path, file);
+        else await stabilizeVideo(m.path, file, { level, work: config.paths.uploads });
+        const base = String(m.originalname || 'vídeo').replace(/\.[a-z0-9]{2,4}$/i, '');
+        const suffix = op === 'reverse' ? 'ao contrário' : `estabilizado, ${STABILIZE_LEVELS[level].label.toLowerCase()}`;
+        return registerMedia({ id, filePath: file, kind: 'video', originalname: `${base} (${suffix}).mp4`, durationSec: await probeDuration(file, 'video'), ownerId: req.user?.id });
+      })());
+      clipJobs.get(key).catch(() => clipJobs.delete(key));
+    }
+    res.status(201).json(await clipJobs.get(key));
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || 'não deu para processar o vídeo' });
   }
 });
 

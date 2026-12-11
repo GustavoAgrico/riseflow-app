@@ -5,6 +5,7 @@ import { downloadYoutube } from './youtube.js';
 import { sequenceTranscript } from './seqTranscript.js';
 import { onlineSfxFile } from './sfxOnline.js';
 import { realizeSfxEvents } from './realSfx.js';
+import { stabilizeVideo, cleanStabilize } from './clipOps.js';
 import { config } from '../config.js';
 import { probeSummary, runFfmpeg, sdrVf, x264Fast } from './ffmpeg.js';
 import { transcribe } from './transcribe/index.js';
@@ -160,6 +161,7 @@ function buildPlan(mode, options) {
     const autoSoundtrack = (Object.hasOwn(SOUNDTRACK_STYLES, options.soundtrack || '') || isFreeMusicChoice(options.soundtrack)) && mode !== 'render';
     all = [
       { key: 'probe', label: 'Sondando o vídeo', weight: 2, enabled: true },
+      { key: 'stabilize', label: 'Estabilizando o vídeo', weight: 25, enabled: Boolean(cleanStabilize(options.stabilize)) },
       { key: 'voice', label: 'Tratando a voz (ruído e equalização)', weight: 10, enabled: voiceActive(options, 'clean') },
       { key: 'gain', label: 'Ajustando o volume', weight: 6, enabled: Boolean(gainAf(options)) },
       { key: 'blank', label: 'Deixando os espaços vazios', weight: 5, enabled: cleanBlanks(options.videoBlanks).length > 0 },
@@ -353,6 +355,24 @@ export async function runPipeline(job, onUpdate = () => {}) {
     meta = { ...meta, ...(await probeSummary(input)) };
     report.hdrConverted = true;
     log.ok(`HDR (${report.input.colorTransfer}) convertido para SDR BT.709`);
+  }
+
+  // 1a'. Estabilizar (CapCut): tira a tremida da câmera do vídeo principal (vidstab em 2
+  // passadas, cortando um pouco as bordas). Antes de tudo: o resto já trabalha no vídeo firme.
+  if (has('stabilize')) {
+    const st = enter('stabilize');
+    const level = cleanStabilize(options.stabilize);
+    try {
+      const out = path.join(work, 'stab.mp4');
+      await stabilizeVideo(input, out, { level, work, totalDuration: meta.duration, onProgress: st.onProgress });
+      input = out;
+      trackInput = input;
+      report.stabilize = { level };
+    } catch (err) {
+      log.warn(`estabilização falhou (${err.message}); segue sem`);
+      report.stabilize = { level, error: err.message };
+    }
+    st.onProgress(1);
   }
 
   // 1b. Correção de voz (áudio): denoise + normalização de volume. Antes da
