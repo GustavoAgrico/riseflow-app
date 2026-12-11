@@ -4,6 +4,7 @@ import { assembleSequence } from './sequence.js';
 import { downloadYoutube } from './youtube.js';
 import { sequenceTranscript } from './seqTranscript.js';
 import { onlineSfxFile } from './sfxOnline.js';
+import { realizeSfxEvents } from './realSfx.js';
 import { config } from '../config.js';
 import { probeSummary, runFfmpeg, sdrVf, x264Fast } from './ffmpeg.js';
 import { transcribe } from './transcribe/index.js';
@@ -38,6 +39,7 @@ import { elementFile } from './elements.js';
 import { explainerPlan, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import { explainerLayers } from './motionRender.js';
 import { vslPlan, vslProofMedia, brollOutsideVsl } from '../../../shared/vslPlan.js';
+import { designPlan } from '../../../shared/designMotion.js';
 import { creatorPlan } from '../../../shared/creatorMotion.js';
 import { SOUNDTRACK_STYLES, soundtrackPlan, renderSoundtrack, wavBytes } from '../../../shared/soundtrack.js';
 import { isFreeMusicChoice, musicCredit, musicHitSfx } from '../../../shared/freeMusic.js';
@@ -730,6 +732,14 @@ export async function runPipeline(job, onUpdate = () => {}) {
       if (plan.keys.length && !(Array.isArray(options.transformKeys) && options.transformKeys.length)) options.transformKeys = plan.keys;
       if (plan.fx.length) options.fxMoments = [...(options.fxMoments || []), ...plan.fx];
       soundHits.push(...plan.hits);
+    } else if (options.kineticTheme === 'design') {
+      // Motion Design: disco que vira a próxima cena, câmera contínua (rosto no lugar), texto em foco
+      const sameFrame = Math.abs((meta.width || W) / (meta.height || H) - W / H) < 0.02;
+      const s = sameFrame ? await averageSubjectCenter(input).catch(() => null) : null;
+      plan = designPlan({ segments: transcript.segments, dur: meta.duration, aspect: W / H, face: s?.face || null, amount: options.kineticAmount, available: new Set(Object.keys(SFX_LIBRARY)) });
+      if (plan.keys.length && !(Array.isArray(options.transformKeys) && options.transformKeys.length)) options.transformKeys = plan.keys;
+      if (plan.fx.length) options.fxMoments = [...(options.fxMoments || []), ...plan.fx];
+      soundHits.push(...plan.hits);
     } else {
       plan = kineticPlan({
         segments: transcript.segments, dur: meta.duration, aspect: W / H,
@@ -746,7 +756,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
       const inScene = (w) => plan.scenes.some((sc) => (w.start + w.end) / 2 >= sc.start && (w.start + w.end) / 2 <= sc.end);
       transcript = { ...transcript, segments: transcript.segments.map((sg) => (sg.words?.length ? { ...sg, words: sg.words.map((w) => (inScene(w) ? { ...w, hidden: true } : w)) } : sg)) };
     }
-    report.kinetic = { scenes: plan.scenes.length, sounds: plan.sfx.length, elements: (plan.elements || []).length };
+    report.kinetic = { scenes: plan.scenes.length, sounds: plan.sfx.length, elements: (plan.elements || []).length, ...(plan.morphs?.length ? { morphs: plan.morphs } : {}) };
   }
 
   // 3y. Trilha sonora ORIGINAL (gerada aqui, sem direitos autorais): sobe antes das cenas do
@@ -1233,11 +1243,23 @@ export async function runPipeline(job, onUpdate = () => {}) {
         file = await onlineSfxFile(m.url, config.paths.cache).catch((err) => { log.warn(`som online: ${err.message}`); return null; });
         if (!file) continue;
       }
-      events.push({ t: m.t, type: m.type, ...(file ? { file } : {}), ...(m.volume != null ? { volume: m.volume } : {}) });
+      events.push({ t: m.t, type: m.type, ...(file ? { file } : {}), ...(m.volume != null ? { volume: m.volume } : {}), ...(m.pitch ? { pitch: m.pitch } : {}) });
+    }
+    // Sons reais (Openverse): busca gravações livres, escuta e encaixa o pico de cada uma no
+    // instante do evento; o que não achar fica com o som do catálogo.
+    let real = null;
+    if (options.sfxReal === true && events.length) {
+      try {
+        real = await realizeSfxEvents(events, SFX_LIBRARY, config.paths.cache);
+        events.length = 0;
+        events.push(...real.events);
+      } catch (err) {
+        log.warn(`sons reais: ${err.message}`);
+      }
     }
     const r = await applySoundEffects(input, work, meta, events, options, st.onProgress);
     if (r.applied) input = r.output;
-    report.sfx = { count: r.count, byType: r.byType || {} };
+    report.sfx = { count: r.count, byType: r.byType || {}, ...(real ? { real: { used: real.used, byKind: real.byKind, credits: real.credits, missing: real.missing } } : {}) };
     st.record(report.sfx);
     st.onProgress(1);
   }

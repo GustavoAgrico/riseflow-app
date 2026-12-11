@@ -15,19 +15,21 @@ export const TEXT_ANIMS_IN = {
   'letras-empurrao': 'Letras empurradas (quase sem inércia)',
   'letras-deslizar': 'Letras deslizando da esquerda', 'letras-impacto': 'Letras de impacto (caem da tela)',
   'letras-elastico': 'Letras elásticas (sobem e passam do ponto)',
+  'letras-foco': 'Letras em foco (do desfoque ao nítido, sem pulo)',
   'palavras-subir': 'Palavras subindo', 'palavras-pop': 'Palavras pulando', 'palavras-desfoque': 'Palavras do desfoque',
   'palavras-desfoque-subir': 'Palavras subindo do desfoque', 'palavras-mola': 'Palavras com mola',
   'palavras-queda': 'Palavras caindo', 'palavras-escala': 'Palavras assentando',
   'palavras-empurrao': 'Palavras empurradas',
   'palavras-deslizar': 'Palavras deslizando da esquerda', 'palavras-impacto': 'Palavras de impacto',
   'palavras-elastico': 'Palavras elásticas',
+  'palavras-foco': 'Palavras em foco (do desfoque ao nítido, sem pulo)',
 };
 /** Animações por letra: cada letra entra no seu tempo (escalonado), como os motion de agência. */
 /** Animações por letra que são amostradas em passos no render (curva com overshoot ou desfoque). */
-export const LETTER_SAMPLED = ['letras-desfoque-subir', 'letras-mola', 'letras-queda', 'letras-escala', 'letras-empurrao', 'letras-deslizar', 'letras-impacto', 'letras-elastico'];
+export const LETTER_SAMPLED = ['letras-foco', 'letras-desfoque-subir', 'letras-mola', 'letras-queda', 'letras-escala', 'letras-empurrao', 'letras-deslizar', 'letras-impacto', 'letras-elastico'];
 export const LETTER_ANIMS = ['letras-subir', 'letras-pop', 'letras-desfoque', ...LETTER_SAMPLED];
 /** Animações por palavra: cada palavra entra no seu tempo, mesmas curvas que as letras. */
-export const WORD_SAMPLED = ['palavras-desfoque-subir', 'palavras-mola', 'palavras-queda', 'palavras-escala', 'palavras-empurrao', 'palavras-deslizar', 'palavras-impacto', 'palavras-elastico'];
+export const WORD_SAMPLED = ['palavras-foco', 'palavras-desfoque-subir', 'palavras-mola', 'palavras-queda', 'palavras-escala', 'palavras-empurrao', 'palavras-deslizar', 'palavras-impacto', 'palavras-elastico'];
 export const WORD_ANIMS = ['palavras-subir', 'palavras-pop', 'palavras-desfoque', ...WORD_SAMPLED];
 const wordToLetterAnim = (a) => a.replace('palavras-', 'letras-');
 /** Duração de cada letra (s) e o espaçamento entre as letras, pela duração do texto. */
@@ -58,6 +60,8 @@ export function letterFrame(anim, p, l = {}) {
   const dist = (def) => (hasNum(l.letterDist) ? Number(l.letterDist) : def);
   const over = hasNum(l.overshoot) ? Number(l.overshoot) : 0.5;
   if (anim === 'letras-subir') return { dy: (1 - e) * dist(0.06), scale: 1, blur: 0, alpha: e };
+  // em foco (Motion Design): sobe um pouco do desfocado ao nítido, sem escala nem pulo
+  if (anim === 'letras-foco') { const s = Math.sin((Math.PI / 2) * p); return { dy: (1 - s) * dist(0.03), scale: 1, blur: (1 - s) * 0.014, alpha: s }; }
   // sobe do desfoque: sobe, desfoca e aumenta junto, e assenta
   if (anim === 'letras-desfoque-subir') return { dy: (1 - e) * dist(0.05), scale: 1.12 - 0.12 * e, blur: (1 - e) * 0.012, alpha: e };
   // mola: passa do ponto (overshoot) e assenta

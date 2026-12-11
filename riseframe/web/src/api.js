@@ -782,6 +782,10 @@ export const mediaStatus = (id) => jsonReq('GET', `${BASE}/media/${id}/status`);
 export const searchFreeMusicApi = ({ q = '', mood = '', dur = 30 } = {}) => jsonReq('GET', `${BASE}/music/search?${new URLSearchParams({ q, mood, dur: String(Math.round(dur)) })}`).then((d) => d.tracks || []);
 /** Baixa a faixa escolhida para a biblioteca (devolve a mídia, o crédito e onde ela entra). */
 export const useFreeMusicApi = (id, dur) => jsonReq('POST', `${BASE}/music/use`, { id, dur });
+/** VoiceStudio (app de vozes local): situação e vozes salvas. */
+export const voiceStudioApi = () => jsonReq('GET', `${BASE}/voices/studio`);
+/** Narração com IA pelo VoiceStudio (vai para a biblioteca como áudio). */
+export const generateVoiceApi = (body) => jsonReq('POST', `${BASE}/voices/generate`, body);
 /** Trilha original gerada sob medida (vai para a biblioteca como áudio). */
 export const generateSoundtrack = (body) => jsonReq('POST', `${BASE}/soundtrack`, body);
 export const getMediaLibrary = () => jsonReq('GET', `${BASE}/media/library`).then((d) => d.media || []);
@@ -826,4 +830,7 @@ export const sfxUrl = (type) => `${BASE}/sfx/${type}`;
 /** Biblioteca online de sons (Openverse/Freesound, só CC0/domínio público) → [{ id, name, dur, preview, tags, src, credit }] */
 export const searchSfxOnline = (q, page = 1, src = 'openverse') => jsonReq('GET', `${BASE}/sfx-online/search?q=${encodeURIComponent(q)}&page=${page}&src=${src}`).then((d) => (d.results || []).map((r) => ({ ...r, src: r.src || d.src })));
 /** Som da biblioteca online, servido pelo nosso servidor (cache) */
+/** Gravações reais de um tipo de som (busca no Openverse, escuta e encaixe no servidor). */
+export const realSfxApi = (kind) => jsonReq('GET', `${BASE}/sfx-real?kind=${encodeURIComponent(kind)}`).then((d) => d.sounds || []);
+export const realSfxAudioUrl = (kind, i = 0) => `${BASE}/sfx-real/audio?kind=${encodeURIComponent(kind)}&i=${i}`;
 export const sfxOnlineUrl = (u) => `${BASE}/sfx-online/preview?u=${encodeURIComponent(u)}`;

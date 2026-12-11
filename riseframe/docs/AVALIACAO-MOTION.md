@@ -53,6 +53,59 @@
 Contas novas em `shared/textMotion.js` (`ANIM_PRESETS`, `animPatch`, `beatTimes`, `pulseScaleKeys`,
 `alignLayers`, `motionPath`), com testes em `server/test/textMotion.test.js`.
 
+## Sons reais nos efeitos: Buscar → Encaixar → Escutar (v1.136)
+
+- **01 Buscar (Openverse)**: com "Sons reais (Openverse)" ligado, cada efeito sintetizado
+  (whoosh, impacto, batida grave, pop, clique, ding, subida, brilho) é trocado por uma gravação
+  livre (CC0 / domínio público) achada no Openverse. As buscas ficam no cache por tipo.
+- **02 Encaixar**: o servidor mede o envelope de cada gravação, acha o pico e corta o som em
+  volta dele (pré/pós por tipo), com fades e o pico em −1 dBFS. O som entra adiantado pelo
+  `lead` para o pico cair exatamente no instante do efeito (conferido no áudio do render:
+  o pico mixado cai a menos de 80 ms do evento).
+- **03 Escutar**: antes de usar, cada gravação passa por uma escuta (ataque, onde está o pico,
+  crescimento, queda da cauda, silêncio): impacto tem de bater seco, whoosh tem de crescer e
+  passar, subida tem de crescer até o fim; loops, ambiente e música são recusados. O que não
+  passa fica com o som do catálogo.
+- Earshot (opcional): com `EARSHOT_BIN` no servidor, quando o Openverse não dá nada o servidor
+  gera o som pelo CLI do Earshot (MIT) e mede o pico do mesmo jeito.
+- Editor: botões ▶ para ouvir as gravações de cada tipo; o resultado lista quantos efeitos
+  usaram gravação real. Código: `shared/realSfx.js`, `server/src/pipeline/realSfx.js`.
+
+## Motion Design premium (v1.137) — regras do pacote "Motion Design" do dono
+
+Novo estilo do motion automático: **🎞️ Motion Design (cenas que se transformam)**
+(`shared/designMotion.js`), com as regras de direção do pacote:
+
+| Regra do pacote | Como entrou |
+|---|---|
+| Toda cena se transforma na seguinte (sem fusão) | disco no centro: antecipação (~8%), cresce até cobrir o quadro na cor da marca, a cena seguinte entra por baixo |
+| A próxima cena entra a 93% → 100% | por baixo do disco a câmera volta para 1,0 e empurra até ~1,1 |
+| Câmera contínua, nunca recua | um empurrão por cena, rápido no começo e devagar depois (ease-out exponencial); o recuo só acontece escondido pelo disco; o rosto fica no lugar |
+| Sempre algo se movendo | o empurrão dura a cena inteira |
+| O que importa no centro | textos centralizados, chamada final no centro, sem a câmera derivar no último plano |
+| Texto: caixa de frase, linhas curtas, palavra a palavra do desfoque ao nítido | nova animação **Palavras em foco** (`palavras-foco`, sem escala nem pulo, 0,075 s entre palavras), ponto final, até 2 linhas |
+| Chamada para ação clara | caixa de busca no centro que digita a chamada (com cursor) quando a fala final pede (link, comenta, segue…) |
+| Som: whoosh só no movimento, batida suave na transformação, repetições nunca iguais | clique tonal que sobe de tom (0,9 → 1,3) e muda de volume; batida suave em cada transformação; subida terminando no momento final + batida grave |
+
+Novo no motor de som: **tom** (`pitch`, 0,5–2) por efeito sonoro, igual na prévia
+(`playbackRate`) e no render (`asetrate`). Conferido pelos pixels: no instante da
+transformação o centro do quadro é a cor do disco; antes, o vídeo aparece.
+
+Fora por enquanto (o pacote é para anúncios de produto em 3D no navegador): painéis de UI
+em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras sobre o vídeo.
+
+## Narração com IA pelo VoiceStudio (v1.138)
+
+- Cartão **🎙️ Narração com IA** na aba Áudio do editor: texto → voz salva no VoiceStudio (ou
+  clonar a voz do próprio vídeo, 15 s a partir do cursor, só com a confirmação de permissão do
+  dono da voz) → a narração (WAV) entra na faixa de áudio no ponto atual e fica na biblioteca.
+- O Riseframe só conversa com a API local do VoiceStudio (`/health`, `/profiles`,
+  `POST /generate` multipart, idioma `pt-BR`) — não embute o app (AGPL-3.0) nem os modelos.
+  `VOICESTUDIO_URL` (padrão `http://127.0.0.1:3900`) e `VOICESTUDIO_KEY` para uma máquina remota.
+- Licença: os pesos do motor padrão (OmniVoice) são de uso **não comercial**; o cartão avisa.
+- Testado com um servidor que imita a API (formulário, chave, erros: fechado, sem chave,
+  carregando o modelo, resposta que não é WAV) e no navegador de ponta a ponta.
+
 ## Ideias para depois — feitas na v1.115
 
 | Ideia | Como ficou |

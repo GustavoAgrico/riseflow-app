@@ -31,6 +31,9 @@ import { sanitizeHeadline, sanitizeCover, makeCover } from '../pipeline/headline
 import { outputTarget, cleanFitRanges } from '../pipeline/render.js';
 import { brollCandidates, sortByRelevance, rankByRelevance, resolveSource, googleConfig, googleReady, download } from '../pipeline/broll.js';
 import { detectFaces, detectFacesAtUrl, isPublicUrl } from '../pipeline/brollFaces.js';
+import { realPool } from '../pipeline/realSfx.js';
+import { voiceStudioStatus, listVoiceProfiles, generateVoice, cleanNarration, wavDuration } from '../pipeline/voiceStudio.js';
+import { REAL_KINDS } from '../../../shared/realSfx.js';
 import { freesoundKey, searchFreesound, searchOpenverse, okSfxUrl, onlineSfxFile, isSoundza, knownSoundza, searchSoundza, soundzaKey } from '../pipeline/sfxOnline.js';
 import { sanitizeColorAdjust, colorFilter, manualAdjustVf, fastColorChain } from '../pipeline/color.js';
 import { analyzeAndGrade } from '../pipeline/autoColor.js';
@@ -668,6 +671,8 @@ export function parseOptions(raw) {
     soundtrack: Object.hasOwn(SOUNDTRACK_STYLES, o.soundtrack || '') || isFreeMusicChoice(o.soundtrack) ? o.soundtrack : '',
     kineticAmount: o.kineticAmount === 'muitos' ? 'muitos' : 'chave',
     sfxIntensity: ['suave', 'medio', 'forte'].includes(o.sfxIntensity) ? o.sfxIntensity : 'medio',
+    // sons reais (gravações livres do Openverse, encaixadas no pico) no lugar dos sintetizados
+    sfxReal: o.sfxReal === true,
     captions: o.captions !== false,
     captionTemplate: CAPTION_TEMPLATE_IDS.includes(o.captionTemplate) ? o.captionTemplate : 'clean',
     // cor da paleta ou livre ("#RRGGBB")
@@ -869,7 +874,7 @@ export function parseOptions(raw) {
       ? o.sfxMoments
           .filter((m) => m && Number.isFinite(Number(m.t)) && Number(m.t) >= 0 && (Object.hasOwn(SFX_LIBRARY, m.type) || (m.type === 'online' && okSfxUrl(m.url))))
           .slice(0, 150)
-          .map((m) => ({ t: Number(m.t), type: m.type, ...(m.type === 'online' ? { url: m.url } : {}), ...(m.volume != null && Number.isFinite(Number(m.volume)) && Number(m.volume) !== 1 ? { volume: Math.max(0, Math.min(2, Number(m.volume))) } : {}) }))
+          .map((m) => ({ t: Number(m.t), type: m.type, ...(m.type === 'online' ? { url: m.url } : {}), ...(m.volume != null && Number.isFinite(Number(m.volume)) && Number(m.volume) !== 1 ? { volume: Math.max(0, Math.min(2, Number(m.volume))) } : {}), ...(Number(m.pitch) > 0 && Number(m.pitch) !== 1 ? { pitch: +Math.max(0.5, Math.min(2, Number(m.pitch))).toFixed(3) } : {}) }))
       : [],
     // Transições (flash/esmaecer/brilho/blur) nos cortes e/ou nas entradas de B-roll.
     transition: Object.hasOwn(TRANSITIONS, o.transition) ? o.transition : 'none',
@@ -1314,6 +1319,64 @@ jobsRouter.post('/soundtrack', requireAuth, requireVerified, async (req, res) =>
   }
 });
 
+// ── Narração com IA pelo VoiceStudio (app de vozes local, server/src/pipeline/voiceStudio.js) ──
+// GET /api/voices/studio → { ok, url, engine, voices: [{ id, name, language, kind }] }
+jobsRouter.get('/voices/studio', requireAuth, async (req, res) => {
+  const st = await voiceStudioStatus();
+  if (!st.ok) return res.json({ ...st, voices: [] });
+  try {
+    res.json({ ...st, voices: await listVoiceProfiles() });
+  } catch (err) {
+    res.json({ ...st, voices: [], error: err.message });
+  }
+});
+// POST /api/voices/generate { text, profileId?, refMediaId?, refText?, consent?, speed?, instruct? }
+// → a narração (WAV) na biblioteca de mídias, pronta para a faixa de áudio
+const voiceGenerations = new Map(); // userId → { day, n }
+jobsRouter.post('/voices/generate', requireAuth, requireVerified, async (req, res) => {
+  const b = req.body || {};
+  const text = cleanNarration(b.text);
+  if (!text) return res.status(400).json({ error: 'Escreva o texto da narração.' });
+  const day = new Date().toISOString().slice(0, 10);
+  const used = voiceGenerations.get(req.user.id);
+  const n = used && used.day === day ? used.n : 0;
+  if (n >= (Number(process.env.VOICESTUDIO_DAILY) || 200)) return res.status(429).json({ error: 'Limite diário de narrações atingido — volta amanhã.' });
+  let refFile = '';
+  if (b.refMediaId || b.refJobId) {
+    // clonar a voz do vídeo do projeto (ou de um áudio da biblioteca): só da própria conta e
+    // com a permissão do dono da voz
+    if (b.consent !== true) return res.status(400).json({ error: 'Para clonar uma voz, confirme que você tem a permissão do dono da voz.' });
+    let refPath = '';
+    if (b.refJobId) {
+      const src = queue.get(String(b.refJobId));
+      if (src && (!src.ownerId || src.ownerId === req.user.id) && src.inputPath && fs.existsSync(src.inputPath)) refPath = src.inputPath;
+    } else {
+      const m = resolveMedia(String(b.refMediaId));
+      if (m && (!m.ownerId || m.ownerId === String(req.user.id)) && ['audio', 'video'].includes(m.kind)) refPath = m.path;
+    }
+    if (!refPath) return res.status(404).json({ error: 'áudio de referência não encontrado' });
+    const m = { path: refPath };
+    // 15 s de fala, mono 24 kHz (o VoiceStudio pede 5–15 s de fala limpa)
+    refFile = path.join(config.paths.uploads, `vsref-${nanoid(8)}.wav`);
+    const from = Math.max(0, Number(b.refStart) || 0);
+    await runFfmpeg(['-y', '-ss', String(from), '-t', '15', '-i', m.path, '-vn', '-ac', '1', '-ar', '24000', refFile], { quiet: true });
+  }
+  try {
+    const wav = await generateVoice({ text, profileId: /^[\w-]{1,64}$/.test(String(b.profileId || '')) ? String(b.profileId) : '', refFile, refText: b.refText, speed: b.speed, instruct: b.instruct });
+    voiceGenerations.set(req.user.id, { day, n: n + 1 });
+    const id = nanoid(12);
+    const file = path.join(config.paths.uploads, `${id}.wav`);
+    fs.writeFileSync(file, wav);
+    const words = text.split(/\s+/).slice(0, 6).join(' ');
+    const pub = registerMedia({ id, filePath: file, kind: 'audio', originalname: `Narração: ${words}${text.split(/\s+/).length > 6 ? '…' : ''}.wav`, durationSec: wavDuration(wav), ownerId: req.user?.id });
+    res.status(201).json(pub);
+  } catch (err) {
+    res.status(err.status || 502).json({ error: err.message || 'não deu para gerar a narração' });
+  } finally {
+    if (refFile) fs.rmSync(refFile, { force: true });
+  }
+});
+
 // GET /api/media/library → mídias que a conta já enviou (ficam guardadas para reusar)
 jobsRouter.get('/media/library', requireAuth, (req, res) => {
   res.set('Cache-Control', 'no-store').json({ media: listLibrary(req.user.id) });
@@ -1606,6 +1669,33 @@ jobsRouter.get('/sfx-online/preview', async (req, res) => {
     res.type('audio/mpeg').sendFile(path.resolve(file));
   } catch (err) {
     res.status(502).json({ error: err.message || 'não deu para baixar o som' });
+  }
+});
+
+// GET /api/sfx-real?kind=whoosh → as gravações reais desse tipo (busca no Openverse, escuta e
+// encaixe; fica no cache). → { kind, sounds: [{ i, name, dur, lead, credit, src }] }
+jobsRouter.get('/sfx-real', requireAuth, async (req, res) => {
+  const kind = String(req.query.kind || '');
+  if (!Object.hasOwn(REAL_KINDS, kind)) return res.status(400).json({ error: 'tipo de som inválido' });
+  try {
+    const pool = await realPool(kind, config.paths.cache);
+    res.json({ kind, sounds: pool.map((p, i) => ({ i, name: p.name, dur: p.dur, lead: p.lead, credit: p.credit, src: p.src })) });
+  } catch (err) {
+    res.status(502).json({ error: err.message || 'falha ao buscar sons reais' });
+  }
+});
+// GET /api/sfx-real/audio?kind=whoosh&i=0 → o wav já encaixado (só do cache; não busca nada)
+jobsRouter.get('/sfx-real/audio', async (req, res) => {
+  const kind = String(req.query.kind || '');
+  if (!Object.hasOwn(REAL_KINDS, kind)) return res.status(400).json({ error: 'tipo de som inválido' });
+  try {
+    const pool = JSON.parse(await fs.promises.readFile(path.join(config.paths.cache, 'sfx-real', `${kind}.json`), 'utf8'));
+    const it = pool[Math.max(0, Math.min(pool.length - 1, Number(req.query.i) || 0))];
+    if (!it?.file || path.dirname(path.resolve(it.file)) !== path.resolve(config.paths.cache, 'sfx-real')) return res.status(404).json({ error: 'som não encontrado' });
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.type('audio/wav').sendFile(path.resolve(it.file));
+  } catch {
+    res.status(404).json({ error: 'som não encontrado' });
   }
 });
 

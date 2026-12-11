@@ -5,7 +5,7 @@ import { PrimaryButton, GhostButton } from './ui.jsx';
 import Icon from './Icon.jsx';
 import Processing from './Processing.jsx';
 import { pickExportTarget, setPendingExport } from '../exportTarget.js';
-import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi } from '../api.js';
+import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl, voiceStudioApi, generateVoiceApi } from '../api.js';
 import CostLine, { openPlans } from './CostLine.jsx';
 import { APP_VERSION } from '../version.js';
 import { useAuth } from '../AuthContext.jsx';
@@ -29,6 +29,7 @@ import { kineticPlan, KINETIC_THEMES, KINETIC_AMOUNT } from '../../../shared/kin
 import { SOUNDTRACK_STYLES, soundtrackHits } from '../../../shared/soundtrack.js';
 import { MUSIC_MOODS, musicHitSfx } from '../../../shared/freeMusic.js';
 import { creatorPlan } from '../../../shared/creatorMotion.js';
+import { designPlan } from '../../../shared/designMotion.js';
 import { VSL_THEMES, VSL_CARD, VSL_SPLIT_SCALE, VSL_SWITCH, vslPlan, vslEditorParts, vslProofMedia, vslSplitPoses, nudgeVslSplit, restyleVslMedia, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
 import { explainerPlan, drawExplainer, EXPLAINER_FONT_FILES, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import PromptMotionStudio from './PromptMotionStudio.jsx';
@@ -172,6 +173,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     motionIntensity: cap0.motionIntensity || 'medio',
     soundEffects: cap0.soundEffects === true,
     sfxIntensity: cap0.sfxIntensity || 'medio',
+    sfxReal: cap0.sfxReal === true,
     sfxBrollType: cap0.sfxBrollType || 'whoosh',
     sfxZoomType: cap0.sfxZoomType || 'whoosh',
     sfxCutType: cap0.sfxCutType || 'none',
@@ -1166,7 +1168,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       } else if (vc.on && vc.playing) {
         const t0 = vc.t;
         const t = t0 + (Math.min(100, now - lastNow) / 1000) * (F.speed || 1);
-        for (const e of F.sfx || []) if (e.at > t0 && e.at <= t && (e.at < 0 || e.at > F.dur)) playSfxUrl(e.url ? sfxOnlineUrl(e.url) : sfxUrl(e.type), F.intensity, e.vol ?? 1);
+        for (const e of F.sfx || []) if (e.at > t0 && e.at <= t && (e.at < 0 || e.at > F.dur)) playSfxUrl(e.url ? sfxOnlineUrl(e.url) : sfxUrl(e.type), F.intensity, e.vol ?? 1, e.pitch ?? 1);
         if (t0 < 0 && t >= 0) {
           // chegou no vídeo principal: ele começa a tocar
           vc.on = false;
@@ -1390,7 +1392,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         // Sons nos mesmos pontos do render: os automáticos (se ligados) e os colocados à mão,
         // cada um com o som REAL da biblioteca (o mesmo arquivo do render).
         if (!v.paused && lastT != null && t > lastT && t - lastT < 0.6) {
-          for (const e of L.sfxEvents) if (e.at > lastT && e.at <= t) playSfxUrl(e.url ? sfxOnlineUrl(e.url) : sfxUrl(e.type), L.fx.sfxIntensity, e.vol ?? 1);
+          for (const e of L.sfxEvents) if (e.at > lastT && e.at <= t) playSfxUrl(e.url ? sfxOnlineUrl(e.url) : sfxUrl(e.type), L.fx.sfxIntensity, e.vol ?? 1, e.pitch ?? 1);
         }
         // Transição no ponto (flash, escurecer, brilho, desfoque) — igual ao render.
         const tro = transOverlayRef.current;
@@ -3533,7 +3535,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         // legendas adicionadas à mão (tempo original; o servidor leva para o vídeo cortado)
         extraCaptions: visXcaps.filter((c) => c.text.trim()).map((c) => ({ text: c.text, start: +c.start.toFixed(2), end: +c.end.toFixed(2) })),
         // Efeitos sonoros colocados à mão (tempo original; o servidor remapeia após os cortes).
-        sfxMoments: sfxMoments.map((m) => ({ t: +m.t.toFixed(2), type: m.type, ...(m.type === 'online' ? { url: m.url } : {}), ...(m.volume != null && m.volume !== 1 ? { volume: +Number(m.volume).toFixed(2) } : {}) })),
+        sfxMoments: sfxMoments.map((m) => ({ t: +m.t.toFixed(2), type: m.type, ...(m.type === 'online' ? { url: m.url } : {}), ...(m.volume != null && m.volume !== 1 ? { volume: +Number(m.volume).toFixed(2) } : {}), ...(m.pitch && m.pitch !== 1 ? { pitch: +Number(m.pitch).toFixed(3) } : {}) })),
         // B-roll revisado: trava o que entra em cada momento (e liga o B-roll).
         // sem B-roll na timeline, o vídeo final também não busca imagens sozinho (o que sai é o
         // que está na timeline)
@@ -6230,6 +6232,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     // estilo Criador: sobre a pessoa, com zoom no rosto (rosto achado no vídeo), risco, alertas e sons
     const plan = kinTheme === 'criador'
       ? creatorPlan({ segments: smartSegments(), dur, aspect, face: vslFace, amount: kinAmount, existing: keep.filter((l) => l.end - l.start < dur * 0.8), available: sfxAvailable() })
+      : kinTheme === 'design'
+      ? designPlan({ segments: smartSegments(), dur, aspect, face: vslFace, amount: kinAmount, existing: keep.filter((l) => l.end - l.start < dur * 0.8), available: sfxAvailable() })
       : kineticPlan({ segments: smartSegments(), dur, aspect, theme: kinTheme, amount: kinAmount, existing: keep.filter((l) => l.end - l.start < dur * 0.8), available: sfxAvailable(),
         backgrounds: kinBgs.length ? kinBgs.map(({ ref, kind, ar, light }) => ({ ref, kind, ar, light })) : null });
     const now = Date.now();
@@ -6260,7 +6264,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       return [...rest, ...els];
     });
     const keepSfx = sfxMoments.filter((m) => !(m.smart && m.motion));
-    const sfx = kinSfx ? plan.sfx.filter((m) => !keepSfx.some((x) => Math.abs(x.t - m.t) < 0.12)).map((m, i) => ({ key: `s${now}_k${i}`, t: m.t, type: m.type, volume: m.volume, smart: true, motion: true, why: m.why })) : [];
+    const sfx = kinSfx ? plan.sfx.filter((m) => !keepSfx.some((x) => Math.abs(x.t - m.t) < 0.12)).map((m, i) => ({ key: `s${now}_k${i}`, t: m.t, type: m.type, volume: m.volume, ...(m.pitch ? { pitch: m.pitch } : {}), smart: true, motion: true, why: m.why })) : [];
     setSfxMoments([...keepSfx, ...sfx].sort((a, b) => a.t - b.t));
     // a legenda some enquanto a cena está na tela (a frase já está no motion) e volta ao tirar
     const inScene = (w) => plan.scenes.some((sc) => (w.start + w.end) / 2 >= sc.start && (w.start + w.end) / 2 <= sc.end);
@@ -6619,6 +6623,74 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       </div>}
       {stTrack?.credit && <span data-music-credit-text style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>{stTrack.credit} — a licença pede esse crédito na descrição do vídeo.</span>}
       {stTrack && <span style={{ fontSize: 10.5, color: C.faint }}>Na faixa de áudio: {stTrack.filename} · volume {Math.round((stTrack.volume ?? 0.28) * 100)}% (ajuste em Propriedades).{stTrack.credit ? '' : ' Cada "Trocar" compõe uma variação nova.'}</span>}
+    </div>
+  );
+  // ─── Narração com IA pelo VoiceStudio (app de vozes local, porta 3900) ───
+  const [vsInfo, setVsInfo] = useState(null); // { ok, url, engine, voices, error }
+  const [vsText, setVsText] = useState('');
+  const [vsVoice, setVsVoice] = useState('');
+  const [vsClone, setVsClone] = useState(false); // clonar a voz do próprio vídeo
+  const [vsConsent, setVsConsent] = useState(false);
+  const [vsSpeed, setVsSpeed] = useState(1);
+  const [vsBusy, setVsBusy] = useState('');
+  async function checkVoiceStudio() {
+    setVsBusy('check');
+    try { const d = await voiceStudioApi(); setVsInfo(d); if (!vsVoice && d.voices?.[0]) setVsVoice(d.voices[0].id); } catch (e) { setVsInfo({ ok: false, error: e.message, voices: [] }); } finally { setVsBusy(''); }
+  }
+  async function makeNarration() {
+    if (!vsText.trim()) { sayAuto('Escreva o texto da narração.'); return; }
+    setVsBusy('gen');
+    try {
+      const info = await generateVoiceApi({ text: vsText, speed: vsSpeed, ...(vsClone ? { refJobId: sourceId, refStart: Math.max(0, cur), consent: vsConsent } : { profileId: vsVoice }) });
+      addMediaItem(info, { start: cur, volume: 1, narration: true });
+      setLibrary(null);
+      sayAuto(`Narração criada (${Number(info.durationSec || 0).toFixed(1)} s) e posta na faixa de áudio em ${cur.toFixed(1)} s`);
+    } catch (e) {
+      sayAuto(`Não deu para gerar a narração: ${e.message}`);
+    } finally {
+      setVsBusy('');
+    }
+  }
+  const narrationCard = (
+    <div data-voicestudio-card style={{ ...autoCardStyle, marginBottom: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+        <b style={{ fontSize: 13.5 }}>🎙️ Narração com IA</b>
+        <span style={{ fontSize: 11.5, color: C.faint }}>pelo VoiceStudio, no seu computador</span>
+      </div>
+      <span style={{ fontSize: 11, color: C.muted, lineHeight: 1.4 }}>Escreva o texto e escolha uma voz salva no VoiceStudio (ou clone a voz deste vídeo). A narração entra na faixa de áudio no ponto atual. Precisa do app VoiceStudio aberto.</span>
+      {!vsInfo && <button type="button" data-voicestudio-check onClick={checkVoiceStudio} disabled={!!vsBusy} style={{ ...miniBtn(true, !!vsBusy) }}>{vsBusy === 'check' ? 'Procurando…' : 'Conectar ao VoiceStudio'}</button>}
+      {vsInfo && !vsInfo.ok && (
+        <div style={{ display: 'grid', gap: 6 }}>
+          <span data-voicestudio-error style={{ fontSize: 11, color: '#F0526B', lineHeight: 1.4 }}>{vsInfo.error}</span>
+          <button type="button" onClick={checkVoiceStudio} disabled={!!vsBusy} style={{ ...miniBtn(false, !!vsBusy) }}>{vsBusy === 'check' ? 'Procurando…' : 'Tentar de novo'}</button>
+        </div>
+      )}
+      {vsInfo?.ok && (
+        <div style={{ display: 'grid', gap: 6 }}>
+          <span style={{ fontSize: 10.5, color: C.faint }}>Conectado{vsInfo.engine ? ` · motor ${vsInfo.engine}` : ''}{vsInfo.device ? ` · ${vsInfo.device}` : ''}</span>
+          <textarea data-voicestudio-text value={vsText} onChange={(e) => setVsText(e.target.value)} rows={4} maxLength={3000} placeholder="Texto da narração (português do Brasil)"
+            style={{ width: '100%', boxSizing: 'border-box', borderRadius: 8, border: `1px solid ${C.border}`, background: '#101014', color: C.text, padding: 8, fontSize: 12, fontFamily: 'inherit', resize: 'vertical' }} />
+          <div style={{ display: 'flex', gap: 4 }}>
+            {chip(!vsClone, () => setVsClone(false), 'Voz salva', 'vs-saved')}
+            {chip(vsClone, () => setVsClone(true), 'Clonar a voz deste vídeo', 'vs-clone')}
+          </div>
+          {!vsClone ? (vsInfo.voices?.length
+            ? <Sel value={vsVoice} opts={vsInfo.voices.map((v) => ({ id: v.id, label: `${v.name}${v.language ? ` (${v.language})` : ''}` }))} onChange={setVsVoice} />
+            : <span style={{ fontSize: 10.5, color: C.faint }}>Nenhuma voz salva no VoiceStudio — sem escolher, ele usa a voz padrão. Crie vozes em "Voice Clone" no app.</span>)
+            : (
+              <label style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 11, color: C.muted, lineHeight: 1.4 }}>
+                <input type="checkbox" data-voicestudio-consent checked={vsConsent} onChange={(e) => setVsConsent(e.target.checked)} />
+                <span>A voz é minha ou tenho permissão do dono dela. Uso 15 s da fala a partir do ponto atual ({cur.toFixed(1)} s) — deixe o cursor num trecho de fala limpa.</span>
+              </label>
+            )}
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: C.muted }}>Velocidade
+            <input type="range" min={0.7} max={1.3} step={0.05} value={vsSpeed} onChange={(e) => setVsSpeed(Number(e.target.value))} style={{ flex: 1 }} />
+            <span style={{ width: 36, textAlign: 'right' }}>{vsSpeed.toFixed(2)}×</span>
+          </label>
+          <button type="button" data-voicestudio-make onClick={makeNarration} disabled={!!vsBusy || (vsClone && !vsConsent)} style={{ ...miniBtn(true, !!vsBusy || (vsClone && !vsConsent)) }}>{vsBusy === 'gen' ? 'Gerando a voz…' : 'Gerar narração'}</button>
+          <span style={{ fontSize: 10, color: C.faint, lineHeight: 1.4 }}>O motor padrão do VoiceStudio (OmniVoice) é de uso não comercial; para vídeos comerciais escolha no VoiceStudio um motor com licença comercial.</span>
+        </div>
+      )}
     </div>
   );
   const vslCard = (
@@ -8131,7 +8203,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       ...(fx.sfxBrollType !== 'none' ? (brollReview?.moments || []).filter((m) => !m.removed).map((m) => ({ at: Number(m.start) - leadOf(fx.sfxBrollType), type: fx.sfxBrollType })) : []),
       ...(fx.sfxCutType && fx.sfxCutType !== 'none' ? cutPoints.map((t) => ({ at: t - leadOf(fx.sfxCutType), type: fx.sfxCutType })) : []),
     ] : []),
-    ...sfxMoments.map((m) => ({ at: m.t - leadOf(m.type), type: m.type, vol: m.volume ?? 1, ...(m.type === 'online' ? { url: m.url } : {}) })),
+    ...sfxMoments.map((m) => ({ at: m.t - leadOf(m.type), type: m.type, vol: m.volume ?? 1, ...(m.pitch ? { pitch: m.pitch } : {}), ...(m.type === 'online' ? { url: m.url } : {}) })),
   ];
   // Faixa S1 (abaixo do áudio): os efeitos sonoros no ponto em que tocam
   const sfxLaneItems = [
@@ -9957,7 +10029,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           )}
 
           {/* Volume da fala: geral, mudo e trechos com volume próprio */}
-          {tab === 'audio' && <div style={{ marginBottom: 12 }}>{soundtrackCard}</div>}
+          {tab === 'audio' && <div style={{ marginBottom: 12, display: 'grid', gap: 12 }}>{soundtrackCard}{narrationCard}</div>}
           {tab === 'audio' && (
             <div style={{ background: 'rgba(0,0,0,0.28)', border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }}>
               <div style={{ paddingBottom: 10, marginBottom: 10, borderBottom: `1px solid ${C.border}`, display: 'grid', gap: 8 }}>
@@ -10130,6 +10202,16 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                   </div>
                 </CapRow>
               )}
+              <CapRow label="Sons reais (Openverse)">
+                <div style={{ display: 'grid', gap: 4 }}>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button data-sfx-real="off" onClick={() => setFx((f) => ({ ...f, sfxReal: false }))} style={framingTab(!fx.sfxReal)}>Sintetizados</button>
+                    <button data-sfx-real="on" onClick={() => setFx((f) => ({ ...f, sfxReal: true }))} style={framingTab(fx.sfxReal)}>Gravações reais</button>
+                  </div>
+                  {fx.sfxReal && <span style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>01 Buscar no Openverse (livres, CC0) · 02 Encaixar o pico no instante do efeito · 03 Escutar e descartar o que não soa certo. O que não achar fica com o som do catálogo.</span>}
+                  {fx.sfxReal && <RealSfxListen intensity={fx.sfxIntensity} />}
+                </div>
+              </CapRow>
               {fx.soundEffects && catalog?.sfxTypes && (
                 <>
                   <CapRow label="Som nas entradas de B-roll"><Sel value={fx.sfxBrollType} opts={catalog.sfxTypes} onChange={(v) => setFx((f) => ({ ...f, sfxBrollType: v }))} /></CapRow>
@@ -13742,6 +13824,44 @@ function Chip({ label, value, sub, color }) {
     <div style={{ display: 'inline-flex', alignItems: 'baseline', gap: 6, background: 'rgba(255,255,255,0.04)', border: `1px solid ${C.border}`, borderRadius: 8, padding: '3px 9px' }}>
       <span style={{ fontSize: 9.5, color: C.faint, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 600 }}>{label}</span>
       <span style={{ fontSize: 12.5, fontWeight: 700, color }}>{value}{sub && <span style={{ color: C.faint, fontSize: 10.5, fontWeight: 500 }}> {sub}</span>}</span>
+    </div>
+  );
+}
+
+// Ouvir as gravações reais de cada tipo (o servidor busca no Openverse, escuta e encaixa).
+const REAL_SFX_KINDS = [['whoosh', 'Whoosh'], ['impact', 'Impacto'], ['pop', 'Pop'], ['click', 'Clique'], ['ding', 'Ding'], ['riser', 'Subida']];
+function RealSfxListen() {
+  const [state, setState] = useState({});
+  const audioRef = useRef(null);
+  async function listen(kind) {
+    const cur = state[kind];
+    if (cur?.busy) return;
+    setState((s) => ({ ...s, [kind]: { ...cur, busy: true, err: '' } }));
+    try {
+      const sounds = cur?.sounds || await realSfxApi(kind);
+      if (!sounds.length) throw new Error('nenhuma gravação passou na escuta');
+      const i = cur?.sounds ? ((cur.i ?? -1) + 1) % sounds.length : 0;
+      try { audioRef.current?.pause(); } catch { /* nada tocando */ }
+      const a = new Audio(realSfxAudioUrl(kind, i));
+      audioRef.current = a;
+      a.play().catch(() => {});
+      setState((s) => ({ ...s, [kind]: { sounds, i, busy: false, name: sounds[i]?.name || '' } }));
+    } catch (err) {
+      setState((s) => ({ ...s, [kind]: { ...cur, busy: false, err: err.message || 'falhou' } }));
+    }
+  }
+  const last = Object.entries(state).find(([, v]) => v?.err || v?.name);
+  return (
+    <div data-real-sfx-listen style={{ display: 'grid', gap: 4 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+        {REAL_SFX_KINDS.map(([k, label]) => (
+          <button key={k} data-real-kind={k} onClick={() => listen(k)} title="Ouvir (clique de novo para a próxima gravação)"
+            style={{ padding: '3px 8px', borderRadius: 7, border: `1px solid ${C.border}`, background: 'transparent', color: C.text, fontSize: 11, fontFamily: 'inherit', cursor: 'pointer', opacity: state[k]?.busy ? 0.5 : 1 }}>
+            {state[k]?.busy ? '…' : '▶'} {label}
+          </button>
+        ))}
+      </div>
+      {last && <span style={{ fontSize: 10.5, color: last[1].err ? '#f87171' : C.faint }}>{last[1].err || `${last[0]}: ${last[1].name}`}</span>}
     </div>
   );
 }

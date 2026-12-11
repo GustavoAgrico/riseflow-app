@@ -709,9 +709,10 @@ export async function sfxPreviewFile(type, cacheDir) {
 export function buildSfxMix(events, opts = {}) {
   const lv = LEVELS[opts.intensity] || LEVELS.medio;
   const list = (events || [])
-    // e.file: som da biblioteca online (já baixado), sem adiantamento
+    // e.file: som da biblioteca online (já baixado), sem adiantamento — ou gravação real
+    // encaixada (e.lead = onde fica o pico dela: o som começa antes para o pico cair em t)
     .filter((e) => e && Number.isFinite(e.t) && e.t >= 0 && (isType(e.type) || e.file))
-    .map((e) => ({ ...e, at: Math.max(0, e.t - (e.file ? 0 : SFX_LIBRARY[e.type].lead)) }))
+    .map((e) => ({ ...e, at: Math.max(0, e.t - (e.file ? Math.max(0, Number(e.lead) || 0) : SFX_LIBRARY[e.type].lead)) }))
     .sort((a, b) => a.at - b.at)
     .slice(0, opts.max ?? 150);
   // Os cliques (tick) chegam prontos numa faixa só (opts.tickTrack), como mais uma entrada.
@@ -720,13 +721,17 @@ export function buildSfxMix(events, opts = {}) {
   const parts = [];
   const order = [];
   list.forEach((e, i) => {
-    const s = e.file ? { base: 'whoosh', gain: 1.2 } : SFX_LIBRARY[e.type];
+    // gravação real: volume da família do som que ela substitui (já vem com pico em −1 dBFS)
+    const s = e.file ? (e.real && lv[e.base] ? { base: e.base, gain: 0.85 } : { base: 'whoosh', gain: 1.2 }) : SFX_LIBRARY[e.type];
     const fromFile = Boolean(e.file || s.file);
     // volume de cada som colocado à mão (0–2, como o do CapCut); o padrão é 1
     const vol = +((lv[s.base] ?? lv.pop) * s.gain * (Number.isFinite(Number(e.volume)) ? Math.max(0, Math.min(2, Number(e.volume))) : 1)).toFixed(3);
     const ms = Math.round(e.at * 1000);
     const idx = i + 1; // input 0 é o vídeo original
-    parts.push(`[${idx}:a]${fromFile ? 'aformat=sample_rates=44100:channel_layouts=stereo,' : ''}adelay=${ms}|${ms},volume=${vol}[e${i}]`);
+    // tom (0,5–2): o mesmo som com outra altura (sons repetidos nunca soam iguais)
+    const p = Number(e.pitch);
+    const pitch = Number.isFinite(p) && p > 0 && Math.abs(p - 1) > 0.005 ? `asetrate=${Math.round(44100 * Math.max(0.5, Math.min(2, p)))},aresample=44100,` : '';
+    parts.push(`[${idx}:a]${fromFile || pitch ? 'aformat=sample_rates=44100:channel_layouts=stereo,' : ''}${pitch}adelay=${ms}|${ms},volume=${vol}[e${i}]`);
     order.push(e.file ? `file:${e.file}` : e.type);
   });
   const labels = list.map((_, i) => `[e${i}]`);

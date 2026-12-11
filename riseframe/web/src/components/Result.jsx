@@ -239,6 +239,16 @@ export default function Result({ job, onReset, onEditTimeline }) {
         <div style={{ marginBottom: 18, fontSize: 12, color: C.faint }}>A música do acervo não veio ({r.soundtrack.error || 'sem resposta'}); entrou a trilha gerada pelo app.</div>
       )}
 
+      {r.sfx?.real && (
+        <div data-sfx-real-result style={{ marginBottom: 18, fontSize: 12, color: C.muted, lineHeight: 1.6 }}>
+          <div style={{ color: C.faint, fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6, fontWeight: 600 }}>Sons reais</div>
+          {r.sfx.real.used > 0
+            ? <div>{r.sfx.real.used} efeito(s) com gravação real ({Object.entries(r.sfx.real.byKind || {}).map(([k, n]) => `${n} ${k}`).join(', ')}) — buscadas no Openverse, encaixadas no pico e conferidas na escuta. Livres (CC0 / domínio público): não pedem crédito.</div>
+            : <div>Nenhuma gravação real passou na escuta agora; ficaram os sons do catálogo.</div>}
+          {r.sfx.real.missing?.length > 0 && r.sfx.real.used > 0 && <div style={{ color: C.faint }}>Sem gravação boa para: {r.sfx.real.missing.join(', ')} (ficou o som do catálogo).</div>}
+        </div>
+      )}
+
       {r.themes?.length > 0 && (
         <div style={{ marginBottom: 18 }}>
           <div style={{ color: C.faint, fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8, fontWeight: 600 }}>
