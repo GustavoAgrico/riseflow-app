@@ -20,6 +20,7 @@ const APP = (process.env.RISEFLOW_APP || 'https://riseflow-app.pages.dev').repla
 const HAB = (process.env.HABBLAUD_URL || 'http://127.0.0.1:4747').replace(/\/+$/, '')
 const DIR = join(homedir(), '.habblaud')
 const KEY_FILE = join(DIR, 'riseflow-ponte.json')
+const LOCK_FILE = join(DIR, 'riseflow-ponte.pid')
 // A sala vem do nome da pasta: "RiseFlow CRM". A pasta é só o endereço da sala (fica vazia).
 const ROOM = join(DIR, 'salas', 'RiseFlow CRM')
 const TOOL = 'riseflow'
@@ -113,11 +114,32 @@ async function leaveAll() {
   present.clear()
 }
 
+// Uma ponte só por computador: duas repetiriam cada evento no escritório.
+function takeLock() {
+  try {
+    const pid = Number(readFileSync(LOCK_FILE, 'utf8'))
+    if (pid && pid !== process.pid) {
+      try { process.kill(pid, 0); return pid } catch { /* processo morto: a trava é velha */ }
+    }
+  } catch { /* sem trava */ }
+  mkdirSync(DIR, { recursive: true })
+  writeFileSync(LOCK_FILE, String(process.pid))
+  process.on('exit', () => {
+    try { if (Number(readFileSync(LOCK_FILE, 'utf8')) === process.pid) rmSync(LOCK_FILE) } catch { /* já saiu */ }
+  })
+  return 0
+}
+
 // ── Laço principal ───────────────────────────────────────────────────────────
 async function run() {
   if (process.argv.includes('--sair')) {
     if (existsSync(KEY_FILE)) rmSync(KEY_FILE)
     console.log('Conta esquecida. Na próxima vez a ponte pede para conectar de novo.')
+    return
+  }
+  const other = takeLock()
+  if (other) {
+    console.log(`A ponte já está rodando neste computador (processo ${other}). Nada a fazer.`)
     return
   }
   mkdirSync(ROOM, { recursive: true })
@@ -126,6 +148,7 @@ async function run() {
   let boot = null
   let agents = []
   let lastHab = habOk
+  let crmOk = true
   log(`Ponte ligada: ${API} → ${HAB}. Ctrl+C para sair.`)
 
   const stop = async () => { log('Saindo: os agentes vão embora do escritório.'); await leaveAll(); process.exit(0) }
@@ -142,6 +165,7 @@ async function run() {
         continue
       }
       if (r.status !== 200) throw new Error(r.data?.error || `HTTP ${r.status}`)
+      if (!crmOk) { crmOk = true; log('CRM voltou.') }
       // Servidor reiniciou (o contador zerou): recomeça do ponto atual.
       if (boot && r.data.boot && r.data.boot !== boot) after = null
       boot = r.data.boot || boot
@@ -168,7 +192,7 @@ async function run() {
         if (!keys.has(k)) { await hab({ session: k, event: 'end' }); present.delete(k) }
       }
     } catch (e) {
-      log(`CRM indisponível (${e.message}). Tento de novo em instantes.`)
+      if (crmOk) { crmOk = false; log(`CRM indisponível (${e.message}). Tento de novo sozinho.`) }
       await sleep(8_000)
     }
     await sleep(POLL_MS)
