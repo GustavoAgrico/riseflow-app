@@ -303,11 +303,15 @@ async function status(userId, cfg = null) {
 }
 
 // O app do celular de teste está conectado (registrado) agora?
+// Saída do "pjsip show aor": o cabeçalho também tem "Contact:" (<Aor/ContactUri…>); só conta
+// a linha de um contato real, que traz a URI sip: depois do nome do AOR.
+const hasContact = (out) => /^\s*Contact:\s+[^\s<]\S*\/sips?:/m.test(String(out || '')) && !/Unable to find/i.test(String(out || ''))
+
 async function phoneStatus(userId) {
   if (!enabled()) return { registered: false }
   try {
     const out = await amiClient().command(`pjsip show aor ${phoneUserOf(userId)}`)
-    return { registered: /contact\s*:\s*\S+/i.test(out) && !/Unable to find/i.test(out) }
+    return { registered: hasContact(out) }
   } catch { return { registered: false } }
 }
 
@@ -426,6 +430,7 @@ function start() {
 }
 
 module.exports = {
+  hasContact,
   enabled, endpointOf, isTwilio, phoneLogin, phoneStatus, placeTestCall, FONE_PORT, frame, frameReader, uuidOf, socketTransport, parseAmi, pjsipConfig, dialNumber,
   sync, status, placeCall, activeCount, start, KIND, _pending: pending,
 }
