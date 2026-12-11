@@ -171,6 +171,26 @@ describe('ligação (sessão)', () => {
     vi.useRealTimers()
   })
 
+  it('despedida falada antes de encerrar: não devolve a resposta (sem 2ª despedida) e desliga após o áudio', async () => {
+    vi.useFakeTimers()
+    const live = fakeLive()
+    const transport = { play: vi.fn(), clear: vi.fn(), hangup: vi.fn() }
+    const call = await A.startCall({ userId: 'u1', purpose: 'qualificar', target: { name: 'Carla' }, transport, sandbox: true }, deps(live))
+    const h = live.h()
+    await h.onToolCall([{ id: '1', name: 'registrar_resultado', args: { resultado: 'interessado', nota: 80, resumo: 'Quer site.' } }])
+    expect(live.sent.tools[0][0].response.observacao).toMatch(/UMA única frase/)
+    h.onAudio(Buffer.alloc(48 * 2000)) // "Combinado, Carla! Até mais!" (2 s)
+    h.onAgentText('Combinado, Carla! Até mais!')
+    await h.onToolCall([{ id: '2', name: 'encerrar_ligacao', args: {} }])
+    expect(live.sent.tools).toHaveLength(1) // a resposta do encerrar não vai: o modelo não fala de novo
+    expect(transport.hangup).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2800)
+    expect(transport.hangup).toHaveBeenCalled()
+    const state = await call.done
+    expect(state.transcript.map(l => l.message)).toEqual(['Combinado, Carla! Até mais!'])
+    vi.useRealTimers()
+  })
+
   it('confirmar no teste não grava nada e não marca nota inválida', async () => {
     const live = fakeLive()
     const transport = { play: vi.fn(), clear: vi.fn(), hangup: vi.fn() }

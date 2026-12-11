@@ -251,9 +251,9 @@ function buildCallToolkit(ctx, deps = {}) {
       const resultado = OUTCOMES.includes(a.resultado) ? a.resultado : 'interessado'
       const nota = a.nota == null || a.nota === '' ? null : clampInt(a.nota, 0, 100, null)
       state.result = { resultado, nota, resumo: str(a.resumo, 600), proximo_passo: str(a.proximo_passo, 300) }
-      return { ok: true, observacao: 'Registrado. Agora despeça-se em uma frase e chame encerrar_ligacao.' }
+      return { ok: true, observacao: 'Registrado. Agora diga UMA única frase curta de despedida e, logo depois dela, chame encerrar_ligacao. Não repita a despedida.' }
     },
-    encerrar_ligacao() { state.ending = true; return { ok: true } },
+    encerrar_ligacao() { state.ending = true; return { ok: true, observacao: 'Ligação encerrada. Não diga mais nada.' } },
   }
 
   async function execute(name, args = {}) {
@@ -293,7 +293,7 @@ async function startCall({ userId, purpose, target = {}, transport, sandbox = fa
   ])
   if (!keys?.gemini_key) throw httpError(400, 'Cadastre a chave do Google Gemini em Configurações → IA: é ela que dá voz ao agente.')
   const now = deps.now()
-  const state = { transcript: [], userBuf: '', agentBuf: '', result: null, actions: [], ending: false, ended: false, startedAt: Date.now(), userSpoke: false, audioMsTurn: 0, firstAudioAt: 0 }
+  const state = { transcript: [], userBuf: '', agentBuf: '', result: null, actions: [], ending: false, ended: false, startedAt: Date.now(), userSpoke: false, audioMsTurn: 0, firstAudioAt: 0, segAudioMs: 0 }
   const toolkit = buildCallToolkit({ userId, sched, purpose, target, sandbox, state, now }, deps)
   const system = systemPrompt(cfg, sched, { purpose, target, now, nicheQuestions })
   const timers = []
@@ -343,6 +343,7 @@ async function startCall({ userId, purpose, target = {}, transport, sandbox = fa
         if (state.ended) return
         if (!state.firstAudioAt) state.firstAudioAt = Date.now()
         state.audioMsTurn += buf.length / 48 // 24 kHz × 2 bytes = 48 bytes por ms
+        state.segAudioMs += buf.length / 48 // fala desde a última resposta de ferramenta
         transport.play(buf)
       },
       onInterrupted() { transport.clear?.(); state.firstAudioAt = 0; state.audioMsTurn = 0 },
@@ -355,13 +356,23 @@ async function startCall({ userId, purpose, target = {}, transport, sandbox = fa
       },
       async onToolCall(calls) {
         const responses = []
+        let hangupNow = false
         for (const c of calls) {
           office.track(userId, 'ligacao', 'activity', { kind: c.name === 'ver_horarios_livres' ? 'read' : 'write', text: OFFICE_TOOL[c.name] || c.name })
           const out = await toolkit.execute(c.name, c.args || {})
           transport.onAction?.({ tool: c.name, ok: !out?.erro && out?.ok !== false })
+          // Já se despediu antes de pedir para encerrar: não devolve a resposta (ela faria o modelo falar de novo,
+          // a despedida repetida) e desliga quando o áudio que está tocando acabar.
+          if (c.name === 'encerrar_ligacao' && state.segAudioMs > 800) { hangupNow = true; continue }
           responses.push({ id: c.id, name: c.name, response: out })
         }
+        if (hangupNow) {
+          if (responses.length && !state.ended) session.respondTools(responses)
+          if (!state.ended) hangupAfterSpeech()
+          return
+        }
         if (!state.ended) session.respondTools(responses)
+        state.segAudioMs = 0
         // Segurança: se o modelo pediu para encerrar e não falou mais nada, desliga mesmo assim.
         if (state.ending) timers.push(setTimeout(() => end('agente'), 12_000))
       },
