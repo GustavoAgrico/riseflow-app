@@ -58,6 +58,16 @@ describe('telefonia', () => {
     expect(conf).toContain('password=secret') // sem quebra de linha nem ";" (injeção no arquivo)
     expect(conf).toContain('external_media_address=1.2.3.4')
   })
+  it('Twilio: tronco sem registro e sem from_user (o número de origem vai no CallerID)', () => {
+    expect(tel.isTwilio('meutrunk.pstn.twilio.com')).toBe(true)
+    expect(tel.isTwilio('meutrunk.pstn.sao-paulo.twilio.com')).toBe(true)
+    expect(tel.isTwilio('sip.operadora.com.br')).toBe(false)
+    const conf = tel.pjsipConfig([{ user_id: 'cca5eba3-a63c-4b61-b311-34cc4d2e1364', sip_host: 'meutrunk.pstn.twilio.com', sip_port: 5060, sip_user: 'riseflow', sip_pass: 'Senha123456789' }])
+    expect(conf).toContain('from_domain=meutrunk.pstn.twilio.com')
+    expect(conf).not.toContain('type=registration')
+    expect(conf).not.toContain('from_user=')
+    expect(conf).toContain('outbound_auth=rf_cca5eba3a63c_auth')
+  })
   it('lê a resposta do AMI', () => {
     expect(tel.parseAmi('Response: Success\r\nActionID: rf1\r\nOutput: linha 1\r\nOutput: linha 2')).toEqual({ Response: 'Success', ActionID: 'rf1', Output: 'linha 1\nlinha 2' })
   })

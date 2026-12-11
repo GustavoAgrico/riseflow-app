@@ -22,7 +22,7 @@ router.get('/', async (req, res) => {
       supabase.from('ai_calls').select('id, client_id, meeting_id, to_number, status, purpose, outcome, summary, score, next_step, duration_secs, error, created_at, transcript')
         .eq('user_id', userId).eq('engine', 'proprio').order('created_at', { ascending: false }).limit(40),
       require('../schedulingAgent/agent').getConfig(userId).catch(() => null),
-      telephony.status(userId),
+      telephony.status(userId, cfg),
     ])
     if (error) throw error
     const ids = [...new Set((calls || []).map(c => c.client_id).filter(Boolean))]

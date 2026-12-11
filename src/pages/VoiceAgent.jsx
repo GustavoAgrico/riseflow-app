@@ -207,6 +207,16 @@ function Telephony({ cfg, set, tel, onSave, saving, pass, setPass }) {
           <Field l="Número que aparece para o cliente"><input style={inputStyle} value={cfg.sip_caller_id || ''} onChange={e => set({ sip_caller_id: e.target.value })} placeholder="11 3333-4444" /></Field>
         </div>
         <p style={{ margin: '10px 0 0', fontSize: 12, color: C.mut }}>A senha fica cifrada no banco e só é usada pelo servidor de telefonia. Ela nunca volta para esta tela.</p>
+        <details style={{ marginTop: 12, fontSize: 12.5, lineHeight: 1.55 }} open={/twilio\.com$/i.test(cfg.sip_host || '')}>
+          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Usando a Twilio? Passo a passo</summary>
+          <ol style={{ margin: '8px 0 0', paddingLeft: 18, color: C.mut }}>
+            <li>No console da Twilio, em <b>Voice → Settings → Geo permissions</b>, libere ligações para o <b>Brasil</b>.</li>
+            <li>Tenha um número da Twilio (na conta de teste vem um grátis; número brasileiro exige cadastro de documentos na Twilio).</li>
+            <li>Em <b>Elastic SIP Trunking → Trunks</b>, crie um trunk. Em <b>Termination</b>, escolha o endereço (fica algo como <code>meutrunk.pstn.twilio.com</code>) e, em <b>Authentication → Credential Lists</b>, crie usuário e senha.</li>
+            <li>Aqui: <b>Servidor</b> = o endereço de Termination; <b>Porta</b> 5060; <b>Usuário</b> e <b>Senha</b> = os da Credential List; <b>Número</b> = o número da Twilio com o código do país (ex.: 1 415 555 0100).</li>
+            <li>Conta de teste da Twilio só liga para números verificados nela, e antes da conversa toca um aviso pedindo para apertar uma tecla. Com saldo adicionado, o aviso some.</li>
+          </ol>
+        </details>
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
           <Btn primary onClick={onSave} disabled={saving}>{saving ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Save size={14} />} Salvar telefonia</Btn>
         </div>

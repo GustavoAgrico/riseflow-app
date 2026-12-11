@@ -21,6 +21,9 @@ const env = () => ({
   publicIp: process.env.VOICE_PUBLIC_IP || '',
 })
 const enabled = () => Boolean(env().amiSecret)
+// Twilio (Elastic SIP Trunking): sem registro, número em E.164 com "+" e o número de origem
+// precisa ser um número da Twilio. Reconhecida pelo endereço de Termination (…pstn….twilio.com).
+const isTwilio = (host) => /\.pstn\.([a-z0-9-]+\.)?twilio\.com$/i.test(String(host || ''))
 const endpointOf = (userId) => `rf_${String(userId).replace(/-/g, '').slice(0, 12)}`
 
 // ── AudioSocket: quadros [tipo 1 byte][tamanho 2 bytes BE][dados] ─────────────
@@ -212,6 +215,16 @@ function pjsipConfig(rows, { publicIp = '' } = {}) {
     const host = r.sip_host
     const port = r.sip_port || 5060
     const clean = (s) => String(s).replace(/[\r\n;]/g, '')
+    if (isTwilio(host)) {
+      lines.push(
+        `[${id}_auth]`, 'type=auth', 'auth_type=userpass', `username=${clean(r.sip_user)}`, `password=${clean(r.sip_pass)}`, '',
+        `[${id}]`, 'type=aor', `contact=sip:${host}:${port}`, '',
+        `[${id}]`, 'type=endpoint', 'transport=rf-udp', 'context=rf-inbound', 'disallow=all', 'allow=ulaw,alaw',
+        `outbound_auth=${id}_auth`, `aors=${id}`, `from_domain=${host}`,
+        'direct_media=no', 'rtp_symmetric=yes', 'force_rport=yes', 'rewrite_contact=yes', 'send_rpid=yes', '',
+      )
+      continue
+    }
     lines.push(
       `[${id}_auth]`, 'type=auth', 'auth_type=userpass', `username=${clean(r.sip_user)}`, `password=${clean(r.sip_pass)}`, '',
       `[${id}]`, 'type=aor', `contact=sip:${host}:${port}`, 'qualify_frequency=60', '',
@@ -244,9 +257,16 @@ async function sync() {
 }
 
 // Situação do número SIP da conta: registrado, recusado, sem configuração…
-async function status(userId) {
+async function status(userId, cfg = null) {
   if (!enabled()) return { installed: false, registered: false, text: 'O servidor de telefonia ainda não foi instalado.' }
   try {
+    if (cfg && isTwilio(cfg.sip_host)) {
+      const out = await amiClient().command(`pjsip show endpoint ${endpointOf(userId)}`)
+      const ok = out.includes(`Endpoint:  ${endpointOf(userId)}`) || new RegExp(`Endpoint:\\s+${endpointOf(userId)}\\b`).test(out)
+      return ok
+        ? { installed: true, registered: true, twilio: true, text: 'Twilio configurada. A Twilio não usa registro: a conexão é conferida na primeira ligação.' }
+        : { installed: true, registered: false, twilio: true, text: 'Twilio ainda não carregada no servidor de telefonia. Salve a telefonia de novo.' }
+    }
     const out = await amiClient().command('pjsip show registrations')
     const line = out.split('\n').find(l => l.includes(`${endpointOf(userId)}_reg`))
     if (!line) return { installed: true, registered: false, text: 'Número SIP não configurado.' }
@@ -285,6 +305,7 @@ async function placeCall({ userId, purpose, target, source = 'manual' }) {
   if (!cfg.enabled) throw agent.httpError(409, 'Ligue o agente de ligação antes de discar.')
   if (!enabled()) throw agent.httpError(503, 'O servidor de telefonia ainda não foi instalado.')
   if (!agent.sipReady(cfg)) throw agent.httpError(400, 'Configure o número SIP na aba Telefonia.')
+  const twilio = isTwilio(cfg.sip_host)
   const number = dialNumber(target.phone)
   if (!number) throw agent.httpError(400, 'Telefone inválido para ligar.')
   const tests = cfg.test_numbers ? cfg.test_numbers.split(',').map(s => agent.digits(s)).filter(Boolean) : []
@@ -325,7 +346,8 @@ async function placeCall({ userId, purpose, target, source = 'manual' }) {
   try {
     const r = await client.action({
       Action: 'Originate', ActionID: `orig-${id}`, Async: 'true', Timeout: 45000,
-      Channel: `PJSIP/${number}@${endpointOf(userId)}`, CallerID: `"${cfg.business_name.replace(/"/g, '')}" <${cfg.sip_caller_id}>`,
+      Channel: `PJSIP/${twilio ? '+' : ''}${number}@${endpointOf(userId)}`,
+      CallerID: `"${cfg.business_name.replace(/"/g, '')}" <${twilio ? '+' : ''}${cfg.sip_caller_id}>`,
       Application: 'AudioSocket', Data: `${id},127.0.0.1:${env().audioPort}`,
     })
     if (r.Response !== 'Success') throw new Error(r.Message || 'Asterisk recusou a ligação.')
@@ -350,6 +372,6 @@ function start() {
 }
 
 module.exports = {
-  enabled, endpointOf, frame, frameReader, uuidOf, socketTransport, parseAmi, pjsipConfig, dialNumber,
+  enabled, endpointOf, isTwilio, frame, frameReader, uuidOf, socketTransport, parseAmi, pjsipConfig, dialNumber,
   sync, status, placeCall, activeCount, start, KIND, _pending: pending,
 }
