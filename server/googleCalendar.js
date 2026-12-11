@@ -87,7 +87,15 @@ async function tokenRequest(params, deps = {}) {
     body: new URLSearchParams({ client_id: clientId(), client_secret: clientSecret(), ...params }),
   })
   const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw Object.assign(new Error(j.error_description || j.error || `Google ${r.status}`), { code: j.error, status: r.status })
+  if (!r.ok) {
+    // Nunca repassar 401/403 do Google: o app trata 401 como sessão vencida e desloga.
+    const msg = j.error === 'invalid_client'
+      ? 'A credencial do Google no servidor está errada (ID ou chave secreta). Grave de novo com o script google-agenda-config.sh.'
+      : j.error === 'invalid_grant' ? 'O código do Google expirou ou já foi usado. Clique em Conectar de novo.'
+      : (j.error_description || j.error || `Google ${r.status}`)
+    console.error('[google-agenda] token:', r.status, j.error || '')
+    throw Object.assign(new Error(msg), { code: j.error, status: j.error === 'invalid_client' ? 422 : 400 })
+  }
   return j
 }
 

@@ -4,7 +4,8 @@ const G = require('../googleCalendar')
 
 const router = Router()
 
-const fail = (res, e) => res.status(e.status || 500).json({ error: e.message || 'Erro no Google Agenda' })
+// 401 aqui faria o app deslogar a pessoa: erros do Google nunca saem como 401.
+const fail = (res, e) => { const st = e.status === 401 ? 422 : (e.status || 500); res.status(st).json({ error: e.message || 'Erro no Google Agenda' }) }
 
 router.get('/status', async (req, res) => {
   try { res.json(await G.status(req.user.sub)) } catch (e) { fail(res, e) }

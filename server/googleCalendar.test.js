@@ -73,3 +73,15 @@ describe('Google Agenda', () => {
     expect(g.calls.at(-1)).toMatchObject({ method: 'DELETE' })
   })
 })
+
+describe('Google Agenda: erros não deslogam', () => {
+  it('credencial errada vira 422 com mensagem clara (nunca 401)', async () => {
+    process.env.GOOGLE_CLIENT_ID = 'cid'; process.env.GOOGLE_CLIENT_SECRET = 'sec'; process.env.JWT_SECRET = 'j'
+    const jwt = require('jsonwebtoken'); const crypto = require('crypto')
+    const state = jwt.sign({ sub: 'u1', scope: 'google-oauth' }, crypto.createHmac('sha256', 'j').update('riseflow-google-oauth').digest())
+    const fetch = async () => ({ ok: false, status: 401, json: async () => ({ error: 'invalid_client' }) })
+    const err = await G.finishAuth('u1', { code: 'x', state }, { fetch }).catch(e => e)
+    expect(err.status).toBe(422)
+    expect(err.message).toMatch(/credencial do Google no servidor está errada/)
+  })
+})
