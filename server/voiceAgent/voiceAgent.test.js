@@ -226,3 +226,15 @@ describe('ligação (sessão)', () => {
     await expect(A.startCall({ userId: 'u1', purpose: 'vender', transport: {} }, deps(live))).rejects.toThrow(/Objetivo/)
   })
 })
+
+describe('celular de teste: app conectado', () => {
+  const T = require('./telephony')
+  it('cabeçalho da tabela não conta como app conectado', () => {
+    const vazio = '      Aor:  <Aor..............>  <MaxContact>\n    Contact:  <Aor/ContactUri............> <Hash....> <Status> <RTT(ms)..>\n==========\n      Aor:  rf_abc_fone   1\n'
+    expect(T.hasContact(vazio)).toBe(false)
+  })
+  it('contato real conta', () => {
+    const ok = '    Contact:  <Aor/ContactUri......> <Hash....> <Status> <RTT(ms)..>\n      Aor:  rf_abc_fone   1\n    Contact:  rf_abc_fone/sip:rf_abc_fone@179.1.2.3:41234;ob  a1b2c3d4e5 Avail   38.201\n'
+    expect(T.hasContact(ok)).toBe(true)
+  })
+})
