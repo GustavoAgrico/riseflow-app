@@ -365,13 +365,19 @@ function TestCall({ isDemoMode, showToast }) {
 }
 
 // ── Histórico ─────────────────────────────────────────────────────────────────
-function Calls({ calls, onCall, canDial }) {
+function Calls({ calls, onCall, canDial, onTestPhone }) {
   const [open, setOpen] = useState(null)
   const [form, setForm] = useState({ purpose: 'qualificar', phone: '', name: '' })
   return (
     <div style={{ display: 'grid', gap: 14 }}>
       <Card>
-        <Title icon={Phone} hint={canDial ? 'Liga agora para um número (fica salvo como cliente no CRM).' : 'Disponível depois de conectar o número SIP na aba Telefonia.'}>Ligar agora</Title>
+        <Title icon={Phone} hint={canDial ? 'Liga agora para um número (fica salvo como cliente no CRM).' : 'Para números de verdade: disponível depois de conectar o número SIP da operadora na aba Telefonia.'}>Ligar agora</Title>
+        {!canDial && (
+          <p style={{ margin: '0 0 12px', fontSize: 12.5, color: C.tx, background: `${C.cyan}14`, border: `1px solid ${C.cyan}44`, borderRadius: 10, padding: '8px 10px' }}>
+            Quer testar agora, sem número? A ligação de teste vai para o app no seu celular ou computador (MicroSIP, Linphone, Zoiper).{' '}
+            <button type="button" onClick={onTestPhone} style={{ border: 'none', background: 'none', color: C.cyan, fontWeight: 700, cursor: 'pointer', padding: 0, fontFamily: F, fontSize: 12.5 }}>Abrir “Ligar para o app” →</button>
+          </p>
+        )}
         <form onSubmit={e => { e.preventDefault(); onCall(form) }} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <Field l="Objetivo" style={{ minWidth: 180 }}>
             <select style={inputStyle} value={form.purpose} onChange={e => setForm(f => ({ ...f, purpose: e.target.value }))}>
@@ -516,7 +522,7 @@ export function VoiceAgent() {
           <Telephony cfg={cfg} set={set} tel={tel} onSave={() => save({}, 'Telefonia salva.')} saving={saving} pass={pass} setPass={setPass}
             phoneCard={<TestPhone phone={data?.phone} installed={tel.installed} onActivate={activatePhone} onCall={testCall} isDemoMode={isDemoMode} />} />
         )}
-        {tab === 'calls' && <Calls calls={data?.calls || []} onCall={call} canDial={!!cfg.enabled && tel.registered} />}
+        {tab === 'calls' && <Calls calls={data?.calls || []} onCall={call} canDial={!!cfg.enabled && tel.registered} onTestPhone={() => setTab('phone')} />}
       </div>
       {toastEl}
     </Layout>
