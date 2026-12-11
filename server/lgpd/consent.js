@@ -16,7 +16,7 @@ const { supabase, isConfigured } = require('../supabaseClient')
 const { phoneKey, isOptOut } = require('../prospecting/quality')
 
 const BASES = ['consentimento', 'legitimo_interesse', 'contrato', 'obrigacao_legal']
-const SOURCES = ['manual', 'mensagem', 'lead_ads', 'formulario', 'importacao', 'campanha']
+const SOURCES = ['manual', 'mensagem', 'lead_ads', 'formulario', 'importacao', 'campanha', 'ligacao']
 const OPT_OUT_TAGS = ['nao-contatar', 'não-contatar', 'nao contatar', 'opt-out', 'optout', 'sair', 'bloqueado']
 const OPT_IN = /^(voltar|quero voltar|quero receber|aceito|aceito receber|pode mandar|sim,? (quero|aceito) receber)[.!\s]*$/i
 const DEFAULT_FOOTER = 'Para não receber mais mensagens, responda SAIR.'

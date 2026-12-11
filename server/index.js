@@ -176,6 +176,9 @@ io.on('connection', (socket) => {
     }
   })
 
+  // Teste do agente de ligação pelo microfone do navegador (voiceAgent/browserTest.js).
+  require('./voiceAgent/browserTest').attach(socket)
+
   // Transferência manual disparada pelo frontend: repassa à equipe da MESMA conta.
   // Socket sem login não repassa (antes ia para todas as contas — e qualquer um
   // podia forjar um aviso de transferência para todo mundo).
@@ -367,6 +370,7 @@ app.use('/api/approvals', auth, approvalsRoutes)
 app.use('/api/sales-pilot', auth, salesPilotRoutes)
 app.use('/api/lead-agent', auth, leadAgentRoutes)
 app.use('/api/scheduling-agent', auth, require('./routes/schedulingAgent'))
+app.use('/api/voice-agent', auth, require('./routes/voiceAgent'))
 app.use('/api/comment-dm', auth, commentDmRoutes)
 app.use('/api/lgpd', auth, lgpdRoutes)
 app.use('/api/routing', auth, routingRoutes)
@@ -426,6 +430,7 @@ server.listen(PORT, () => {
     require('./crm/automations').start()      // gatilhos do CRM (fila em crm_automation_runs)
     require('./leadAgent/agent').start()      // agente de qualificação e follow-up (ciclo de 5 min)
     require('./schedulingAgent/agent').start() // agente de agendamento: lembretes da véspera
+    require('./voiceAgent/queue').start() // agente de ligação: telefonia (se instalada) + fila automática
     aiCallQueue.start()
     agentsWorker.start()
   }

@@ -247,13 +247,13 @@ function buildToolkit(ctx) {
       }
       const { data: meeting, error } = await supabase.from('meetings').insert({
         user_id: ctx.userId, title: `${ctx.sandbox ? '[Teste] ' : ''}${s.name} | ${name}`,
-        description: `Marcado pelo agente no WhatsApp: ${ctx.phone}${s.price ? ` · ${s.price}` : ''}`,
+        description: `Marcado pelo agente ${ctx.channel === 'ligacao' ? 'por ligação' : 'no WhatsApp'}: ${ctx.phone}${s.price ? ` · ${s.price}` : ''}`,
         date: data, time: chk.time, duration: s.duration, client_name: name, client_id: client?.id || null,
         location: ctx.config.address || null, contact_phone: ctx.sandbox ? null : digits(ctx.phone) || ctx.phone,
         status: 'agendado', source: ctx.sandbox ? 'teste' : 'agente', service: s.name,
       }).select('id').single()
       if (error) throw error
-      if (!ctx.sandbox) notify(ctx.userId, 'Novo agendamento pelo WhatsApp', `${name} marcou ${s.name} para ${chk.label}.`)
+      if (!ctx.sandbox) notify(ctx.userId, ctx.channel === 'ligacao' ? 'Novo agendamento por ligação' : 'Novo agendamento pelo WhatsApp', `${name} marcou ${s.name} para ${chk.label}.`)
       return { ok: true, agendado: chk.label, servico: s.name, id: meeting.id }
     },
 
@@ -543,5 +543,5 @@ function start() {
 
 module.exports = {
   DEFAULTS, DEFAULT_REMINDER, TOOL_DEFS, normalizeConfig, getConfig, saveConfig, systemPrompt, buildToolkit, toMessages,
-  runAgent, onIncoming, sandboxTurn, resetSandbox, fillReminder, reminderTick, start, _buffers: buffers,
+  runAgent, onIncoming, sandboxTurn, resetSandbox, fillReminder, reminderTick, start, findService, busyFor, meetingsOf, notify, _buffers: buffers,
 }
