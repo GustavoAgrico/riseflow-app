@@ -83,9 +83,8 @@ function SoundtrackPick({ options, set }) {
   const chipS = (on) => ({ padding: '6px 10px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 650, border: `1px solid ${on ? C.orange : C.border}`, background: on ? 'rgba(255,107,53,0.12)' : 'transparent', color: C.text });
   return (
     <div data-soundtrack-pick style={{ display: 'grid', gap: 6 }}>
-      <div style={{ fontSize: 11, color: C.faint, fontWeight: 700, letterSpacing: 0.8 }}>TRILHA SONORA</div>
+      <div style={{ fontSize: 11, color: C.faint, fontWeight: 700, letterSpacing: 0.8 }}>GERADA PELO APP</div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        <button type="button" data-soundtrack-style="" aria-pressed={!cur} onClick={() => set({ soundtrack: '' })} style={chipS(!cur)}>Sem trilha</button>
         {Object.entries(SOUNDTRACK_STYLES).map(([id, st]) => (
           <button key={id} type="button" data-soundtrack-style={id} aria-pressed={cur === id} onClick={() => set({ soundtrack: id })} style={chipS(cur === id)}>{st.label}</button>
         ))}
@@ -98,6 +97,33 @@ function SoundtrackPick({ options, set }) {
         ))}
       </div>
       <div style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>Acervo livre: música de verdade (Openverse/Jamendo) com licença para uso comercial, escolhida pelo clima; o crédito sai no resultado para você pôr na descrição. Em todas, a música abaixa sozinha quando você fala.</div>
+    </div>
+  );
+}
+
+const pickChip = (on) => ({ padding: '6px 10px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 650, border: `1px solid ${on ? C.orange : C.border}`, background: on ? 'rgba(255,107,53,0.12)' : 'transparent', color: on ? C.text : C.muted });
+/** Efeitos sonoros: os do app ou gravações reais (Openverse, encaixadas no pico). */
+function SfxSourcePick({ options, set }) {
+  const real = options.sfxReal === true;
+  return (
+    <div data-sfx-source style={{ padding: '10px 14px', borderRadius: 12, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.03)', display: 'grid', gap: 6 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        <button type="button" data-sfx-real="off" onClick={() => set({ sfxReal: false })} style={pickChip(!real)}>Sons do app</button>
+        <button type="button" data-sfx-real="on" onClick={() => set({ sfxReal: true })} style={pickChip(real)}>Gravações reais</button>
+      </div>
+      <div style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>{real ? 'Busca gravações livres no Openverse, encaixa o pico de cada uma no instante do efeito e descarta o que não soa certo (o que não achar fica com o som do app).' : 'Sons criados pelo app, sempre iguais e sem internet.'}</div>
+    </div>
+  );
+}
+/** Força da estabilização. */
+function StabilizePick({ options, set }) {
+  const cur = options.stabilize || 'medio';
+  return (
+    <div data-stabilize-pick style={{ padding: '10px 14px', borderRadius: 12, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.03)', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+      {[['suave', 'Suave'], ['medio', 'Médio'], ['forte', 'Forte']].map(([id, label]) => (
+        <button key={id} type="button" data-stabilize={id} onClick={() => set({ stabilize: id })} style={pickChip(cur === id)}>{label}</button>
+      ))}
+      <span style={{ fontSize: 10.5, color: C.faint }}>Forte segura mais e corta mais as bordas.</span>
     </div>
   );
 }
@@ -162,8 +188,9 @@ const HIGHLIGHT = ['premium', 'reel', 'vsl', 'keyword', 'duo', 'karaoke', 'marke
 const TASK_GROUPS = [
   ['Cortes e fala', ['cut', 'clean', 'short', 'moments']],
   ['Legendas', ['captions', 'highlight']],
-  ['Imagem', ['reframe', 'color', 'zoom', 'broll']],
-  ['Som e destaques', ['audio', 'sfx', 'kinetic', 'textBehind', 'vsl']],
+  ['Imagem', ['reframe', 'stabilize', 'color', 'zoom', 'broll']],
+  ['Som e trilha', ['audio', 'music', 'sfx']],
+  ['Motion e destaques', ['kinetic', 'textBehind', 'vsl']],
   ['Depois de criar', ['review']],
 ];
 // O "recomendado" liga só o essencial: corta o tempo morto, limpa a fala, legenda e corrige a cor.
@@ -206,7 +233,13 @@ function aiTasks({ options, mode, caps }) {
       set: (v) => ({ vsl: v, ...(v ? { aspect: '9:16', kinetic: false } : {}) }),
       off: notClips || (mode === 'editor' ? 'por enquanto só no automático' : null),
     },
-    { id: 'sfx', icon: 'volume', title: 'Efeitos sonoros', desc: 'Teclas na legenda e whoosh nas transições', on: options.soundEffects === true, set: (v) => ({ soundEffects: v }), off: notClips },
+    { id: 'sfx', icon: 'volume', title: 'Efeitos sonoros', desc: 'Teclas na legenda e whoosh nas transições e zooms', on: options.soundEffects === true, set: (v) => ({ soundEffects: v, ...(v ? {} : { sfxReal: false }) }), off: notClips },
+    {
+      id: 'music', icon: 'volume', title: 'Trilha sonora',
+      desc: options.kinetic === true || options.vsl === true ? 'Música por baixo da fala que bate nas cenas do motion (abaixa sozinha quando você fala)' : 'Música por baixo da fala (abaixa sozinha quando você fala)',
+      on: Boolean(options.soundtrack), set: (v) => ({ soundtrack: v ? options.soundtrack || 'pulso' : '' }), off: notClips,
+    },
+    { id: 'stabilize', icon: 'crop', title: 'Estabilizar a imagem', desc: 'Tira a tremida da câmera na mão (corta um pouco as bordas)', on: Boolean(options.stabilize), set: (v) => ({ stabilize: v ? options.stabilize || 'medio' : '' }), off: notClips },
     { id: 'short', icon: 'zap', title: 'Transformar em um vídeo curto', desc: 'A IA monta UM vídeo com o essencial: gancho, ideia principal e conclusão', on: Number(options.shortTarget) > 0, set: (v) => ({ shortTarget: v ? 60 : 0 }), off: notClips },
     { id: 'moments', icon: 'film', title: 'Detectar melhores momentos', desc: 'Gera vários cortes curtos com os trechos mais fortes', on: isClips, mode: (v) => (v ? 'clips' : 'auto') },
     { id: 'review', icon: 'edit', title: 'Revisar na timeline antes', desc: 'Abre o editor para você ajustar antes de finalizar', on: mode === 'editor', mode: (v) => (v ? 'editor' : 'auto'), off: isClips ? 'não vale para cortes' : null },
@@ -511,12 +544,13 @@ export default function CreateWizard({
                             </div>
                           </div>
                           <div style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>O estilo controla cores, fontes e layout do motion. Você pode trocar depois no editor.</div>
-                          <SoundtrackPick options={options} set={set} />
                         </div>
                       )}
                       {t.id === 'vsl' && t.on && !t.off && <VslThemes options={options} set={set} />}
                       {t.id === 'vsl' && t.on && !t.off && <VslProofs options={options} set={set} />}
-                      {t.id === 'vsl' && t.on && !t.off && <div style={{ margin: '0 0 6px 49px' }}><SoundtrackPick options={options} set={set} /></div>}
+                      {t.id === 'music' && t.on && !t.off && <div style={{ padding: '12px 14px', borderRadius: 12, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.03)' }}><SoundtrackPick options={options} set={set} /></div>}
+                      {t.id === 'sfx' && t.on && !t.off && <SfxSourcePick options={options} set={set} />}
+                      {t.id === 'stabilize' && t.on && !t.off && <StabilizePick options={options} set={set} />}
                       </React.Fragment>
                     ))}
                   </div>
