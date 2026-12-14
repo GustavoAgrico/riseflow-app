@@ -99,7 +99,7 @@ module.exports = function createWebhookRouter(io) {
             continue
           }
           // Passagem para humano primeiro: pedido de pessoa / irritação nem chega à IA.
-          require('../handoff').gate({ userId, jid, text, pushName })
+          require('../handoff').gate({ userId, jid, text, pushName, mediaUrl: m.mediaUrl || null })
             .then((held) => (held ? true : require('../schedulingAgent/agent').onIncoming({ jid, text, pushName, fromMe, userId, mediaUrl: m.mediaUrl || null, type: m.messageType || 'text' })))
             .then((booked) => (booked ? true : aiRespond({ jid, text, pushName, fromMe, userId })))
             .then((handled) => (handled ? null : handleIncomingMessage({ jid, text, pushName, fromMe, userId })))

@@ -41,7 +41,7 @@ router.post('/test', async (req, res) => {
   try {
     const s = await H.getSettings(req.user.sub)
     const r = await H.escalate({ userId: req.user.sub, phone: '5500000000000', name: 'Cliente de teste', reason: 'falar_com_pessoa', summary: 'Teste do aviso: quando um cliente precisar de você, chega assim.', stopAI: false },
-      { force: true, settings: { ...s, notify_whatsapp: true }, notify: () => {}, setStatus: async () => false, task: async () => {}, lines: ['Cliente: Oi, quero falar com uma pessoa'] })
+      { force: true, noTicket: true, settings: { ...s, notify_whatsapp: true }, notify: () => {}, setStatus: async () => false, task: async () => {}, lines: ['Cliente: Oi, quero falar com uma pessoa'] })
     res.json({ ok: true, whatsapp: r.whatsapp || 0 })
   } catch (e) { res.status(400).json({ error: e.message }) }
 })

@@ -7,7 +7,7 @@ const outbox = require('./outbox')
 const settings = (over = {}) => H.cleanSettings({ admin_phones: ['(11) 97421-6693'], ...over })
 
 function fakes(over = {}) {
-  const calls = { sent: [], notified: [], status: [], tasks: [], acks: [] }
+  const calls = { sent: [], notified: [], status: [], tasks: [], acks: [], replies: [], toClient: [] }
   return {
     calls,
     deps: {
@@ -21,6 +21,9 @@ function fakes(over = {}) {
       sendText: async (ctx, text) => calls.acks.push(text),
       lines: ['Cliente: oi'],
       own: '5511974216693',
+      memoryOnly: true,
+      reply: async (t) => calls.replies.push(t),
+      sendToClient: async (phone, name, text) => calls.toClient.push({ phone, text }),
       ...over,
     },
   }
@@ -100,6 +103,7 @@ describe('gate (antes da IA)', () => {
     const c = fakes()
     expect(await H.gate({ userId: 'u1', jid: '5511974216693@s.whatsapp.net', text: 'teste' }, c.deps)).toBe(true)
     expect(c.calls.sent).toHaveLength(0)
+    expect(c.calls.replies[0]).toContain('Comandos')
   })
 
   it('sem número de responsável configurado, não manda WhatsApp mas avisa no CRM', async () => {
@@ -142,5 +146,62 @@ describe('texto do aviso', () => {
     expect(t).toContain('"cobrança errada"')
     expect(t).toContain('› Cliente: cobrança errada')
     expect(t).toContain('Ana *parou*')
+  })
+})
+
+describe('central no WhatsApp', () => {
+  const ADMIN = '5511974216693@s.whatsapp.net'
+  const CLIENT = '5524998231501@s.whatsapp.net'
+
+  it('aviso traz o número e o "1"; responder 1 assume, texto vai para o cliente e a resposta volta', async () => {
+    const { calls, deps } = fakes()
+    await H.gate({ userId: 'u1', jid: CLIENT, text: 'quero falar com uma pessoa', pushName: 'Taisa' }, deps)
+    expect(calls.sent[0].text).toMatch(/\*#1\*/)
+    expect(calls.sent[0].text).toContain('Responda *1*')
+
+    expect(await H.gate({ userId: 'u1', jid: ADMIN, text: '1' }, deps)).toBe(true)
+    expect(calls.replies.at(-1)).toContain('Você assumiu #1 Taisa')
+
+    await H.gate({ userId: 'u1', jid: ADMIN, text: 'Oi Taisa, aqui é o Gustavo! Posso te ajudar?' }, deps)
+    expect(calls.toClient).toEqual([{ phone: '5524998231501', text: 'Oi Taisa, aqui é o Gustavo! Posso te ajudar?' }])
+
+    // "1" agora é conversa, não comando
+    await H.gate({ userId: 'u1', jid: ADMIN, text: '1' }, deps)
+    expect(calls.toClient.at(-1).text).toBe('1')
+
+    // resposta do cliente chega ao responsável e a IA não roda
+    expect(await H.gate({ userId: 'u1', jid: CLIENT, text: 'pode sim!', pushName: 'Taisa' }, deps)).toBe(true)
+    expect(calls.sent.at(-1)).toEqual({ number: '5511974216693', text: '💬 *#1 Taisa:* pode sim!' })
+
+    // devolver
+    await H.gate({ userId: 'u1', jid: ADMIN, text: 'ia' }, deps)
+    expect(calls.status.at(-1)).toEqual(['5524998231501', 'active'])
+    expect(calls.replies.at(-1)).toContain('voltou para a IA')
+    const before = calls.sent.length
+    deps.convStatus = async () => 'active'
+    await H.gate({ userId: 'u1', jid: CLIENT, text: 'obrigada', pushName: 'Taisa' }, deps)
+    expect(calls.sent.length).toBe(before) // não repassa mais
+  })
+
+  it('#N texto manda direto; lista e ajuda respondem', async () => {
+    const { calls, deps } = fakes({ waiting: async () => [{ phone: '5521999990000', name: 'Rafa', preview: 'tem vaga?' }] })
+    await H.gate({ userId: 'u1', jid: ADMIN, text: 'lista' }, deps)
+    expect(calls.replies.at(-1)).toContain('*#1* Rafa')
+    await H.gate({ userId: 'u1', jid: ADMIN, text: '#1 Tenho sim, amanhã às 10h' }, deps)
+    expect(calls.toClient.at(-1)).toEqual({ phone: '5521999990000', text: 'Tenho sim, amanhã às 10h' })
+    expect(calls.status.at(-1)).toEqual(['5521999990000', 'waiting_human'])
+    await H.gate({ userId: 'u1', jid: ADMIN, text: 'ajuda' }, deps)
+    expect(calls.replies.at(-1)).toContain('Comandos')
+    await H.gate({ userId: 'u1', jid: ADMIN, text: 'assumir 99' }, deps)
+    expect(calls.replies.at(-1)).toContain('Não achei o atendimento #99')
+  })
+
+  it('sem número cadastrado, a conversa "Você" vira a central', async () => {
+    const { calls, deps } = fakes({ settings: settings({ admin_phones: [] }), admins: ['5511974216693'] })
+    await H.gate({ userId: 'u1', jid: CLIENT, text: 'quero falar com um atendente', pushName: 'Taisa' }, deps)
+    await H.onFromMe({ userId: 'u1', jid: ADMIN, text: '1' }, deps)
+    expect(calls.replies.at(-1)).toContain('Você assumiu')
+    await H.onFromMe({ userId: 'u1', jid: ADMIN, text: 'Oi!' }, deps)
+    expect(calls.toClient.at(-1).text).toBe('Oi!')
   })
 })

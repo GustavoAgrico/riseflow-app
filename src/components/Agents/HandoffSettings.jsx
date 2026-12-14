@@ -73,6 +73,14 @@ export default function HandoffSettings({ isDemoMode, showToast }) {
       <Row on={s.notify_whatsapp} onChange={v => set({ notify_whatsapp: v })} title="Me avisar no WhatsApp"
         hint="Chega com o nome do cliente, o motivo, as últimas mensagens e o link da conversa. O aviso no sino e no celular (push) do CRM chega sempre." />
       {s.notify_whatsapp && (
+        <div style={{ margin: '2px 0 8px 26px', padding: '10px 12px', borderRadius: 10, background: 'rgba(255,107,53,.07)', border: `1px solid ${C.org}33`, fontSize: 12.5, color: C.tx, lineHeight: 1.55 }}>
+          <b>Atenda pelo próprio WhatsApp:</b> responda <b>1</b> ao aviso e pronto — o que você escrever lá vai para o cliente pelo número da empresa, e o que ele responder chega para você.
+          <span style={{ display: 'block', color: C.mut, marginTop: 4 }}>
+            <b>ia</b> devolve para a IA · <b>#12 texto</b> fala com o cliente #12 · <b>lista</b> quem está esperando · <b>sair</b> para de encaminhar · <b>ajuda</b> todos os comandos
+          </span>
+        </div>
+      )}
+      {s.notify_whatsapp && (
         <div style={{ margin: '4px 0 8px 26px' }}>
           <span style={{ fontSize: 12, fontWeight: 700, color: C.mut, display: 'block', marginBottom: 4 }}>Número(s) que recebem o aviso</span>
           <input style={input} value={phones} onChange={e => setPhones(e.target.value)}

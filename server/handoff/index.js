@@ -7,10 +7,13 @@
 // 3. ASSUMIR: a primeira mensagem que a pessoa manda (pelo celular ou pelo CRM) pausa a IA
 //    naquela conversa (status 'waiting_human', que o Agente de Agendamento e o Atendente IA respeitam).
 // 4. DEVOLVER: botão no Chat ou, se configurado, sozinho depois de X horas sem conversa.
+// 5. CENTRAL NO WHATSAPP (whatsappPanel.js): o responsável responde "1" ao aviso e passa a falar com
+//    o cliente pelo próprio WhatsApp — o texto dele sai pelo número da empresa e as respostas voltam para ele.
 //
 // Config por conta em integrations (type 'atendimento_humano'), sem tabela nova.
 const { supabase, isConfigured } = require('../supabaseClient')
 const outbox = require('./outbox')
+const panel = require('./whatsappPanel')
 const { scoreMessage, fold } = require('../sales/intent')
 
 const TYPE = 'atendimento_humano'
@@ -161,14 +164,17 @@ const fmtPhone = (p) => {
   return d.length === 13 && d.startsWith('55') ? `+55 ${d.slice(2, 4)} ${d.slice(4, 9)}-${d.slice(9)}` : `+${d}`
 }
 
-function alertText({ name, phone, reason, summary, stopAI, lines = [], assistant = 'IA' }) {
+function alertText({ name, phone, reason, summary, stopAI, lines = [], assistant = 'IA', n = null }) {
   const title = stopAI ? '🔔 *Cliente precisa de você agora*' : reason === 'agendou' ? '📅 *Horário marcado pela IA*' : '🔥 *Momento de venda: vale assumir*'
   const hist = lines.length ? `\n\n*Últimas mensagens:*\n${lines.map(l => `› ${l}`).join('\n')}` : ''
   const ia = stopAI
     ? `🤖 ${assistant} *parou* de responder este contato.`
     : `🤖 ${assistant} continua atendendo até você mandar a primeira mensagem.`
-  return `${title}\n${name ? `${name} · ` : ''}${fmtPhone(phone)}\nMotivo: ${reasonLabel(reason)}${summary ? `\n"${String(summary).slice(0, 300)}"` : ''}${hist}\n\n${ia}\n` +
-    `Para assumir, responda o cliente direto no WhatsApp ou abra: ${APP_URL()}/chat?phone=${digits(phone)}`
+  const how = n
+    ? `👉 Responda *1* para assumir por aqui: o que você escrever vai para o cliente e as respostas dele chegam aqui. *ajuda* mostra os comandos.\nOu abra no CRM: `
+    : 'Para assumir, responda o cliente direto no WhatsApp ou abra: '
+  return `${title}${n ? ` · *#${n}*` : ''}\n${name ? `${name} · ` : ''}${fmtPhone(phone)}\nMotivo: ${reasonLabel(reason)}` +
+    `${summary ? `\n"${String(summary).slice(0, 300)}"` : ''}${hist}\n\n${ia}\n${how}${APP_URL()}/chat?phone=${digits(phone)}`
 }
 
 async function lastLines(userId, phone, assistant) {
@@ -223,18 +229,45 @@ async function escalate({ userId, phone, name = '', reason = 'outro', summary = 
   if (s.notify_whatsapp) {
     const admins = deps.admins || await adminPhones(userId, s)
     const lines = deps.lines || await lastLines(userId, phone, assistant)
-    const text = alertText({ name, phone, reason, summary, stopAI, lines, assistant })
+    const n = deps.noTicket ? null : await panel.ticketFor(userId, phone, name, deps)
+    const text = alertText({ name, phone, reason, summary, stopAI, lines, assistant, n })
     const send = deps.send || (async (u, number, t) => {
       const { baileys } = require('../baileysClient')
       await baileys.post('/send/text', { userId: u, number, text: t }, { timeout: 15_000 })
     })
     for (const number of admins) {
       if (samePhone(number, phone)) continue
-      try { await send(userId, number, text); whatsapp++ } catch (e) { console.warn('[humano] aviso no WhatsApp falhou:', e?.message || e) }
+      try {
+        await send(userId, number, text); whatsapp++
+        if (n) await panel.markAlert(userId, number, n, deps)
+      } catch (e) { console.warn('[humano] aviso no WhatsApp falhou:', e?.message || e) }
     }
   }
   console.log(`[humano] ${stopAI ? 'chamado' : 'avisado'} (${reason}) ${digits(phone).slice(-4)} · WhatsApp: ${whatsapp}`)
   return { ok: true, whatsapp }
+}
+
+// ── Central no WhatsApp ───────────────────────────────────────────────────────
+const sendWa = async (userId, number, text) => {
+  const { baileys } = require('../baileysClient')
+  await baileys.post('/send/text', { userId, number: digits(number), text }, { timeout: 15_000 })
+}
+const clientJid = (phone) => (/^(tg|fb|ig)/i.test(String(phone)) ? String(phone) : `${digits(phone)}@s.whatsapp.net`)
+
+function panelDeps(userId, admin, deps = {}) {
+  return {
+    memoryOnly: deps.memoryOnly,
+    reply: deps.reply || ((text) => sendWa(userId, admin, text)),
+    send: deps.send ? ((number, text) => deps.send(userId, number, text)) : ((number, text) => sendWa(userId, number, text)),
+    sendToClient: deps.sendToClient || ((phone, name, text) => require('../flowEngine').sendText({ jid: clientJid(phone), userId, pushName: name, contact: { name } }, text)),
+    takeOver: deps.takeOverFn || ((phone) => (deps.setStatus || setStatus)(userId, phone, 'waiting_human')),
+    release: deps.releaseFn || ((phone) => (deps.setStatus || setStatus)(userId, phone, 'active')),
+    waiting: deps.waiting || (async () => {
+      const { data } = await supabase.from('conversations').select('contact_phone, contact_name, last_message')
+        .eq('user_id', userId).eq('status', 'waiting_human').order('last_message_at', { ascending: false }).limit(10)
+      return (data || []).map(r => ({ phone: r.contact_phone, name: r.contact_name, preview: r.last_message }))
+    }),
+  }
 }
 
 // ── Entrada ───────────────────────────────────────────────────────────────────
@@ -244,14 +277,23 @@ const ACK = 'Claro! Já chamei uma pessoa da nossa equipe para continuar com voc
  * Roda antes da IA em toda mensagem recebida. Devolve true quando a mensagem já foi tratada
  * (a IA e os funis não respondem): mensagem do próprio responsável ou cliente pedindo pessoa.
  */
-async function gate({ userId, jid, text, pushName }, deps = {}) {
+async function gate({ userId, jid, text, pushName, mediaUrl = null }, deps = {}) {
   try {
     if (!userId || !jid || String(jid).endsWith('@g.us') || String(jid).includes('status@broadcast')) return false
-    if (!(await (deps.aiActive || aiActive)(userId))) return false
     const phone = jidToNumber(jid)
     const s = deps.settings || await getSettings(userId)
-    // Mensagem do responsável para o número da empresa: a IA não responde o dono.
-    if (s.admin_phones.some(p => samePhone(p, phone))) return true
+    // Mensagem do responsável para o número da empresa: são comandos da central (a IA não responde o dono).
+    const admin = s.admin_phones.find(p => samePhone(p, phone))
+    if (admin) {
+      await panel.handleAdmin({ userId, admin, text }, panelDeps(userId, admin, deps))
+      return true
+    }
+    // Cliente que o responsável assumiu pelo WhatsApp: a mensagem vai para ele (a IA está pausada).
+    if (await panel.isBridged(userId, phone, deps)) {
+      await panel.forwardFromClient({ userId, phone, name: pushName, text, mediaUrl }, panelDeps(userId, null, deps))
+      return true
+    }
+    if (!(await (deps.aiActive || aiActive)(userId))) return false
     const status = await (deps.convStatus || (async (u, p) => {
       const { data } = await supabase.from('conversations').select('status').eq('user_id', u).eq('contact_phone', p).maybeSingle()
       return data?.status || null
@@ -283,11 +325,15 @@ async function onFromMe({ userId, jid, text }, deps = {}) {
   if (!userId || !jid || String(jid).endsWith('@g.us') || String(jid).includes('status@broadcast')) return false
   if (outbox.isSystemEcho(userId, text)) return false
   const s = deps.settings || await getSettings(userId)
-  if (!s.takeover_on_reply) return false
   const phone = jidToNumber(jid)
   if (s.admin_phones.some(p => samePhone(p, phone))) return false
   const own = deps.own ?? await ownNumber(userId)
-  if (own && samePhone(own, phone)) return false
+  if (own && samePhone(own, phone)) {
+    // Conversa "Você" (sem número de responsável cadastrado, os avisos chegam aqui): vira a central.
+    if (!s.admin_phones.length && text) await panel.handleAdmin({ userId, admin: own, text }, panelDeps(userId, own, deps))
+    return false
+  }
+  if (!s.takeover_on_reply) return false
   const changed = await (deps.setStatus || setStatus)(userId, phone, 'waiting_human')
   if (changed) console.log(`[humano] você assumiu ${digits(phone).slice(-4)} pelo celular: IA pausada`)
   return changed
@@ -302,7 +348,10 @@ async function onCrmSend(userId, number) {
 }
 
 const takeOver = (userId, phone) => setStatus(userId, phone, 'waiting_human')
-const release = (userId, phone) => setStatus(userId, phone, 'active')
+const release = async (userId, phone) => {
+  await panel.dropBridge(userId, phone).catch(() => {})
+  return setStatus(userId, phone, 'active')
+}
 
 // Devolve para a IA as conversas paradas há X horas (só para quem ligou a opção).
 async function resumeTick(now = Date.now()) {
@@ -329,7 +378,7 @@ function start() {
   console.log('[humano] passagem para humano ativa')
 }
 
-const _reset = () => { cache.clear(); recent.clear(); aiCache.clear(); ownCache.clear() }
+const _reset = () => { cache.clear(); recent.clear(); aiCache.clear(); ownCache.clear(); panel._reset() }
 
 module.exports = {
   DEFAULTS, cleanSettings, getSettings, saveSettings, classify, alertText, reasonLabel, normPhone, samePhone,
