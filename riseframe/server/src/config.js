@@ -121,6 +121,8 @@ export const config = {
     pexelsKey: process.env.PEXELS_API_KEY || '',
     // Pixabay (vídeos + fotos de uso livre). Chave grátis em pixabay.com/api/docs.
     pixabayKey: process.env.PIXABAY_API_KEY || '',
+    // Unsplash (fotos, licença Unsplash): https://unsplash.com/developers → Access Key
+    unsplashKey: process.env.UNSPLASH_ACCESS_KEY || '',
     // Imagens do Google via Programmable Search (Custom Search JSON API). Precisa de
     // chave de API + ID do mecanismo de busca (CSE). Grátis: 100 buscas/dia.
     // ⚠️ imagens da web costumam ter direitos autorais — por padrão filtramos só
@@ -290,6 +292,7 @@ export function capabilities() {
     openverseReady: true,
     // Pixabay (vídeos + fotos livres) precisa de chave; Wikimedia e NASA não.
     pixabayReady: Boolean(config.broll.pixabayKey),
+    unsplashReady: Boolean(config.broll.unsplashKey),
     wikimediaReady: true,
     nasaReady: true,
     // Imagens do Google (Custom Search) disponíveis?

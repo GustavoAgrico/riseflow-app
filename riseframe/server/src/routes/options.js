@@ -112,6 +112,7 @@ optionsRouter.get('/options', async (_req, res) => {
       { id: 'mix', label: 'Tudo: vídeos + fotos de todos os bancos ✨' },
       { id: 'pexels', label: 'Pexels (vídeos + fotos livres)' },
       { id: 'pixabay', label: 'Pixabay (vídeos + fotos livres)' },
+      { id: 'unsplash', label: 'Unsplash (fotos livres)' },
       { id: 'wikimedia', label: 'Wikimedia Commons (acervo livre, sem chave)' },
       { id: 'google', label: 'Google Imagens (contextual) ⚠️ copyright' },
     ],

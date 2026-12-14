@@ -144,6 +144,30 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
 
+## Três habilidades premium (v1.143) — free-b-roll, motion-graphics e vox-style-video
+
+Os três repositórios (matt-j-penny) são guias de processo para agentes, não bibliotecas: as regras
+deles viraram código próprio do editor (nada foi copiado nem executado).
+
+- **VOX (colagem editorial de papel)** — novo estilo de motion `vox` (`shared/motionStyles.js`,
+  mesmo desenho na prévia e no render), seguindo o `VOX-STYLE.md`: um só mundo de papel creme com
+  grão, retícula e tiras coloridas nas bordas; recortes de revista em preto e branco com borda de
+  papel; etiquetas curtas carimbadas que assentam com um leve exagero; círculo e seta desenhados à
+  mão; anéis de radar; documento colado (marcas ilegíveis) com marca-texto amarelo e o texto exato só
+  na etiqueta; foco de rack (a palavra anterior recua desfocada). 5 cenas: `vx-stamp`, `vx-circle`,
+  `vx-rings`, `vx-doc`, `vx-focus`. Paleta: creme, tinta, coral, marinho, sálvia, amarelo contido.
+  Sons: papel deslizando, carimbo, lápis, ar no radar.
+- **Encaixar na batida** (a parte "librosa" do motion-graphics) — `shared/beatSync.js`: andamento
+  por autocorrelação do envelope de ataques, período e fase pela música inteira (erro ≤ 10 ms em 30 s
+  nos testes), conferência de "metade do andamento" e confiança. Trilha gerada pelo app usa o
+  andamento dela; outra música, `GET /api/media/:id/beats`. No editor (Trilha sonora →
+  **🥁 Encaixar na batida**): entradas do motion, cortes de câmera, efeitos, transições e sons a até
+  0,12 s de uma batida passam para ela (a duração fica).
+- **free-b-roll** — fonte **Unsplash** (fotos; `UNSPLASH_ACCESS_KEY`; o aviso de download exigido
+  pela API), **licença e página** em cada mídia (Pexels agora com o autor também) e um bloco só de
+  **"Créditos para a descrição do post"** no resultado (imagens, música e sons, com "Copiar todos")
+  — `shared/sourceCredits.js`. A busca por cena filmável (não pelas palavras) já veio na v1.141.
+
 ## Silêncio do começo e do fim sai por padrão (v1.142)
 
 - No editor, o silêncio antes da 1ª fala e depois da última só era cortado se tivesse menos de 2,5 s

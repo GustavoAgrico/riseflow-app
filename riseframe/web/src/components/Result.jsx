@@ -4,6 +4,7 @@ import { GhostButton } from './ui.jsx';
 import Icon from './Icon.jsx';
 import { previewUrl, downloadUrl, coverDownloadUrl, captionsDownloadUrl } from '../api.js';
 import { takeExportTarget, saveToTarget } from '../exportTarget.js';
+import { creditsOf } from '../../../shared/sourceCredits.js';
 
 // +X% / −X% em relação a 1.0 (ganho neutro)
 const fmtGain = (g) => `${g >= 1 ? '+' : '−'}${Math.abs(Math.round((g - 1) * 100))}%`;
@@ -29,6 +30,7 @@ function Stat({ label, value }) {
 
 export default function Result({ job, onReset, onEditTimeline }) {
   const r = job.report || {};
+  const credits = creditsOf(r);
   const inDur = r.input?.duration;
   const cutSec = r.cut?.removedSeconds;
   const [dlHover, setDlHover] = useState(false);
@@ -218,15 +220,22 @@ export default function Result({ job, onReset, onEditTimeline }) {
         </div>
       )}
 
-      {r.broll?.items?.some((it) => it.credit) && (
-        <div style={{ marginBottom: 18, fontSize: 12, color: C.muted, lineHeight: 1.6 }}>
-          <div style={{ color: C.faint, fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6, fontWeight: 600 }}>Créditos das imagens de apoio</div>
-          {[...new Set(r.broll.items.map((it) => it.credit).filter(Boolean))].map((c) => <div key={c}>{c}</div>)}
-          <div style={{ color: C.faint, marginTop: 4 }}>Licenças CC BY / CC BY-SA pedem esse crédito — cole na legenda do post.</div>
+      {credits.text && (
+        <div data-credits-result style={{ marginBottom: 18, fontSize: 12, color: C.muted, lineHeight: 1.6 }}>
+          <div style={{ color: C.faint, fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6, fontWeight: 600 }}>Créditos para a descrição do post</div>
+          {credits.sections.map((sec) => (
+            <div key={sec.title} style={{ marginBottom: 6 }}>
+              <div style={{ color: C.text, fontWeight: 650 }}>{sec.title}</div>
+              {sec.lines.map((l) => <div key={l} style={{ wordBreak: 'break-word' }}>{l}</div>)}
+            </div>
+          ))}
+          <button type="button" data-copy-credits onClick={() => { try { navigator.clipboard.writeText(credits.text); } catch { /* sem área de transferência */ } }}
+            style={{ marginTop: 4, padding: '5px 10px', borderRadius: 8, border: `1px solid ${C.border}`, background: 'transparent', color: C.text, fontSize: 12, fontFamily: 'inherit', cursor: 'pointer' }}>Copiar todos os créditos</button>
+          <div style={{ color: C.faint, marginTop: 4 }}>Autor, licença e página de cada mídia: licenças como CC BY, Unsplash e a da música pedem esse crédito.</div>
         </div>
       )}
 
-      {r.soundtrack?.credit && (
+      {r.soundtrack?.credit && !credits.text && (
         <div data-music-credit-result style={{ marginBottom: 18, fontSize: 12, color: C.muted, lineHeight: 1.6 }}>
           <div style={{ color: C.faint, fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6, fontWeight: 600 }}>Crédito da música</div>
           <div>{r.soundtrack.credit}</div>
