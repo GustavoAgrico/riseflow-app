@@ -195,9 +195,10 @@ async function run(job, deps = {}) {
     job.igPauseUntil = new Date(igPausedUntil).toISOString()
     job.pauseReason = 'A Meta limitou as consultas ao Instagram (limite por hora). Sigo lendo o LinkedIn e deixo o Instagram para quando liberar.'
   }
-  // Procura o Instagram de uma pessoa. false = a Meta pausou (a pessoa volta para a fila).
+  // Procura o Instagram de uma pessoa (também de quem já tem WhatsApp: o lead chega com o Instagram).
+  // false = a Meta pausou (a pessoa volta para a fila).
   const cross = async (p) => {
-    if (!acc || p.phone || (!p.igHandle && !room())) return true
+    if (!acc || (!p.igHandle && !room())) return true
     try { await li.crossInstagram1(acc, p, { offerList, stats: job.stats, deps, webApi, igApi }); return true } catch (e) {
       if (e.status !== 429) return true
       setIgPause()
@@ -279,7 +280,9 @@ async function run(job, deps = {}) {
         const chk = li.screenPerson(p, offerList, { brazilOnly: job.brazilOnly })
         if (chk.skip) { job.stats[chk.skip] = (job.stats[chk.skip] || 0) + 1; continue }
         const person = { ...p, offerHit: chk.offerHit, term }
-        if (person.phone || !acc) { ready.push(person); continue }
+        if (!acc) { ready.push(person); continue }
+        // Já tem WhatsApp: procura o Instagram se a Meta deixar agora; se estiver em pausa, não segura o lead.
+        if (person.phone) { if (igReady()) await cross(person); ready.push(person); continue }
         if (!igReady()) { deferred.push(person); continue }
         if (await cross(person)) ready.push(person); else deferred.push(person)
       }

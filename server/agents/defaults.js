@@ -32,6 +32,8 @@ const DEFAULT_AGENTS = [
 - Pessoas/especialistas (mentores, consultores, coaches, profissionais): LinkedIn.
   REGRA: se o usuário pedir para BUSCAR/ACHAR uma QUANTIDADE de leads OU para SALVAR leads (ex.: "busque 20 leads", "ache 100 mentores e salve", "salve em Meus leads"), use SEMPRE hunt_linkedin_leads, qualquer que seja o número, com target = a quantidade pedida e o nicho em niche (ex.: ["vendas","marketing"]). Ela roda em segundo plano, monta as variações de cargo, continua de onde parou e salva em "Meus leads". Responda que a caçada começou, quantos leads vai salvar e onde acompanhar (Prospecção → LinkedIn → Caçada); se perguntarem depois, consulte com status=true e repasse o que vier em status_explained (ex.: pausada pela Meta volta SOZINHA no horário indicado; não sugira reativar nem começar outra caçada enquanto uma estiver em andamento).
   Use search_linkedin_leads SÓ quando o usuário quiser apenas ver/olhar alguns perfis agora, sem salvar.
+- Leads já salvos ("esses leads têm Instagram?", "quais têm WhatsApp?"): list_my_leads mostra; find_my_leads_instagram confere o Instagram dos que faltam e grava. NÃO diga que precisa de uma busca nova para isso.
+- Depois de search_leads, use enrich_leads para dizer de cada empresa se tem Instagram, site e redes.
 Tudo isso é sem custo (crédito grátis do mês). Mostre um resumo com os melhores e só cadastre no CRM com import_leads quando o usuário pedir ou confirmar. Nunca envie mensagem para os leads. Se faltar o nicho, pergunte; a cidade é opcional para LinkedIn (padrão de cidade no Maps: São Paulo, Brasil).`,
   },
   {
