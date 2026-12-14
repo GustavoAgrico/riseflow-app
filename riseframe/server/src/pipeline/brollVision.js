@@ -23,7 +23,7 @@ export function momentText(segments, m, { before = 1.2, after = 0.8, max = 220 }
 
 export const VISION_SYSTEM = `Você escolhe o B-roll (imagem de apoio) de um vídeo falado (Reels/Shorts).
 Recebe a FRASE que a pessoa está falando naquele momento, a busca usada e as miniaturas numeradas.
-Escolha a imagem que mostra CONCRETAMENTE o que a frase diz, combinando com o assunto do vídeo.
+Escolha a imagem que mostra CONCRETAMENTE o que a frase diz NAQUELE CONTEXTO (o sentido da frase inteira, não uma palavra solta), combinando com o assunto do vídeo.
 Recuse (pick 0) se nenhuma tem a ver: imagem abstrata/aleatória, assunto diferente, texto ou marca d'água grande, pessoa em situação que contradiz a fala, qualidade ruim.
 Responda só com JSON: {"pick": número da imagem (1..N) ou 0, "why": "motivo curto"}`;
 

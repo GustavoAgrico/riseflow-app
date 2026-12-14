@@ -32,6 +32,7 @@ import { SOUNDTRACK_STYLES, soundtrackHits } from '../../../shared/soundtrack.js
 import { MUSIC_MOODS, musicHitSfx } from '../../../shared/freeMusic.js';
 import { creatorPlan } from '../../../shared/creatorMotion.js';
 import { designPlan } from '../../../shared/designMotion.js';
+import { podcastPlan, applyEmphasis, PODCAST_STYLES } from '../../../shared/podcastCut.js';
 import { VSL_THEMES, VSL_CARD, VSL_SPLIT_SCALE, VSL_SWITCH, vslPlan, vslEditorParts, vslProofMedia, vslSplitPoses, nudgeVslSplit, restyleVslMedia, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
 import { explainerPlan, drawExplainer, EXPLAINER_FONT_FILES, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import PromptMotionStudio from './PromptMotionStudio.jsx';
@@ -6187,6 +6188,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   const [autoSfxStyle, setAutoSfxStyle] = useState(() => { try { return SFX_STYLES[localStorage.getItem('rf_sfx_style2')] ? localStorage.getItem('rf_sfx_style2') : 'premium'; } catch { return 'premium'; } });
   const [kinTheme, setKinTheme] = useState(() => (KINETIC_THEMES[options?.kineticTheme] ? options.kineticTheme : 'estrategia'));
   const [kinAmount, setKinAmount] = useState(() => (KINETIC_AMOUNT[options?.kineticAmount] ? options.kineticAmount : 'chave'));
+  // Corte de podcast: estilo (referências) e a chamada da tela final
+  const [pcStyle, setPcStyle] = useState(() => (PODCAST_STYLES[options?.podcastStyle] ? options.podcastStyle : 'dinamico'));
+  const [pcCta, setPcCta] = useState(() => String(options?.podcastCta || '').slice(0, 60));
   const [kinSfx, setKinSfx] = useState(true);
   // fundos próprios das cenas (mídias da biblioteca): { ref, kind, ar, light, name }
   const [kinBgs, setKinBgs] = useState([]);
@@ -6297,8 +6301,36 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     }
   }
   /** Motion tipográfico: cenas de tipografia cinética nos momentos da fala (com os sons). */
+  // a ênfase que o Corte de podcast pôs nas palavras sai (a sua fica)
+  const dropPcEm = (segs) => segs.map((sg) => (sg.words.some((w) => w.pcEm) ? { ...sg, words: sg.words.map((w) => { if (!w.pcEm) return w; const { emColor, emBig, pcEm, ...rest } = w; return rest; }) } : sg));
+  function placePodcast() {
+    const aspect = (FMT_WH[aspectSel]?.[0] || vdim?.w || 1080) / (FMT_WH[aspectSel]?.[1] || vdim?.h || 1920);
+    const keep = textLayers.filter((l) => !l.smart);
+    const pc = podcastPlan({ segments: smartSegments(), dur, style: pcStyle, aspect, face: vslFace, available: sfxAvailable(), cta: pcCta });
+    const now = Date.now();
+    // legenda do estilo (dá para trocar depois na aba Legenda)
+    setCapField({ captionTemplate: pc.caption.captionTemplate, captionColor: pc.caption.captionColor || 'white', captionFont: pc.caption.captionFont || 'auto', captionPosition: pc.caption.captionPosition || 'auto' });
+    setTransformKeys((ks) => {
+      const own = ks.filter((k) => !k.cri);
+      if (own.length) return own;
+      return pc.keys.map((k) => ({ ...k, cri: true }));
+    });
+    setFxMoments((l) => [...l.filter((f) => !f.cri), ...pc.fx.map((f, i) => ({ key: `f${now}_p${i}`, ...f, cri: true }))].sort((a, b) => a.start - b.start));
+    setTextLayers([...keep, ...pc.layers.map((l, i) => ({ key: `t${now}_${i}`, ...l, smart: true }))]);
+    setMedia((prev) => prev.filter((m) => !m.kinetic));
+    const keepSfx = sfxMoments.filter((m) => !(m.smart && m.motion));
+    const sfx = kinSfx ? pc.sfx.filter((m) => !keepSfx.some((x) => Math.abs(x.t - m.t) < 0.12)).map((m, i) => ({ key: `s${now}_p${i}`, t: m.t, type: m.type, volume: m.volume, smart: true, motion: true, why: m.why })) : [];
+    setSfxMoments([...keepSfx, ...sfx].sort((a, b) => a.t - b.t));
+    setSegments((prev) => applyEmphasis(dropPcEm(prev), pc.emphasis));
+    // trilha do estilo, se ainda não há (na abertura, a trilha escolhida no assistente já vem)
+    if (pc.soundtrack && !media.some((m) => m.soundtrack) && !(freshRef.current && options?.soundtrack)) makeSoundtrack(pc.soundtrack);
+    const r = pc.report;
+    const fim = { eco: 'eco da tese', punchline: 'punchline', reacao: 'reação muda', tese: 'tese' }[r.ending];
+    sayAuto(`Corte de podcast "${PODCAST_STYLES[pc.style].label}": ${r.shots} plano(s) de câmera${r.closeups ? ` (${r.closeups} close extremo)` : ''}, gancho de ${r.hook}, arco ${r.arc}, fim com ${fim}${r.graphics.length ? `; gráficos: ${r.graphics.join(', ')}` : ''} — dê play`);
+  }
   function placeKinetic() {
     if (kinTheme === 'premium-ia') { placePremiumIa(); return; }
+    if (kinTheme === 'podcast') { placePodcast(); return; }
     const keep = textLayers.filter((l) => !l.smart);
     if (Object.hasOwn(MOTION_STYLES, kinTheme)) {
       // motion desenhado (explicativo / estratégia): cada cena é uma camada (mesmo desenho na prévia e no render)
@@ -6376,8 +6408,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     setTextLayers((l) => l.filter((x) => !x.smart));
     setMedia((l) => l.filter((m) => !m.kinetic));
     setSfxMoments((l) => l.filter((m) => !(m.smart && m.motion)));
-    setSegments((prev) => prev.map((sg) => (sg.words.some((w) => w.khid) ? { ...sg, words: sg.words.map((w) => (w.khid ? { ...w, hidden: false, khid: false } : w)) } : sg)));
-    sayAuto(n ? `${n} cenas de motion tiradas (a legenda voltou)` : 'Não havia motion tipográfico.');
+    setSegments((prev) => dropPcEm(prev.map((sg) => (sg.words.some((w) => w.khid) ? { ...sg, words: sg.words.map((w) => (w.khid ? { ...w, hidden: false, khid: false } : w)) } : sg))));
+    sayAuto(n ? `${n} cenas de motion tiradas (a legenda voltou)` : 'Motion tirado.');
   }
   // ─── Reel VSL no editor: a câmera vira quadros-chave do vídeo, o fundo vai na faixa "por
   // baixo" e a moldura do card por cima (shared/vslPlan.js → vslEditorParts) — a prévia é o
@@ -6504,6 +6536,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   }, [restored, subjectDone, vdim]);
   const smartSfxN = sfxMoments.filter((m) => m.smart && !m.motion).length;
   const kineticN = new Set(textLayers.filter((l) => l.smart).map((l) => l.scene || l.key)).size + media.filter((m) => m.motionScene && (m.kinetic || m.motionScene.style !== 'prompt')).length;
+  // Corte de podcast aplicado (câmera e ênfase nas palavras, mesmo sem gráficos — documentário)
+  const pcOn = transformKeys.some((k) => k.cri) || segments.some((sg) => sg.words?.some((w) => w.pcEm));
   // ─── Motion por prompt (como o Prompt Motion): a pessoa descreve a cena e a IA anima ───
   const [pmStudio, setPmStudio] = useState(null); // null | { key?: string } (key = editando uma cena)
   const promptScenes = media.filter((m) => m.motionScene?.style === 'prompt' && !m.kinetic);
@@ -6935,6 +6969,15 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       <div style={{ display: 'grid', gap: 5 }}>
         <span style={{ fontSize: 10.5, color: C.faint, fontWeight: 700 }}>Visual</span>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, opacity: kinBgs.length ? 0.45 : 1 }}>{Object.entries(KINETIC_THEMES).map(([id, label]) => chip(kinTheme === id && !kinBgs.length, () => { setKinTheme(id); setKinBgs([]); }, label, id))}</div>
+        {kinTheme === 'podcast' && (
+          <div data-podcast-styles style={{ display: 'grid', gap: 5, padding: '8px 9px', borderRadius: 9, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.03)' }}>
+            <span style={{ fontSize: 10.5, color: C.faint, fontWeight: 700 }}>Estilo do corte (das suas referências)</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{Object.entries(PODCAST_STYLES).map(([id, st]) => chip(pcStyle === id, () => setPcStyle(id), st.label, `pc-${id}`))}</div>
+            <span style={{ fontSize: 10.5, color: C.muted, lineHeight: 1.4 }}>{PODCAST_STYLES[pcStyle].hint} Câmeras trocam no fim da frase, a legenda ganha cor pelo sentido e os gráficos entram na palavra.</span>
+            <input data-podcast-cta value={pcCta} maxLength={60} onChange={(e) => setPcCta(e.target.value)} placeholder="Chamada na tela final (opcional)"
+              style={{ height: 28, padding: '0 8px', borderRadius: 7, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.04)', color: C.text, fontSize: 11.5, fontFamily: 'inherit' }} />
+          </div>
+        )}
         <button type="button" onClick={() => { setKinBgOpen((o) => !o); if (library == null) loadLibrary(); }}
           style={{ justifySelf: 'start', height: 24, padding: '0 10px', borderRadius: 999, border: `1px solid ${kinBgs.length ? C.orange : C.border}`, background: kinBgs.length ? 'rgba(255,107,53,0.16)' : 'transparent', color: C.text, fontSize: 10.5, fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer' }}>
           {kinBgOpen ? '▾' : '▸'} Usar meus fundos{kinBgs.length ? ` (${kinBgs.length})` : ''}
@@ -6967,17 +7010,17 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
             <MotionRefsPanel />
           </>
         )}
-        <span style={{ fontSize: 10.5, color: C.faint, fontWeight: 700 }}>Quanto</span>
+        <span style={{ fontSize: 10.5, color: C.faint, fontWeight: 700 }}>{kinTheme === 'podcast' ? 'Sons' : 'Quanto'}</span>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
-          {Object.entries(KINETIC_AMOUNT).map(([id, label]) => chip(kinAmount === id, () => setKinAmount(id), label, id))}
+          {kinTheme !== 'podcast' && Object.entries(KINETIC_AMOUNT).map(([id, label]) => chip(kinAmount === id, () => setKinAmount(id), label, id))}
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, color: C.muted, marginLeft: 6, cursor: 'pointer' }}>
             <input type="checkbox" checked={kinSfx} onChange={(e) => setKinSfx(e.target.checked)} /> com sons premium
           </label>
         </div>
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        <button type="button" onClick={placeKinetic} disabled={kinBusy} style={{ ...miniBtn(true, kinBusy) }}>{kinBusy ? 'O Claude está criando…' : kineticN ? 'Refazer o motion' : 'Criar motion'}</button>
-        {kineticN > 0 && <button type="button" onClick={clearKinetic} style={{ ...miniBtn(false, false) }}>Tirar ({kineticN} {kineticN === 1 ? 'cena' : 'cenas'})</button>}
+        <button type="button" data-kinetic-apply onClick={placeKinetic} disabled={kinBusy} style={{ ...miniBtn(true, kinBusy) }}>{kinBusy ? 'O Claude está criando…' : kinTheme === 'podcast' ? (kineticN || pcOn ? 'Refazer o corte de podcast' : 'Aplicar o corte de podcast') : kineticN ? 'Refazer o motion' : 'Criar motion'}</button>
+        {(kineticN > 0 || pcOn) && <button type="button" data-kinetic-clear onClick={clearKinetic} style={{ ...miniBtn(false, false) }}>{kineticN > 0 ? `Tirar (${kineticN} ${kineticN === 1 ? 'cena' : 'cenas'})` : 'Tirar o corte de podcast'}</button>}
       </div>
       {autoNote && <span style={{ fontSize: 11.5, color: C.text }}>{autoNote}</span>}
       {media.filter((m) => m.motionScene && m.motionScene.style !== 'prompt').map((m) => (

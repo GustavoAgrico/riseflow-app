@@ -27,6 +27,7 @@ import { remuxByKeepSegments, remapTranscript, snapKeep } from '../pipeline/time
 import { markFillers } from '../pipeline/cleanup.js';
 import { preciseRemovals, audioAnalysis, detectNoises } from '../pipeline/cutRefine.js';
 import { CLIP_GOALS } from '../pipeline/clipSelect.js';
+import { podcastDefaults, cleanPodcastStyle } from '../../../shared/podcastCut.js';
 import { sanitizeHeadline, sanitizeCover, makeCover } from '../pipeline/headline.js';
 import { outputTarget, cleanFitRanges } from '../pipeline/render.js';
 import { brollCandidates, sortByRelevance, rankByRelevance, resolveSource, googleConfig, googleReady, download } from '../pipeline/broll.js';
@@ -642,7 +643,8 @@ export function parseOptions(raw) {
   }
   const cutStrength = ['suave', 'equilibrado', 'forte'].includes(o.cutStrength) ? o.cutStrength : 'forte';
   const sp = silenceParamsFor(cutStrength);
-  return {
+  // Corte de podcast: legenda, fonte, posição e trilha do estilo onde a pessoa não escolheu outra
+  return podcastDefaults({
     cutSilence: o.cutSilence !== false,
     cutStrength, // suave | equilibrado | forte (define agressividade do corte automático)
     voiceEnhance: o.voiceEnhance === true, // denoise + normalização de volume
@@ -671,6 +673,10 @@ export function parseOptions(raw) {
     ...(Array.isArray(o.motionScenes) && o.motionScenes.length ? { motionScenes: cleanMotionScenes(o.motionScenes) } : {}),
     // padrão: o estilo da referência (creme/preto, grotesca, chave vermelha)
     kineticTheme: Object.hasOwn(KINETIC_THEMES, o.kineticTheme) ? o.kineticTheme : 'estrategia',
+    // Corte de podcast: estilo (dinamico | autoridade | ensinamento | conselho | documentario) e a
+    // chamada da tela final (opcional)
+    podcastStyle: cleanPodcastStyle(o.podcastStyle),
+    podcastCta: typeof o.podcastCta === 'string' ? o.podcastCta.replace(/[\r\n]+/g, ' ').trim().slice(0, 60) : '',
     // trilha sonora original gerada para o vídeo (shared/soundtrack.js); '' = sem trilha
     // ('livre:<clima>' = música de verdade do acervo livre, Openverse)
     soundtrack: Object.hasOwn(SOUNDTRACK_STYLES, o.soundtrack || '') || isFreeMusicChoice(o.soundtrack) ? o.soundtrack : '',
@@ -906,7 +912,7 @@ export function parseOptions(raw) {
           .slice(0, 80)
           .map((x) => ({ t: Number(x.t), type: x.type, ...(Number(x.dur) > 0 ? { dur: Math.max(0.1, Math.min(3, Number(x.dur))) } : {}) }))
       : [],
-  };
+  }, o);
 }
 
 // Fontes próprias do usuário (.ttf/.otf/.woff) para as legendas.

@@ -34,6 +34,8 @@ export const KINETIC_THEMES = {
   criador: '🎬 Criador (limão, câmera e som)',
   // Motion Design: cenas que se transformam, câmera contínua, texto em foco no centro
   design: '🎞️ Motion Design (cenas que se transformam)',
+  // cortes de podcast: câmeras no fim da frase, legenda com sentido, gráficos na palavra, som do estilo
+  podcast: '🎙️ Corte de podcast (câmeras, legenda e gráficos)',
   reel: 'Reel editado (sobre a pessoa)',
   estrategia: 'Estratégia (creme e preto)',
   minimalista: 'Minimalista (cards e palavras)',
