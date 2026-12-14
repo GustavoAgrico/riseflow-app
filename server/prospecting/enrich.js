@@ -193,8 +193,25 @@ async function lookupCnpj(cnpj) {
   } catch { return null }
 }
 
-// Enriquecimento completo de um lead (site + CNPJ). Nunca lança: erros viram campo error.
-async function enrichLead({ website, cnpj }) {
+// Redes pela busca na web (Brave, 1 consulta por empresa): só quando o site não trouxe o Instagram.
+// Deixa uma reserva da cota do mês para as caçadas do LinkedIn.
+const SOCIAL_RESERVE = 50
+let siteLib = null
+async function findSocial(lead, deps = {}) {
+  const webApi = deps.web || require('./webSearch')
+  if (!webApi.isAvailable() || webApi.usage().left <= SOCIAL_RESERVE) return { searched: false, reason: 'sem_cota' }
+  if (!siteLib) siteLib = await import('../../src/lib/site.js') // mesma regra da tela
+  const q = siteLib.socialQuery(lead)
+  if (!q || !siteLib.brandTokens(lead).length) return { searched: false, reason: 'nome_generico' }
+  try {
+    const rows = await webApi.search(q, { count: 10 }, deps)
+    return { searched: true, ...siteLib.pickSocials(rows, lead) }
+  } catch { return { searched: false, reason: 'erro' } }
+}
+
+// Enriquecimento completo de um lead (site + CNPJ + redes). Nunca lança: erros viram campo error.
+// social=true: se ainda faltar o Instagram, procura as redes e o site pelo nome da empresa.
+async function enrichLead({ website, cnpj, name, city, social }, deps = {}) {
   const out = website ? await enrichWebsite(website) : {}
   const doc = cnpj || out.cnpj
   if (doc) {
@@ -204,21 +221,35 @@ async function enrichLead({ website, cnpj }) {
       if (company.email && !(out.emails || []).includes(company.email)) out.emails = [...(out.emails || []), company.email].slice(0, 3)
     }
   }
+  if (social && name && !out.instagram) {
+    const s = await findSocial({ name, city: city || out.company?.cidade || '', company: out.company }, deps)
+    out.socialSearched = s.searched
+    if (s.instagram) out.instagram = s.instagram
+    if (s.facebook && !out.facebook) out.facebook = s.facebook
+    if (s.linkedin && !out.linkedin) out.linkedin = s.linkedin
+    // Achou um site que ninguém tinha: visita (grátis) para pegar e-mail e WhatsApp.
+    if (s.website && !website && !out.site) {
+      const w = await (deps.enrichWebsite || enrichWebsite)(s.website)
+      out.foundSite = w.site || s.website
+      for (const k of ['instagram', 'facebook', 'linkedin', 'whatsapp']) if (!out[k] && w[k]) out[k] = w[k]
+      if (w.emails?.length) out.emails = [...new Set([...(out.emails || []), ...w.emails])].slice(0, 3)
+    }
+  }
   return out
 }
 
 // Vários leads com no máximo 4 ao mesmo tempo.
-async function enrichMany(items, concurrency = 4) {
+async function enrichMany(items, concurrency = 4, deps = {}) {
   const results = new Array(items.length)
   let next = 0
   const worker = async () => {
     while (next < items.length) {
       const i = next++
-      results[i] = { key: items[i].key, ...(await enrichLead(items[i])) }
+      results[i] = { key: items[i].key, ...(await enrichLead(items[i], deps)) }
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker))
   return results
 }
 
-module.exports = { enrichWebsite, enrichLead, enrichMany, lookupCnpj, extractContacts, cnpjValid, isPrivateIp, normalizeUrl, fetchPage }
+module.exports = { enrichWebsite, enrichLead, enrichMany, findSocial, lookupCnpj, extractContacts, cnpjValid, isPrivateIp, normalizeUrl, fetchPage }

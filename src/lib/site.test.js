@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { emailDomain, guessSite, siteStatus, matchSiteFilter } from './site'
+import { emailDomain, guessSite, siteStatus, matchSiteFilter, pickSocials, socialQuery } from './site'
 
 describe('presença de site do lead', () => {
   it('ignora provedores gratuitos de e-mail', () => {
@@ -15,6 +15,28 @@ describe('presença de site do lead', () => {
     // palavras genéricas sozinhas não bastam
     expect(guessSite({ name: 'Clinica Estetica LTDA', email: 'a@clinicaestetica.com.br' })).toBe('')
     expect(guessSite({ name: 'Caella', website: 'caella.com.br', email: 'a@caella.com.br' })).toBe('')
+  })
+
+  it('escolhe as redes da empresa nos resultados da busca e ignora diretórios e homônimos', () => {
+    const lead = { name: 'Clinica Caella LTDA', city: 'São Paulo' }
+    expect(socialQuery(lead)).toBe('Clinica Caella São Paulo instagram')
+    const rows = [
+      { url: 'https://cnpj.biz/12345678000190', title: 'CLINICA CAELLA LTDA - CNPJ' },
+      { url: 'https://www.instagram.com/p/AbC123/', title: 'Post da Caella' },
+      { url: 'https://www.instagram.com/outraclinica/', title: 'Outra Clínica (@outraclinica)' },
+      { url: 'https://www.instagram.com/clinicacaella/', title: 'Clínica Caella (@clinicacaella) • Instagram' },
+      { url: 'https://pt-br.facebook.com/clinicacaella/', title: 'Clínica Caella | São Paulo' },
+      { url: 'https://br.linkedin.com/company/caella-estetica', title: 'Caella' },
+      { url: 'https://clinicacaella.com.br/contato', title: 'Contato' },
+    ]
+    expect(pickSocials(rows, lead)).toEqual({
+      instagram: 'https://www.instagram.com/clinicacaella/',
+      facebook: 'https://www.facebook.com/clinicacaella',
+      linkedin: 'https://www.linkedin.com/company/caella-estetica',
+      website: 'https://clinicacaella.com.br',
+    })
+    // nome só com palavras genéricas: não arrisca
+    expect(pickSocials(rows, { name: 'Clinica Estetica LTDA' })).toEqual({})
   })
 
   it('classifica e filtra', () => {

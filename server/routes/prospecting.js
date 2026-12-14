@@ -97,15 +97,21 @@ const recentEnrich = new Map()
 router.post('/enrich', guard, async (req, res) => {
   const userId = req.user?.sub
   const items = (Array.isArray(req.body?.leads) ? req.body.leads : []).slice(0, 20)
-    .map(l => ({ key: String(l?.key || '').slice(0, 120), website: String(l?.website || '').slice(0, 300), cnpj: String(l?.cnpj || '').slice(0, 20) }))
-    .filter(l => l.key && (l.website || l.cnpj))
+    .map(l => ({
+      key: String(l?.key || '').slice(0, 120), website: String(l?.website || '').slice(0, 300), cnpj: String(l?.cnpj || '').slice(0, 20),
+      // social: procura Instagram/Facebook/LinkedIn pelo nome (1 busca na web por empresa, se o site não trouxe).
+      name: String(l?.name || '').slice(0, 160), city: String(l?.city || '').slice(0, 80), social: l?.social === true,
+    }))
+    .filter(l => l.key && (l.website || l.cnpj || (l.social && l.name)))
   if (!items.length) return res.status(400).json({ error: 'Nenhum lead com site ou CNPJ para enriquecer.' })
   const now = Date.now()
   const used = (recentEnrich.get(userId) || []).filter(t => now - t < 3600_000)
   if (used.length + items.length > 300) return res.status(429).json({ error: 'Limite de 300 enriquecimentos por hora atingido.' })
   recentEnrich.set(userId, [...used, ...items.map(() => now)])
   try {
-    res.json({ results: await enrich.enrichMany(items) })
+    const results = await enrich.enrichMany(items)
+    const web = require('../prospecting/webSearch')
+    res.json({ results, webSearchesLeft: web.isAvailable() ? web.usage().left : 0 })
   } catch (e) {
     console.error('[prospecting] erro no enriquecimento:', e?.message)
     res.status(500).json({ error: 'Não foi possível enriquecer agora.' })

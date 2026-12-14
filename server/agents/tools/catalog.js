@@ -389,18 +389,23 @@ const TOOLS = {
 
   enrich_leads: {
     risk: 'baixo',
-    description: 'Enriquece leads por fontes públicas (sem custo): visita o site de cada empresa e consulta o CNPJ para achar e-mail, Instagram, WhatsApp, redes, situação do CNPJ e sócios (donos). Use depois de search_leads, nos que têm site.',
+    description: 'Enriquece leads por fontes públicas (sem custo): visita o site, consulta o CNPJ e, se faltar, procura o Instagram, Facebook, LinkedIn e site pelo nome da empresa. Devolve e-mail, redes, WhatsApp, situação do CNPJ e sócios, e diz se TEM ou NÃO TEM Instagram e site. Use SEMPRE depois de search_leads para contar ao usuário tudo sobre cada lead (inclusive quem não tem Instagram ou site).',
     schema: obj({
-      leads: { type: 'array', maxItems: 10, items: obj({ name: str('Nome da empresa'), website: str('Site'), cnpj: str('CNPJ (opcional)') }, ['name']) },
+      leads: { type: 'array', maxItems: 10, items: obj({ name: str('Nome da empresa'), website: str('Site'), cnpj: str('CNPJ (opcional)'), city: str('Cidade (opcional)') }, ['name']) },
     }, ['leads']),
     async run(ctx, { leads }) {
-      const items = leads.filter(l => l.website || l.cnpj).map((l, i) => ({ key: String(i), website: l.website || '', cnpj: l.cnpj || '' }))
-      if (!items.length) return { error: 'Nenhum lead com site ou CNPJ.' }
+      const list = leads.filter(l => l.name || l.website || l.cnpj)
+      const items = list.map((l, i) => ({ key: String(i), website: l.website || '', cnpj: l.cnpj || '', name: l.name || '', city: l.city || '', social: true }))
+      if (!items.length) return { error: 'Nenhum lead para enriquecer.' }
       const out = await require('../../prospecting/enrich').enrichMany(items, 3)
+      const yesNo = (v, checked) => (v ? 'sim' : checked ? 'não' : 'não conferido')
       return {
         enriched: out.map(r => {
-          const l = leads.filter(x => x.website || x.cnpj)[Number(r.key)]
-          return { name: l?.name, emails: r.emails || [], instagram: r.instagram || null, whatsapp: r.whatsapp || null, linkedin: r.linkedin || null,
+          const l = list[Number(r.key)]
+          const site = l?.website || r.site || r.foundSite || null
+          const igChecked = Boolean(r.instagram || r.socialSearched)
+          return { name: l?.name, tem_instagram: yesNo(r.instagram, igChecked), tem_site: yesNo(site, igChecked), site, emails: r.emails || [],
+            instagram: r.instagram || null, facebook: r.facebook || null, linkedin: r.linkedin || null, whatsapp: r.whatsapp || null,
             cnpj: r.cnpj || r.company?.cnpj || null, situacao: r.company?.situacao || null, porte: r.company?.porte || null,
             socios: (r.company?.socios || []).map(s => s.nome), error: r.error || null }
         }),

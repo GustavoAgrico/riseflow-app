@@ -30,13 +30,53 @@ export function emailDomain(email) {
   return FREE_MAIL.has(host.split('.')[0]) ? '' : host
 }
 
-function brandTokens(lead) {
+export function brandTokens(lead) {
   const names = [lead?.name, lead?.company?.nome_fantasia, lead?.company?.razao_social, lead?.company?.fantasia].filter(Boolean)
   const out = new Set()
   for (const n of names) {
     for (const t of fold(n).split(/[^a-z0-9]+/)) if (t.length >= 4 && !GENERIC.has(t) && !/^\d+$/.test(t)) out.add(t)
   }
   return [...out]
+}
+
+// Texto de busca na web para achar as redes da empresa: nome sem "LTDA/ME/EIRELI" + cidade.
+export function socialQuery(lead) {
+  const name = String(lead?.company?.nome_fantasia || lead?.name || '')
+    .replace(/\b(ltda|eireli|epp|me|s\/?a|sociedade|limitada|unipessoal)\b\.?/gi, ' ').replace(/\s+/g, ' ').trim()
+  const city = String(lead?.city || lead?.company?.cidade || '').trim()
+  return name ? `${name}${city ? ` ${city}` : ''} instagram` : ''
+}
+
+// Sites que listam empresas (não são o site do lead).
+const DIRECTORY = /(^|\.)(instagram|facebook|fb|linkedin|youtube|tiktok|twitter|x|threads|pinterest|google|goo|wa|whatsapp|linktr|linktree|bio|beacons|cnpj|cnpja|econodata|solutudo|guiamais|apontador|telelistas|doctoralia|boaconsulta|reclameaqui|jusbrasil|casadosdados|empresaqui|consultasocio|informecadastral|listamais|encontreempresas|ifood|booking|tripadvisor|wikipedia|mercadolivre|olx|gov|yelp|waze|maps|kekanto|guiafacil|empresascnpj|serasaexperian|cnpjbrasil|cadastroempresa)\./i
+
+const segOf = (u, i = 0) => (u.pathname.split('/').filter(Boolean)[i] || '').toLowerCase()
+
+// Dos resultados de uma busca na web, escolhe Instagram, Facebook, LinkedIn e site da empresa.
+// Só aceita o que tem um pedaço do nome da empresa no @/endereço ou no título (evita homônimos genéricos).
+export function pickSocials(results, lead) {
+  const tokens = brandTokens(lead)
+  const out = {}
+  if (!tokens.length) return out
+  const hit = (s) => { const h = fold(s).replace(/[^a-z0-9]+/g, ''); return tokens.some(t => h.includes(t)) }
+  for (const r of results || []) {
+    let u
+    try { u = new URL(r.url) } catch { continue }
+    const host = u.hostname.toLowerCase().replace(/^(www|m|pt-br|br|web)\./, '')
+    const title = `${r.title || ''}`
+    if (host === 'instagram.com') {
+      const h = segOf(u)
+      if (!out.instagram && /^[a-z0-9._]{2,30}$/.test(h) && !['p', 'reel', 'reels', 'explore', 'stories', 'tv', 'accounts', 'popular'].includes(h) && (hit(h) || hit(title))) out.instagram = `https://www.instagram.com/${h}/`
+    } else if (host === 'facebook.com') {
+      const h = segOf(u)
+      if (!out.facebook && h && !['login', 'sharer', 'sharer.php', 'groups', 'events', 'watch', 'marketplace', 'share', 'photo', 'photo.php', 'story.php', 'permalink.php', 'hashtag', 'search'].includes(h) && (hit(u.pathname) || hit(title))) out.facebook = `https://www.facebook.com${u.pathname.replace(/\/+$/, '')}`
+    } else if (host === 'linkedin.com') {
+      if (!out.linkedin && segOf(u) === 'company' && segOf(u, 1) && (hit(segOf(u, 1)) || hit(title))) out.linkedin = `https://www.linkedin.com/company/${segOf(u, 1)}`
+    } else if (!out.website && !DIRECTORY.test(`${host}.`) && hit(host.split('.')[0])) {
+      out.website = `${u.protocol}//${u.hostname}`
+    }
+  }
+  return out
 }
 
 // Domínio provável do site do lead, tirado do e-mail comercial (ou '' se não der para confiar).

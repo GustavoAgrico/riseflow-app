@@ -46,3 +46,37 @@ describe('segurança da busca em sites', () => {
     expect(normalizeUrl('https://user:pass@site.com')).toBeNull()
   })
 })
+
+describe('redes pelo nome da empresa (busca na web)', () => {
+  const { enrichLead } = require('./enrich')
+  const web = (rows, left = 500) => {
+    const calls = []
+    return { calls, isAvailable: () => true, usage: () => ({ left }), search: async (q) => { calls.push(q); return rows } }
+  }
+  const rows = [
+    { url: 'https://www.instagram.com/clinicacaella/', title: 'Clínica Caella (@clinicacaella)' },
+    { url: 'https://www.facebook.com/clinicacaella', title: 'Clínica Caella' },
+    { url: 'https://clinicacaella.com.br/', title: 'Clínica Caella' },
+  ]
+
+  it('sem site: acha Instagram/Facebook, visita o site achado e marca como procurado', async () => {
+    const w = web(rows)
+    const visited = []
+    const out = await enrichLead({ name: 'Clinica Caella LTDA', city: 'São Paulo', social: true }, {
+      web: w, enrichWebsite: async (u) => { visited.push(u); return { site: 'https://clinicacaella.com.br', emails: ['oi@clinicacaella.com.br'], whatsapp: '5511999990000' } },
+    })
+    expect(w.calls).toEqual(['Clinica Caella São Paulo instagram'])
+    expect(out).toMatchObject({ socialSearched: true, instagram: 'https://www.instagram.com/clinicacaella/', facebook: 'https://www.facebook.com/clinicacaella', foundSite: 'https://clinicacaella.com.br', whatsapp: '5511999990000' })
+    expect(visited).toEqual(['https://clinicacaella.com.br'])
+    expect(out.emails).toContain('oi@clinicacaella.com.br')
+  })
+
+  it('não gasta busca sem pedir, com nome genérico ou com a cota na reserva', async () => {
+    const w = web(rows)
+    expect(await enrichLead({ name: 'Clinica Caella', social: false }, { web: w })).toEqual({})
+    expect((await enrichLead({ name: 'Clinica Estetica LTDA', social: true }, { web: w })).socialSearched).toBe(false)
+    const low = web(rows, 50)
+    expect((await enrichLead({ name: 'Clinica Caella', social: true }, { web: low })).socialSearched).toBe(false)
+    expect([...w.calls, ...low.calls]).toEqual([])
+  })
+})
