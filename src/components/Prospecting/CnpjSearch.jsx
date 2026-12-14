@@ -16,22 +16,26 @@ const label = { display: 'block', fontSize: 11, color: 'var(--ink-3)', marginBot
 const chipBtn = (on, color = '#FF6B35') => ({ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700, padding: '5px 11px', borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit', color: on ? color : 'var(--ink-3)', background: on ? color + '1A' : 'transparent', border: `1px solid ${on ? color + '66' : 'var(--border)'}` })
 
 // Lista de sugestões com teclado (setas + Enter).
-function Suggest({ id, labelText, placeholder, fetcher, render, onPick, disabled }) {
-  const [q, setQ] = useState('')
+// q/setQ opcionais: quem usa pode ler o texto digitado (ex.: setor digitado sem escolher da lista).
+function Suggest({ id, labelText, placeholder, fetcher, render, onPick, disabled, q: qOut, setQ: setQOut, emptyHint }) {
+  const [qIn, setQIn] = useState('')
+  const q = qOut ?? qIn
+  const setQ = setQOut ?? setQIn
   const [items, setItems] = useState([])
   const [open, setOpen] = useState(false)
   const [hi, setHi] = useState(0)
+  const [empty, setEmpty] = useState(false)
   const seq = useRef(0)
   useEffect(() => {
     const text = q.trim()
-    if (text.length < 2) { setItems([]); return }
+    if (text.length < 2) { setItems([]); setEmpty(false); return }
     const my = ++seq.current
     const t = setTimeout(async () => {
-      try { const list = await fetcher(text); if (my === seq.current) { setItems(list || []); setHi(0); setOpen(true) } } catch { /* sem base */ }
+      try { const list = await fetcher(text); if (my === seq.current) { setItems(list || []); setEmpty(!list?.length); setHi(0); setOpen(true) } } catch { /* sem base */ }
     }, 250)
     return () => clearTimeout(t)
   }, [q, fetcher])
-  const pick = (it) => { onPick(it); setQ(''); setItems([]); setOpen(false) }
+  const pick = (it) => { onPick(it); setQ(''); setItems([]); setEmpty(false); setOpen(false) }
   return (
     <div style={{ position: 'relative' }}>
       <label style={label} htmlFor={id}>{labelText}</label>
@@ -39,7 +43,11 @@ function Suggest({ id, labelText, placeholder, fetcher, render, onPick, disabled
         role="combobox" aria-expanded={open && items.length > 0} aria-controls={`${id}-list`}
         onChange={e => setQ(e.target.value)} onFocus={() => items.length && setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={e => {
-          if (!open || !items.length) return
+          if (!open || !items.length) {
+            // Enter com texto e sem lista não busca "todos os setores" por engano.
+            if (e.key === 'Enter' && q.trim() && setQOut) e.preventDefault()
+            return
+          }
           if (e.key === 'ArrowDown') { e.preventDefault(); setHi(h => Math.min(h + 1, items.length - 1)) }
           if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => Math.max(h - 1, 0)) }
           if (e.key === 'Enter') { e.preventDefault(); pick(items[hi]) }
@@ -54,6 +62,11 @@ function Suggest({ id, labelText, placeholder, fetcher, render, onPick, disabled
             </li>
           ))}
         </ul>
+      )}
+      {empty && emptyHint && q.trim().length >= 2 && (
+        <div role="status" style={{ position: 'absolute', zIndex: 30, left: 0, right: 0, top: '100%', marginTop: 4, padding: '8px 10px', fontSize: 12, color: '#F59E0B', background: 'var(--card)', border: '1px solid #F59E0B55', borderRadius: 10 }}>
+          {emptyHint}
+        </div>
       )}
     </div>
   )
@@ -73,6 +86,8 @@ export function CnpjSearch({ onSearch, searching, disabled }) {
   const [limit, setLimit] = useState(50)
   const [order, setOrder] = useState('qualidade') // qualidade | novas | antigas
   const [qualified, setQualified] = useState(false) // só Tier A/B
+  const [cnaeText, setCnaeText] = useState('') // setor digitado e ainda não escolhido
+  const [cnaeErr, setCnaeErr] = useState('')
 
   useEffect(() => {
     if (disabled) return
@@ -83,16 +98,27 @@ export function CnpjSearch({ onSearch, searching, disabled }) {
   const fetchCidades = React.useCallback(async (q) => (await api.get('/prospecting/cnpj/cidades', { params: { q, uf } })).data, [uf])
 
   const ready = status?.ready
-  const canSearch = ready && !searching && !disabled && (cnaes.length > 0 || cidade)
-  const submit = (e) => {
+  const pendingText = cnaeText.trim()
+  const canSearch = ready && !searching && !disabled && (cnaes.length > 0 || cidade || pendingText.length >= 3)
+  const submit = async (e) => {
     e?.preventDefault()
     if (!canSearch) return
+    setCnaeErr('')
+    // Setor digitado e não escolhido na lista: usa o mais provável (nunca "todos os setores" por engano).
+    let chosen = cnaes
+    if (pendingText) {
+      let found = []
+      try { found = (await fetchCnaes(pendingText)) || [] } catch { /* sem base */ }
+      if (!found.length) { setCnaeErr(`Nenhum setor encontrado para "${pendingText}". Tente o nome da atividade (ex.: corretagem, advocacia, odontologia).`); return }
+      chosen = cnaes.some(c => c.code === found[0].code) ? cnaes : [...cnaes, found[0]].slice(0, 5)
+      setCnaes(chosen); setCnaeText('')
+    }
     const params = {
-      cnaes: cnaes.map(c => c.code), uf: uf || undefined, cidade: cidade?.code, portes, mei, phone, email, matriz, limit,
+      cnaes: chosen.map(c => c.code), uf: uf || undefined, cidade: cidade?.code, portes, mei, phone, email, matriz, limit,
       order, minTier: qualified && order === 'qualidade' ? 'B' : undefined,
       ...AGES[age][1],
     }
-    const label = cnaes.length ? cnaes.map(c => c.name).join(', ') : 'Todos os setores'
+    const label = chosen.length ? chosen.map(c => c.name).join(', ') : 'Todos os setores'
     const locationLabel = cidade ? `${cidade.name}, ${cidade.uf}` : uf || 'Brasil'
     onSearch(params, { label, locationLabel })
   }
@@ -107,7 +133,9 @@ export function CnpjSearch({ onSearch, searching, disabled }) {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 12, alignItems: 'end' }}>
-        <Suggest id="cnpj-cnae" labelText="Setor (CNAE)" placeholder="odontologia, contabilidade, academia…" fetcher={fetchCnaes} disabled={!ready || cnaes.length >= 5}
+        <Suggest id="cnpj-cnae" labelText="Setor (CNAE)" placeholder="corretor de imóveis, dentista, academia…" fetcher={fetchCnaes} disabled={!ready || cnaes.length >= 5}
+          q={cnaeText} setQ={t => { setCnaeText(t); setCnaeErr('') }}
+          emptyHint="Nenhum setor com esse nome. Tente o nome da atividade (ex.: corretagem, advocacia, odontologia)."
           render={c => <span><b>{c.name}</b> <span style={{ color: 'var(--ink-4)', fontSize: 11.5 }}>{cnaeCode(c.code)} · {fmtN(c.total)} empresas</span></span>}
           onPick={c => setCnaes(list => (list.some(x => x.code === c.code) ? list : [...list, c]))} />
         <div>
@@ -137,6 +165,7 @@ export function CnpjSearch({ onSearch, searching, disabled }) {
         </div>
       </div>
 
+      {cnaeErr && <p role="alert" style={{ margin: '10px 0 0', fontSize: 12.5, color: '#F59E0B' }}>{cnaeErr}</p>}
       {cnaes.length > 0 && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
           {cnaes.map(c => (

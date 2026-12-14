@@ -49,9 +49,15 @@ describe('Pino — uma rodada', () => {
   it('guarda só os novos, com Tier e motivos, e para no limite', async () => {
     saves.length = 0
     const w = { user_id: 'u1', name: 'Dentistas Londrina', params: { cnaes: [8630504] }, max_per_run: 2, min_tier: null }
-    const r = await W.runWatch(w, { cnpj: cnpj([[lead(1), lead(2), lead(3), lead(4), lead(5), lead(6)]]) })
+    const asked = []
+    const enrich = { enrichMany: async (items) => { asked.push(...items); return items.map(it => ({ key: it.key, ...(it.name === 'Clínica 1' ? { instagram: 'https://www.instagram.com/clinica1/', foundSite: 'https://clinica1.com.br' } : { socialSearched: true }) })) } }
+    const r = await W.runWatch(w, { cnpj: cnpj([[lead(1), lead(2), lead(3), lead(4), lead(5), lead(6)]]), enrich })
     expect(r.found).toBe(2)
     expect(saves[0].leads.map(l => l.name)).toEqual(['Clínica 1', 'Clínica 5'])
+    // Redes procuradas antes de salvar
+    expect(asked.every(a => a.social === true)).toBe(true)
+    expect(saves[0].leads[0]).toMatchObject({ instagram: 'https://www.instagram.com/clinica1/', website: 'https://clinica1.com.br' })
+    expect(saves[0].leads[1].instagram).toBeFalsy()
     expect(saves[0].opts).toMatchObject({ source: 'cnpj', status: 'novo', searchLabel: 'Pino · Dentistas Londrina' })
     expect(saves[0].leads[0]).toMatchObject({ tier: expect.stringMatching(/[ABC]/), icpScore: expect.any(Number) })
     expect(saves[0].leads[0].icpReasons).toContain('é do segmento-alvo')
@@ -60,7 +66,7 @@ describe('Pino — uma rodada', () => {
   it('Tier mínimo filtra; sem novidades não salva nada', async () => {
     saves.length = 0
     const semTelefone = (n) => lead(n, { phone: '' }) // "falta telefone" → Tier C
-    const r = await W.runWatch({ user_id: 'u1', name: 'x', params: {}, max_per_run: 10, min_tier: 'B' }, { cnpj: cnpj([[semTelefone(1), semTelefone(5)]]) })
+    const r = await W.runWatch({ user_id: 'u1', name: 'x', params: {}, max_per_run: 10, min_tier: 'B' }, { cnpj: cnpj([[semTelefone(1), semTelefone(5)]]), enrich: { enrichMany: async () => [] } })
     expect(r).toEqual({ found: 0, tierA: 0 })
     expect(saves).toHaveLength(0)
   })

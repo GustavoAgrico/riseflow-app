@@ -149,6 +149,17 @@ describe('importação + busca (ponta a ponta)', () => {
     expect(S.findCnaes(db, 'padaria')[0].code).toBe(1091102)
     expect(S.findCnaes(db, '8630')[0].code).toBe(8630504)
     expect(S.findCnaes(db, 'xx')).toEqual([])
+    // nome popular e raiz da palavra
+    expect(S.findCnaes(db, 'dentista')[0].code).toBe(8630504)
+    expect(S.findCnaes(db, 'Clínica odontológica de SP')[0].code).toBe(8630504)
+    expect(S.findCnaes(db, 'odontologico')[0].code).toBe(8630504)
+    const A = require('./aliases')
+    expect(A.aliasCodes('corretor de imoveis')[0]).toBe(6821801)
+    expect(A.aliasCodes('corretor imo')[0]).toBe(6821801) // ainda digitando
+    expect(A.aliasCodes('corretor de seguros')[0]).toBe(6622300)
+    expect(A.aliasCodes('barbearia')).toEqual([9602501])
+    expect(A.aliasCodes('xyzabc')).toEqual([])
+    expect(A.stem('corretor')).toBe('corret')
   })
 
   it('"Melhores primeiro": ordena pela nota e "só qualificados" corta o Tier C', async () => {

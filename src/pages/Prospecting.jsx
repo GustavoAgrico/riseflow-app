@@ -10,6 +10,7 @@ import { CountUp, Segmented } from '@components/motion'
 import api from '@services/api'
 import { useAuth } from '@context/AuthContext'
 import { DEFAULT_PROFILE, scoreLead, TIER_COLORS } from '@lib/icp'
+import { guessSite, siteStatus, matchSiteFilter, SITE_FILTERS } from '@lib/site'
 import { parseLeadList } from '@lib/leadList'
 import { CnpjSearch } from '@components/Prospecting/CnpjSearch'
 import { InstagramSearch } from '@components/Prospecting/InstagramSearch'
@@ -60,6 +61,7 @@ const leadForDiag = p => ({
 })
 const DIAG_BATCH = 5
 const DIAG_MAX = 20
+const AUTO_SOCIAL = 20 // Instagram procurado pelo nome sozinho, por busca (1 busca na web cada)
 // Mesmo formato do servidor (5511…): sem "+", número de 10/11 dígitos ganha o 55.
 const phoneDigits = v => { const d = String(v || '').replace(/\D/g, ''); return (d.length === 10 || d.length === 11) && !String(v).trim().startsWith('+') ? '55' + d : d }
 const loadProfile = () => { try { return { ...DEFAULT_PROFILE, ...JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}') } } catch { return DEFAULT_PROFILE } }
@@ -104,6 +106,9 @@ export const Prospecting = () => {
   const [enriching, setEnriching] = useState(null) // { done, total }
   const [sel, setSel] = useState(() => new Set())
   const [tierFilter, setTierFilter] = useState('all')
+  const [siteFilter, setSiteFilter] = useState('all') // all | com | sem
+  const [igFilter, setIgFilter] = useState('all') // all | com | sem
+  const enrichBusy = useRef(false)
   const [err, setErr] = useState('')
   const [notice, setNotice] = useState('')
   const [importing, setImporting] = useState(false)
@@ -185,18 +190,37 @@ export const Prospecting = () => {
       screen: screens[p.key] || p.screen || null,
       hasWhatsapp: wa[p.key] ?? undefined,
       email: p.email || e.emails?.[0] || '',
-      instagram: p.instagram || e.instagram || '', facebook: e.facebook || '', linkedin: e.linkedin || '',
+      instagram: p.instagram || e.instagram || '', facebook: p.facebook || e.facebook || '', linkedin: p.linkedin || e.linkedin || '',
       whatsapp: p.whatsapp || e.whatsapp || '', cnpj: p.cnpj || e.cnpj || '', company: e.company ? { ...(p.company || {}), ...e.company } : p.company || null,
       enrichedAt: enriched[p.key] ? true : false, enrichError: e.error || null,
+      website: p.website || e.foundSite || '', // site achado pela busca das redes
     }
+    // Instagram "conferido": veio da busca/site ou a busca pelo nome rodou e não achou.
+    lead.socialChecked = Boolean(lead.instagram || e.socialSearched)
+    // Site: o da busca, o confirmado pelo enriquecimento ou um palpite pelo domínio do e-mail.
+    const guess = guessSite(lead)
+    if (guess) {
+      lead.siteGuess = guess
+      lead.siteChecked = e.tried === guess
+      if (lead.siteChecked) {
+        if (e.site) lead.website = e.site
+        lead.enrichError = null // domínio só de e-mail não é erro: é "sem site"
+      }
+    }
+    lead.site = siteStatus(lead)
     const icp = scoreLead(lead, profile)
     return { ...lead, icpScore: icp.score, tier: icp.tier, icpReasons: icp.reasons }
   }).sort((a, b) => (blocked(a) - blocked(b)) || b.icpScore - a.icpScore), [results, enriched, profile, screens, wa])
+  // Ainda não enriquecido, ou ganhou um domínio provável (e-mail do CNPJ) que não foi visitado.
+  // Também quem ainda não teve o Instagram procurado pelo nome (1 busca na web cada).
+  const wantsSocial = r => !r.instagram && !enriched[r.key]?.socialTried && !blocked(r) && Boolean(r.name)
+  const needsEnrich = r => (!enriched[r.key] && Boolean(r.website || r.siteGuess || r.cnpj)) || (Boolean(r.siteGuess) && !r.siteChecked) || wantsSocial(r)
   const noise = rows.filter(r => ['excluido', 'repetido'].includes(r.screen?.status)).length
-  const visible = rows.filter(r => (tierFilter === 'all' || r.tier === tierFilter) && !(hideNoise && ['excluido', 'repetido'].includes(r.screen?.status)))
+  const igOk = r => igFilter === 'all' || (igFilter === 'com' ? Boolean(r.instagram) : !r.instagram)
+  const visible = rows.filter(r => (tierFilter === 'all' || r.tier === tierFilter) && matchSiteFilter(r, siteFilter) && igOk(r) && !(hideNoise && ['excluido', 'repetido'].includes(r.screen?.status)))
 
   const resetResults = (list, src) => {
-    setResults(list); setResultSource(src); setEnriched({}); setTierFilter('all'); setConfirmCall(false)
+    setResults(list); setResultSource(src); setEnriched({}); setTierFilter('all'); setSiteFilter('all'); setIgFilter('all'); setConfirmCall(false)
     setScreens({}); setWa({}); setDiag({}); setOpenDiag(null)
     setSel(new Set(list.filter(selectable).map(p => p.key)))
   }
@@ -337,20 +361,52 @@ export const Prospecting = () => {
   }
 
   // Enriquecimento: só quem tem site ou CNPJ e ainda não foi visitado; 20 por vez.
-  const enrichAll = async () => {
-    if (isDemoMode) { setNotice('Modo demo: o enriquecimento roda na sua conta.'); return }
-    const todo = rows.filter(r => !enriched[r.key] && (r.website || r.cnpj)).map(r => ({ key: r.key, website: r.website, cnpj: r.cnpj }))
-    if (!todo.length) { setNotice('Nenhum lead com site ou CNPJ para enriquecer.'); return }
+  // auto=true: roda sozinho ao chegar a busca; procura o Instagram pelo nome só dos AUTO_SOCIAL melhores
+  // (cada um gasta 1 busca na web do mês). O botão procura o dos demais.
+  const enrichAll = async ({ auto = false } = {}) => {
+    if (isDemoMode) { if (!auto) setNotice('Modo demo: o enriquecimento roda na sua conta.'); return }
+    if (enrichBusy.current) return
+    let budget = auto ? AUTO_SOCIAL : Infinity
+    const todo = rows.filter(needsEnrich).map(r => {
+      const social = wantsSocial(r) && budget-- > 0
+      const pending = (!enriched[r.key] && Boolean(r.website || r.siteGuess || r.cnpj)) || (Boolean(r.siteGuess) && !r.siteChecked)
+      // Sem site conhecido, visita o domínio do e-mail comercial para confirmar se há site.
+      return (social || pending) && { key: r.key, website: r.website || r.siteGuess || '', cnpj: r.cnpj, name: r.name, city: r.city || r.company?.cidade || '', social }
+    }).filter(Boolean)
+    if (!todo.length) { if (!auto) setNotice('Esses leads já foram enriquecidos.'); return }
+    const sent = new Map(todo.map(t => [t.key, t]))
+    enrichBusy.current = true
     setErr(''); setEnriching({ done: 0, total: todo.length })
     for (let i = 0; i < todo.length; i += 20) {
       try {
-        const { data } = await api.post('/prospecting/enrich', { leads: todo.slice(i, i + 20) }, { timeout: 120000 })
-        setEnriched(m => { const n = { ...m }; for (const r of data.results || []) n[r.key] = r; return n })
+        const { data } = await api.post('/prospecting/enrich', { leads: todo.slice(i, i + 20) }, { timeout: 180000 })
+        setEnriched(m => {
+          const n = { ...m }
+          for (const r of data.results || []) {
+            const prev = n[r.key] || {}
+            const merged = { ...prev }
+            for (const [k, v] of Object.entries(r)) if (v != null && v !== '' && !(Array.isArray(v) && !v.length)) merged[k] = v
+            n[r.key] = { ...merged, error: r.error || null, tried: sent.get(r.key)?.website || '', socialTried: Boolean(prev.socialTried || sent.get(r.key)?.social) }
+          }
+          return n
+        })
+        if (data.webSearchesLeft != null && data.webSearchesLeft <= 50 && todo.slice(i, i + 20).some(t => t.social)) {
+          setNotice(`As buscas grátis de redes sociais deste mês estão no fim (${data.webSearchesLeft} restantes, reservadas para o LinkedIn). Site e CNPJ continuam sendo lidos.`)
+        }
       } catch (e) { setErr(errMsg(e)); break }
       setEnriching({ done: Math.min(i + 20, todo.length), total: todo.length })
     }
+    enrichBusy.current = false
     setEnriching(null)
   }
+  // Chegou resultado novo (busca, lista ou "carregar mais"): enriquece sozinho.
+  const resultsLen = results?.length || 0
+  useEffect(() => {
+    if (!resultsLen || isDemoMode || source === 'instagram' || source === 'linkedin') return
+    const t = setTimeout(() => enrichAll({ auto: true }), 400)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [results, resultsLen])
   // Depois do enriquecimento surgem CNPJ e domínio: confere de novo contra CRM/exclusões.
   const enrichedCount = Object.keys(enriched).length
   useEffect(() => {
@@ -486,12 +542,13 @@ export const Prospecting = () => {
     phone: rows.filter(r => r.phone || r.whatsapp).length,
     email: rows.filter(r => r.email).length,
     instagram: rows.filter(r => r.instagram).length,
+    noSite: rows.filter(r => r.site === 'nao').length,
     tierA: rows.filter(r => r.tier === 'A').length,
     fresh: rows.filter(r => !blocked(r)).length,
     wa: rows.filter(r => r.hasWhatsapp === true).length,
   }
   const canCheck = !checking && (chosen.length ? chosen : visible.filter(selectable)).some(p => wa[p.key] === undefined)
-  const canEnrich = rows.some(r => !enriched[r.key] && (r.website || r.cnpj))
+  const canEnrich = rows.some(needsEnrich)
   // Diagnóstico: os selecionados, ou os melhores da lista que ainda não foram analisados.
   const diagTargets = (chosen.length ? chosen : visible.filter(p => !blocked(p))).filter(p => !diag[p.key]).slice(0, DIAG_MAX)
 
@@ -650,7 +707,7 @@ export const Prospecting = () => {
           <div className="rf-cards" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 120px), 1fr))', gap: 10, marginBottom: 16 }}>
             {[
               ['Encontrados', stats.total, '#94A3B8', Building2], ['Novos', stats.fresh, '#FF6B35', Sparkles], ['Com telefone', stats.phone, '#22C55E', PhoneCall],
-              ['WhatsApp ok', stats.wa, '#25D366', ShieldCheck], ['Com e-mail', stats.email, '#38BDF8', Mail], ['Com Instagram', stats.instagram, '#E1306C', Instagram], ['Tier A', stats.tierA, TIER_COLORS.A, Target],
+              ['WhatsApp ok', stats.wa, '#25D366', ShieldCheck], ['Com e-mail', stats.email, '#38BDF8', Mail], ['Com Instagram', stats.instagram, '#E1306C', Instagram], ['Sem site', stats.noSite, '#F59E0B', Globe], ['Tier A', stats.tierA, TIER_COLORS.A, Target],
             ].map(([l, v, c, Icon]) => (
               <div key={l} style={{ background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 12, padding: '10px 12px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--ink-3)' }}><Icon size={12} color={c} /> {l}</div>
@@ -662,9 +719,11 @@ export const Prospecting = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
             <h3 className="rf-section-title">{resultSource === 'lista' ? 'Leads da lista' : resultSource === 'cnpj' ? 'Empresas da base CNPJ' : 'Empresas encontradas'}</h3>
             <Segmented label="Filtrar por Tier" size="sm" accent="#22C55E" options={[['all', 'Todos'], ['A', `Tier A`], ['B', 'Tier B'], ['C', 'Tier C']]} value={tierFilter} onChange={setTierFilter} />
+            <Segmented label="Filtrar por site" size="sm" accent="#F59E0B" options={SITE_FILTERS} value={siteFilter} onChange={setSiteFilter} />
+            <Segmented label="Filtrar por Instagram" size="sm" accent="#E1306C" options={[['all', 'Todos'], ['com', 'Com Instagram'], ['sem', 'Sem Instagram']]} value={igFilter} onChange={setIgFilter} />
             <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button type="button" onClick={enrichAll} disabled={!!enriching || !canEnrich}
-                title="Visita o site de cada empresa e consulta o CNPJ em fonte pública para achar e-mail, Instagram, WhatsApp e sócios"
+              <button type="button" onClick={() => enrichAll()} disabled={!!enriching || !canEnrich}
+                title="Roda sozinho a cada busca. Visita o site, consulta o CNPJ e procura o Instagram, Facebook e LinkedIn pelo nome da empresa (os 20 melhores na hora; o botão procura os demais)"
                 style={{ ...btn('linear-gradient(135deg, #38BDF8, #7C3AED)'), opacity: enriching || !canEnrich ? 0.55 : 1 }}>
                 {enriching ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
                 {enriching ? `Enriquecendo ${enriching.done}/${enriching.total}…` : canEnrich ? 'Enriquecer contatos (grátis)' : Object.keys(enriched).length ? 'Contatos enriquecidos' : 'Nenhum site para enriquecer'}
@@ -759,12 +818,18 @@ export const Prospecting = () => {
                           </td>
                           <td style={td}>
                             <div style={{ display: 'flex', gap: 4 }}>
-                              <ContactIcon Icon={Globe} label="Site" color="#94A3B8" href={p.website ? (p.website.startsWith('http') ? p.website : `https://${p.website}`) : null} />
+                              <ContactIcon Icon={Globe} label={p.site === 'provavel' ? `Site provável (domínio do e-mail): ${p.siteGuess}` : 'Site'} color={p.site === 'provavel' ? '#F59E0B' : '#94A3B8'}
+                                href={p.website ? (p.website.startsWith('http') ? p.website : `https://${p.website}`) : p.site === 'provavel' ? `https://${p.siteGuess}` : null} />
                               <ContactIcon Icon={Mail} label="E-mail" color="#38BDF8" text={p.email} href={p.email ? `mailto:${p.email}` : null} />
                               <ContactIcon Icon={Instagram} label="Instagram" color="#E1306C" href={p.instagram || null} />
                               <ContactIcon Icon={MessageCircle} label="WhatsApp" color="#22C55E" href={p.whatsapp ? `https://wa.me/${p.whatsapp}` : null} />
                               {(p.linkedin || p.facebook) && <ContactIcon Icon={p.linkedin ? Linkedin : Facebook} label={p.linkedin ? 'LinkedIn' : 'Facebook'} color="#3B82F6" href={p.linkedin || p.facebook} />}
                             </div>
+                            {(p.site === 'nao' || (p.socialChecked && !p.instagram)) && (
+                              <div style={{ fontSize: 10.5, color: '#F59E0B', marginTop: 3 }}>{[p.site === 'nao' && 'sem site', p.socialChecked && !p.instagram && 'sem Instagram'].filter(Boolean).join(' · ')}</div>
+                            )}
+                            {!p.instagram && !p.socialChecked && p.enrichedAt === false && enriching && <div style={{ fontSize: 10.5, color: 'var(--ink-4)', marginTop: 3 }}>procurando redes…</div>}
+                            {p.site === 'provavel' && <div style={{ fontSize: 10.5, color: '#F59E0B', marginTop: 3 }} title="Domínio do e-mail comercial; clique em Enriquecer para confirmar">site provável · {p.siteGuess}</div>}
                             {p.enrichError && <div style={{ fontSize: 10.5, color: 'var(--ink-4)', marginTop: 3 }}>site: {p.enrichError}</div>}
                           </td>
                           <td style={{ ...td, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{p.phoneDisplay || p.phone || (p.whatsapp ? `+${p.whatsapp}` : '—')}</td>

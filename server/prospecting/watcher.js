@@ -70,6 +70,25 @@ async function existingKeys(userId, keys) {
   return set
 }
 
+// Antes de salvar: site (o do e-mail comercial, se for da empresa), CNPJ e redes pelo nome.
+// Os SOCIAL_MAX primeiros (melhores) gastam 1 busca na web cada. Falha aqui não impede salvar.
+const SOCIAL_MAX = 20
+async function addSocials(picked, deps = {}) {
+  try {
+    const enrich = deps.enrich || require('./enrich')
+    const { guessSite } = await import('../../src/lib/site.js')
+    const items = picked.map((l, i) => ({ key: String(i), website: l.website || guessSite(l) || '', cnpj: l.cnpj || '', name: l.name || '', city: l.city || l.company?.cidade || '', social: i < SOCIAL_MAX }))
+    const out = await enrich.enrichMany(items, 3)
+    for (const r of out || []) {
+      const l = picked[Number(r.key)]
+      if (!l) continue
+      for (const k of ['instagram', 'facebook', 'linkedin', 'whatsapp']) if (!l[k] && r[k]) l[k] = r[k]
+      if (!l.website && (r.site || r.foundSite)) l.website = r.site || r.foundSite
+      if (!l.email && r.emails?.[0]) l.email = r.emails[0]
+    }
+  } catch (e) { console.warn('[pino] redes/site não lidos:', e.message) }
+}
+
 // Roda uma busca automática. Devolve { found, tierA }.
 async function runWatch(w, deps = {}) {
   const cnpj = deps.cnpj || require('../cnpj')
@@ -98,6 +117,7 @@ async function runWatch(w, deps = {}) {
     if (!out.hasMore) break
   }
 
+  if (picked.length) await addSocials(picked, deps)
   if (picked.length) await saved.saveLeads(w.user_id, picked, { source: 'cnpj', status: 'novo', searchLabel: `Pino · ${w.name}` })
   return { found: picked.length, tierA: picked.filter(l => l.tier === 'A').length }
 }

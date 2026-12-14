@@ -163,10 +163,24 @@ function findCnaes(db, text, limit = 15) {
     const digits = t.replace(/\D/g, '')
     return db.prepare("select code, name, total from cnaes where cast(code as text) like ? order by total desc limit ?").all(`${digits}%`, limit)
   }
-  const words = t.split(' ').filter(w => w.length >= 3).slice(0, 4)
-  if (!words.length) return []
-  return db.prepare(`select code, name, total from cnaes where ${words.map(() => 'name_fold like ?').join(' and ')} order by total desc limit ?`)
-    .all(...words.map(w => `%${w}%`), limit)
+  // 1) Nome popular → CNAE ("corretor de imóveis", "dentista", "barbearia").
+  const A = require('./aliases')
+  const codes = A.aliasCodes(t).slice(0, limit)
+  const byAlias = codes.length
+    ? db.prepare(`select code, name, total from cnaes where code in (${codes.map(() => '?').join(',')})`).all(...codes)
+      .sort((a, b) => codes.indexOf(a.code) - codes.indexOf(b.code))
+    : []
+  // 2) Palavras do nome oficial, pela raiz ("corretor" acha "corretagem"; "de/para" não contam).
+  const words = A.norm(t).split(' ').filter(w => w.length >= 3).slice(0, 4)
+  let byText = []
+  if (words.length) {
+    const q = (list) => db.prepare(`select code, name, total from cnaes where ${list.map(() => 'name_fold like ?').join(' and ')} order by total desc limit ?`)
+      .all(...list.map(w => `%${w}%`), limit)
+    byText = q(words.map(A.stem))
+    if (!byText.length && words.length > 1) byText = q([A.stem(words.reduce((a, b) => (b.length > a.length ? b : a)))]) // a palavra mais forte sozinha
+  }
+  const seen = new Set()
+  return [...byAlias, ...byText].filter(r => !seen.has(r.code) && seen.add(r.code)).slice(0, limit)
 }
 
 function findCidades(db, text, uf, limit = 15) {
