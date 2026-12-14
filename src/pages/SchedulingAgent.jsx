@@ -11,6 +11,7 @@ import { useUndoToast } from '@components/UndoToast'
 import api from '@services/api'
 import { useAuth } from '@context/AuthContext'
 import AgentTemplates from '@components/Agents/AgentTemplates'
+import HandoffSettings from '@components/Agents/HandoffSettings'
 import { GUIDE_PLACEHOLDER } from '@constants/agentTemplates'
 
 const F = "'DM Sans', sans-serif"
@@ -22,7 +23,7 @@ const STATUS = {
 }
 const TOOL_LABEL = {
   ver_horarios_livres: 'consultou a agenda', marcar_horario: 'marcou o horário', enviar_localizacao: 'enviou a localização',
-  meus_agendamentos: 'listou os horários da cliente', confirmar_presenca: 'confirmou a presença', chamar_atendente: 'chamou a equipe',
+  meus_agendamentos: 'listou os horários da cliente', confirmar_presenca: 'confirmou a presença', chamar_atendente: 'chamou a equipe', avisar_equipe: 'avisou a equipe (momento de venda)',
 }
 const errMsg = (e, fb) => e?.response?.data?.error || fb
 const inputStyle = { width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 10, border: `1px solid ${C.bd}`, background: 'var(--bg)', color: C.tx, fontFamily: F, fontSize: 13.5 }
@@ -358,6 +359,7 @@ export function SchedulingAgent() {
         <Segmented label="Seções do agente de agendamento" accent={C.org} value={tab} onChange={setTab}
           options={[['config', 'Configurar'], ['test', 'Testar'], ['agenda', `Agenda (${upcoming.length})`]]} />
 
+        {tab === 'config' && <div style={{ marginBottom: 14 }}><HandoffSettings isDemoMode={isDemoMode} showToast={(m) => showToast(m)} /></div>}
         {tab === 'config' && <ConfigForm cfg={cfg} setCfg={setCfg} onSave={() => save()} saving={saving} defaultReminder={data?.defaultReminder || ''} />}
         {tab === 'test' && <TestChat isDemoMode={isDemoMode} showToast={showToast} />}
         {tab === 'agenda' && <Upcoming list={upcoming} onStatus={setStatus} />}

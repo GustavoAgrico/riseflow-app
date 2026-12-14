@@ -317,7 +317,8 @@ app.use('/api/office', require('./routes/office'))
 
 // Telegram e Meta: injetam Socket.io + a mesma cadeia IA→funis do WhatsApp.
 const incomingHandler = ({ jid, text, pushName, fromMe, userId }) =>
-  require('./schedulingAgent/agent').onIncoming({ jid, text, pushName, fromMe, userId })
+  require('./handoff').gate({ jid, text, pushName, userId })
+    .then((held) => (held ? true : require('./schedulingAgent/agent').onIncoming({ jid, text, pushName, fromMe, userId })))
     .then((booked) => (booked ? true : aiRespond({ jid, text, pushName, fromMe, userId })))
     .then((handled) => (handled ? null : handleIncomingMessage({ jid, text, pushName, fromMe, userId })))
 telegram.init({ socketIo: io, incomingHandler })
@@ -374,6 +375,7 @@ app.use('/api/approvals', auth, approvalsRoutes)
 app.use('/api/sales-pilot', auth, salesPilotRoutes)
 app.use('/api/lead-agent', auth, leadAgentRoutes)
 app.use('/api/scheduling-agent', auth, require('./routes/schedulingAgent'))
+app.use('/api/handoff', auth, require('./routes/handoff'))
 app.use('/api/voice-agent', auth, require('./routes/voiceAgent'))
 app.use('/api/comment-dm', auth, commentDmRoutes)
 app.use('/api/lgpd', auth, lgpdRoutes)
@@ -435,6 +437,7 @@ server.listen(PORT, () => {
     require('./leadAgent/agent').start()      // agente de qualificação e follow-up (ciclo de 5 min)
     require('./schedulingAgent/agent').start() // agente de agendamento: lembretes da véspera
     require('./googleCalendar').start()        // reuniões → Google Agenda (OAuth direto)
+    require('./handoff').start()               // passagem para humano: devolve conversas paradas à IA
     require('./voiceAgent/queue').start() // agente de ligação: telefonia (se instalada) + fila automática
     aiCallQueue.start()
     agentsWorker.start()

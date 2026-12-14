@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { AIService } from '@services/aiService'
 import { useAuth } from '@context/AuthContext'
 import { AiActionsPanel } from '@components/AiActionsPanel'
+import HandoffSettings from '@components/Agents/HandoffSettings'
 
 const ai = new AIService(supabase)
 
@@ -237,6 +238,8 @@ export const SmartAttendant = () => {
           <textarea rows={3} value={cfg.custom_rules} onChange={e => set('custom_rules', e.target.value)} style={{ ...S.inp, resize:'vertical' }}
             placeholder="Ex: Nunca dê desconto acima de 10%. Sempre pergunte o email." />
         </div>
+
+        <HandoffSettings isDemoMode={isDemoMode} />
 
         {/* 3 — Base de conhecimento */}
         <div style={S.card}>

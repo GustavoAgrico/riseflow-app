@@ -93,7 +93,14 @@ module.exports = function createWebhookRouter(io) {
           // funil aguardando resposta ou conversa transferida para humano.
           // Fire-and-forget: não bloqueia a resposta do webhook.
           // Agente de Agendamento (quando ligado) vem antes do Atendente IA e dos funis.
-          require('../schedulingAgent/agent').onIncoming({ jid, text, pushName, fromMe, userId, mediaUrl: m.mediaUrl || null, type: m.messageType || 'text' })
+          if (fromMe) {
+            // Você respondeu pelo celular: a IA sai dessa conversa (eco do sistema é ignorado).
+            if (userId) require('../handoff').onFromMe({ userId, jid, text }).catch((err) => console.warn('[webhook] humano:', err?.message ?? err))
+            continue
+          }
+          // Passagem para humano primeiro: pedido de pessoa / irritação nem chega à IA.
+          require('../handoff').gate({ userId, jid, text, pushName })
+            .then((held) => (held ? true : require('../schedulingAgent/agent').onIncoming({ jid, text, pushName, fromMe, userId, mediaUrl: m.mediaUrl || null, type: m.messageType || 'text' })))
             .then((booked) => (booked ? true : aiRespond({ jid, text, pushName, fromMe, userId })))
             .then((handled) => (handled ? null : handleIncomingMessage({ jid, text, pushName, fromMe, userId })))
             .catch((err) => console.error('[webhook] IA/flowEngine:', err?.message ?? err))

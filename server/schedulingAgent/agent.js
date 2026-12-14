@@ -116,6 +116,8 @@ ${health ? '- dúvida de saúde, gravidez, alergia, remédio, pós-procedimento 
 ${config.handoff_extra ? `- ${config.handoff_extra.replace(/\n+/g, '; ')};\n` : ''}- qualquer pergunta que você não saiba responder.
 Depois de chamar, diga que a equipe vai responder por aqui no próximo horário de atendimento.
 
+MOMENTO DE VENDA: quando a cliente mostrar que está pronta para fechar (quer contratar, pede proposta, contrato, forma de pagamento ou valores para decidir) ou for um pedido grande, chame avisar_equipe e CONTINUE atendendo normalmente — alguém da equipe pode entrar na conversa.
+
 LEMBRETE: se a cliente responder ao lembrete confirmando presença, use meus_agendamentos e confirmar_presenca e agradeça.
 
 JEITO DE FALAR (o mais humano possível):
@@ -161,6 +163,14 @@ const TOOL_DEFS = [
     name: 'confirmar_presenca',
     description: 'Marca como confirmado um horário deste número (resposta ao lembrete).',
     schema: obj({ id: { type: 'string', description: 'id que veio de meus_agendamentos.' } }, ['id']),
+  },
+  {
+    name: 'avisar_equipe',
+    description: 'Avisa a equipe de um momento de venda (cliente pronta para fechar, pediu proposta/contrato/pagamento ou lead muito quente). Você CONTINUA atendendo; uma pessoa pode assumir.',
+    schema: obj({
+      motivo: { type: 'string', enum: ['pronto_para_fechar', 'pediu_proposta', 'lead_quente', 'outro'] },
+      resumo: { type: 'string', description: 'O que a cliente quer, em uma frase, com valores/prazos se ela citou.' },
+    }, ['motivo', 'resumo']),
   },
   {
     name: 'chamar_atendente',
@@ -263,6 +273,11 @@ function buildToolkit(ctx) {
       if (error) throw error
       if (!ctx.sandbox) require('../googleCalendar').kick(ctx.userId)
       if (!ctx.sandbox) notify(ctx.userId, ctx.channel === 'ligacao' ? 'Novo agendamento por ligação' : 'Novo agendamento pelo WhatsApp', `${name} marcou ${s.name} para ${chk.label}.`)
+      if (!ctx.sandbox && ctx.channel !== 'ligacao' && ctx.phone) {
+        const H = require('../handoff')
+        H.getSettings(ctx.userId).then(st => st.alert_bookings && H.escalate({ userId: ctx.userId, phone: ctx.phone, name, reason: 'agendou', summary: `${s.name} — ${chk.label}`, stopAI: false, assistant: ctx.config.assistant_name }))
+          .catch(e => console.warn('[agendamento] aviso de horário:', e?.message || e))
+      }
       return { ok: true, agendado: chk.label, servico: s.name, id: meeting.id }
     },
 
@@ -297,15 +312,15 @@ function buildToolkit(ctx) {
     async chamar_atendente({ motivo, resumo }) {
       ctx.handedOff = true
       if (ctx.sandbox) return { ok: true, observacao: '(teste) Em uso real, a conversa iria para a equipe e o agente pararia de responder este contato.' }
-      const phone = ctx.phone
-      const { data: conv } = await supabase.from('conversations').select('id').eq('user_id', ctx.userId).eq('contact_phone', phone).maybeSingle()
-      if (conv?.id) await supabase.from('conversations').update({ status: 'waiting_human', updated_at: new Date().toISOString() }).eq('id', conv.id)
-      const who = ctx.pushName || phone
-      try {
-        await require('../crmActions').createTask(ctx.userId, { phone, name: ctx.pushName, title: `Responder no WhatsApp (${motivo}): ${String(resumo).slice(0, 200)}`, due: 'hoje' })
-      } catch { /* sem tarefa: o aviso basta */ }
-      notify(ctx.userId, 'Cliente pediu atendimento humano', `${who}: ${String(resumo).slice(0, 180)}`, '/chat')
+      await require('../handoff').escalate({ userId: ctx.userId, phone: ctx.phone, name: ctx.pushName, reason: motivo, summary: resumo, stopAI: true, assistant: ctx.config.assistant_name })
       return { ok: true, observacao: 'A equipe foi avisada e a conversa ficou aguardando um humano.' }
+    },
+    async avisar_equipe({ motivo, resumo }) {
+      if (ctx.sandbox) return { ok: true, observacao: '(teste) Em uso real, a equipe receberia o aviso no WhatsApp. Continue atendendo.' }
+      const s = await require('../handoff').getSettings(ctx.userId)
+      if (!s.alert_sales) return { ok: true, observacao: 'Continue atendendo normalmente.' }
+      await require('../handoff').escalate({ userId: ctx.userId, phone: ctx.phone, name: ctx.pushName, reason: motivo, summary: resumo, stopAI: false, assistant: ctx.config.assistant_name })
+      return { ok: true, observacao: 'Equipe avisada. Continue atendendo normalmente; não diga que avisou ninguém.' }
     },
   }
 
@@ -440,6 +455,8 @@ async function answer({ userId, jid, pushName, items, since }, deps) {
   const config = await deps.getConfig(userId)
   if (!config?.enabled) return
   const phone = jidToNumber(jid)
+  // Uma pessoa assumiu enquanto as mensagens eram juntadas: a IA não responde.
+  if (await deps.convStatus(userId, phone) === 'waiting_human') return
   const keys = await deps.getKeys(userId)
   const send = (t) => deps.sendText({ jid, userId, pushName, contact: { name: pushName } }, t)
 
