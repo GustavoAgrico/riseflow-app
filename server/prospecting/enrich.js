@@ -144,7 +144,12 @@ async function enrichWebsite(website) {
   const start = normalizeUrl(website)
   if (!start) return { error: 'site inválido' }
   try {
-    const home = await fetchPage(start)
+    // Domínio sem "www." (ex.: tirado do e-mail) às vezes só responde com "www.".
+    const home = await fetchPage(start).catch(async (err) => {
+      if (start.hostname.startsWith('www.')) throw err
+      const alt = new URL(start.href); alt.hostname = `www.${start.hostname}`
+      return fetchPage(alt)
+    })
     let found = extractContacts(home.html, home.finalUrl.hostname)
     // Sem e-mail na página inicial: tenta as páginas de contato mais comuns.
     for (const p of CONTACT_PATHS) {
