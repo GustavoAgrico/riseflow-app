@@ -144,6 +144,13 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
 
+## Silêncio do começo e do fim sai por padrão (v1.142)
+
+- No editor, o silêncio antes da 1ª fala e depois da última só era cortado se tivesse menos de 2,5 s
+  (era tratado como "abertura de propósito"): o vídeo começava parado. Agora sai por padrão, deixando
+  um respiro natural de 0,25 s antes da 1ª palavra e 0,4 s depois da última; só um silêncio muito
+  longo nas pontas (≥ 10 s) é tratado como cena de propósito. Clicar na pausa inverte, como antes.
+
 ## Corte de podcast (v1.141) — referências do dono em `docs/ANALISE-PODCAST-REF.md`
 
 - Novo estilo de motion **🎙️ Corte de podcast** (assistente e editor), em 5 estilos tirados das

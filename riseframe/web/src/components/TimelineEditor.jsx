@@ -568,6 +568,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   // timeline, quais cortar. Por padrão TODA pausa visível é cortada (o cliente
   // reclamou que sobrava silêncio); clicar numa pausa a preserva.
   const MIN_PAUSE = 0.22; // só mostra/oferece corte a partir daqui (mais sensível = corta mais silêncio e respiração)
+  const EDGE_LEAD = 0.25; // respiro mantido antes da 1ª palavra quando o silêncio do começo sai
+  const EDGE_TAIL = 0.4; // e depois da última
   const [keptPauses, setKeptPauses] = useState(() => new Set());
   // tosses/sons soltos nas pausas que o usuário restaurou (saem por padrão)
   const [keptNoises, setKeptNoises] = useState([]);
@@ -582,14 +584,16 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   const pauses = useMemo(() => {
     const out = [];
     if (flatWords.length) {
-      const lead = flatWords[0].start;
-      if (lead >= MIN_PAUSE) out.push({ start: 0, end: flatWords[0].start, dur: lead });
+      // silêncio antes da 1ª fala: sai deixando um respiro de 0,25 s antes da palavra
+      const lead = flatWords[0].start - EDGE_LEAD;
+      if (lead >= MIN_PAUSE) out.push({ start: 0, end: lead, dur: lead, edge: true });
       for (let i = 0; i < flatWords.length - 1; i++) {
         const gap = flatWords[i + 1].start - flatWords[i].end;
         if (gap >= MIN_PAUSE) out.push({ start: flatWords[i].end, end: flatWords[i + 1].start, dur: gap });
       }
-      const last = flatWords[flatWords.length - 1].end;
-      if (dur - last >= MIN_PAUSE) out.push({ start: last, end: dur, dur: dur - last });
+      // depois da última fala: sai deixando 0,4 s (a frase não termina seca)
+      const last = flatWords[flatWords.length - 1].end + EDGE_TAIL;
+      if (dur - last >= MIN_PAUSE) out.push({ start: last, end: dur, dur: dur - last, edge: true });
     }
     // vídeo excluído (espaço vazio com o som tirado): as pausas dali saem junto — cortar
     // uma pausa ali encurtaria o espaço; o que sobra fora do espaço continua valendo
@@ -604,10 +608,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     return res;
   }, [flatWords, dur, blanks, seqHoles, noTxRanges]);
 
-  // Silêncio longo no COMEÇO ou no FIM do vídeo (≥ 2,5 s) costuma ser imagem de propósito
-  // (abertura, cena, final): fica por padrão e o clique corta. Os outros silêncios saem
-  // por padrão e o clique mantém. (A escolha fica no mesmo conjunto, com o prefixo "cut:".)
-  const isLongEdge = (p) => (p.start <= 0.01 || p.end >= dur - 0.01) && p.dur >= 2.5;
+  // Silêncio no COMEÇO ou no FIM do vídeo sai por padrão (antes ficava a partir de 2,5 s e o
+  // vídeo começava parado, sem fala). Só um silêncio MUITO longo nas pontas (≥ 10 s) é tratado
+  // como cena de propósito (abertura, final): fica e o clique corta. Os outros saem e o clique
+  // mantém. (A escolha fica no mesmo conjunto, com o prefixo "cut:".)
+  const isLongEdge = (p) => (p.start <= 0.01 || p.end >= dur - 0.01) && p.dur >= 10;
   // Cortar as pausas sozinho? Na timeline montada (mídias arrastadas) não: o vídeo fica
   // original até a pessoa pedir (Edição automática → Cortar silêncios). No vídeo enviado
   // para editar, sim (como sempre). null = o padrão do tipo de projeto.
