@@ -4,6 +4,7 @@ import { analyzeWithClaude, analyzeWithOpenAI, analyzeWithGroq, analyzeWithRemot
 import { remoteLlm } from './llm.js';
 import { resolveNiche, NICHES } from './niche.js';
 import { withEntityMoments } from './entities.js';
+import { sceneFor, isAbstract, isSensitive, snapBrollMoments } from '../../../shared/brollAnchor.js';
 
 const log = makeLogger('analyze');
 
@@ -13,7 +14,12 @@ const STOP = new Set(
     'seu sua ou ser quando muito ha nos ja esta eu tambem so pelo pela ate isso ela entre era depois ' +
     'sem mesmo aos seus quem nas me esse eles voce vc vamos gente agora aqui hoje isso beleza entao ' +
     'então você cê pra pro tá né tipo assim coisa cara galera the a an and or of to in is it for on with this that you we they i ' +
-    'porque como onde então cada toda todo todos todas mesmo ainda outra outro sobre')
+    'porque como onde então cada toda todo todos todas mesmo ainda outra outro sobre ' +
+    // inglês (cortes de podcast em inglês): ligação e verbos que não ilustram nada
+    'because really always never about would could should might wanna gonna gotta just like know think thing things ' +
+    'right okay alright yeah well actually maybe there their them then than when what which while where who whom ' +
+    'have having been being does doing done make made get got give given going played play different every single ' +
+    'better best much many more most very some something someone anything nothing into from your yours mine ours')
     .split(/\s+/),
 );
 
@@ -166,8 +172,12 @@ function candidateTerms(seg, themeTerms = []) {
   // Prioriza os termos que TAMBÉM são tema do vídeo (mais relevantes), depois os
   // mais longos/específicos. NÃO adiciona temas que não foram ditos neste trecho —
   // isso evitava B-roll fora de contexto (imagem do tema num trecho genérico).
-  uniq.sort((a, b) => ((themeTerms.includes(b) ? 1 : 0) - (themeTerms.includes(a) ? 1 : 0)) || b.length - a.length);
-  return uniq;
+  // Palavra que vira uma CENA filmável ("tempo" → relógio, "cair" → gráfico caindo) vem antes:
+  // é o que mostra o sentido da fala. Abstrata sem cena ("princípio", "felicidade") sai — trazia
+  // imagem aleatória.
+  const scene = (w) => (sceneFor(w) ? 1 : 0);
+  return uniq.filter((w) => !isAbstract(w) || themeTerms.includes(w))
+    .sort((a, b) => scene(b) - scene(a) || ((themeTerms.includes(b) ? 1 : 0) - (themeTerms.includes(a) ? 1 : 0)) || b.length - a.length);
 }
 
 /** Forma de verbo (gerúndio, passado, imperfeito) ou advérbio em -mente: não ilustra nada. */
@@ -251,7 +261,9 @@ export function pickBrollMoments(segments, themes, duration, opts = {}) {
     // RELEVÂNCIA: só usa termos que casam com o CONTEXTO — um tema do vídeo ou uma
     // palavra específica (>=5 letras). Palavra genérica solta é ignorada (melhor
     // ficar sem B-roll do que colocar uma imagem fora de contexto).
-    const relevant = cands.filter((c) => themeTerms.includes(c) || c.length >= 5);
+    const relevant = cands.filter((c) => sceneFor(c) || themeTerms.includes(c) || c.length >= 5);
+    // relato sensível (morte, suicídio, abuso): sem imagem por cima — o rosto é o que importa
+    if (isSensitive(seg.text || (seg.words || []).map((w) => w.word).join(' '))) continue;
     let query = null;
     let kw = null;
 
@@ -260,8 +272,13 @@ export function pickBrollMoments(segments, themes, duration, opts = {}) {
     // de luz) e verbo não vira busca ("vivendo", "mostrou"). O assunto da frase primeiro:
     // palavra com complemento, tema do vídeo; adjetivo ("assustadores") por último.
     const ptQuery = () => {
-      const ranked = relevant.filter((c) => !isVerbish(c) && !NUMBER_WORDS.test(c)).map((c, idx) => {
-        const q = contextQuery(seg, c);
+      const ranked = relevant.filter((c) => (sceneFor(c) || !isVerbish(c)) && !NUMBER_WORDS.test(c)).map((c, idx) => {
+        const q0 = contextQuery(seg, c);
+        // cena filmável só quando a palavra não tem complemento na frase nem é tema do vídeo
+        // ("apagão de mão de obra" diz mais que a cena genérica de "Brasil")
+        const sc = q0.toLowerCase() === c.toLowerCase() ? sceneFor(c, 'pt') : null;
+        if (sc) return { c, q: sc, score: (themeTerms.includes(c) ? 2.5 : 1.5) - idx * 0.01 };
+        const q = q0;
         const score = (q.toLowerCase() !== c.toLowerCase() ? 3 : 0) + (themeTerms.includes(c) ? 2 : 0) - (isAdjectiveish(c) ? 2 : 0) - idx * 0.01;
         return { c, q, score };
       }).sort((a, b) => b.score - a.score);
@@ -272,8 +289,10 @@ export function pickBrollMoments(segments, themes, duration, opts = {}) {
     // Pexels: banco indexado em inglês → traduz (mini-dicionário) e casa com o nicho.
     const enQuery = () => {
       for (const c of relevant) {
-        if (!isTranslatable(c)) continue;
-        const q = (niche ? `${niche.core} ${translateQuery(c)}` : translateQuery(c)).trim();
+        // cena filmável conhecida: a busca é a cena (sem o nicho na frente, que a desviava)
+        const sc = sceneFor(c, 'en');
+        if (!sc && !isTranslatable(c)) continue;
+        const q = sc || (niche ? `${niche.core} ${translateQuery(c)}` : translateQuery(c)).trim();
         if (!usedQueries.has(nq(q))) { query = q; kw = c; return; }
       }
     };
@@ -301,6 +320,23 @@ export function pickBrollMoments(segments, themes, duration, opts = {}) {
     if (moments.length >= maxCount) break;
   }
   return moments;
+}
+
+/** Texto falado durante um momento (para saber se é relato sensível). */
+function spokenIn(segments, m) {
+  // a frase de antes e a de depois também contam: "the lowest moment… wanting to end it"
+  return (segments || []).flatMap((s) => s.words || []).filter((w) => !w.removed && w.end > m.start - 5 && w.start < m.end + 5).map((w) => w.word).join(' ');
+}
+
+/**
+ * B-roll na hora certa: cada imagem entra na palavra que ilustra e sai antes da próxima ideia;
+ * relato sensível fica sem imagem; sem sobreposição. Exportado para teste.
+ */
+export function alignToSpeech(moments, segments, duration) {
+  const out = snapBrollMoments(moments, segments, { duration, textAt: (m) => spokenIn(segments, m) });
+  const moved = out.filter((m) => m.anchored).length;
+  if (moved) log.info(`B-roll: ${moved} imagem(ns) encaixada(s) na palavra falada`);
+  return out;
 }
 
 /**
@@ -343,6 +379,7 @@ export async function analyze(transcript, meta, options) {
       if (llm?.brollMoments?.length) {
         // nomes que a IA deixou passar (marcas da lista, nomes compostos) também entram
         llm.brollMoments = withEntityMoments(llm.brollMoments, transcript.segments, { duration: meta.duration, max: options.brollMax ?? 6 });
+        llm.brollMoments = alignToSpeech(llm.brollMoments, transcript.segments, meta.duration);
         log.ok(`análise por IA (${provider}): ${llm.brollMoments.length} momentos${llm.topic ? ` · assunto: ${llm.topic}` : ''}${niche ? ` · nicho ${niche.id}` : ''}`);
         return { provider, themes: llm.themes?.length ? llm.themes : themes, brollMoments: llm.brollMoments, niche: niche?.id || null, topic: llm.topic || null };
       }
@@ -352,7 +389,7 @@ export async function analyze(transcript, meta, options) {
   }
 
   const brollMoments = options.broll
-    ? withEntityMoments(pickBrollMoments(transcript.segments, themes, meta.duration, { ...options, niche }), transcript.segments, { duration: meta.duration, max: options.brollMax ?? 6 })
+    ? alignToSpeech(withEntityMoments(pickBrollMoments(transcript.segments, themes, meta.duration, { ...options, niche }), transcript.segments, { duration: meta.duration, max: options.brollMax ?? 6 }), transcript.segments, meta.duration)
     : [];
   return { provider: 'heuristic', themes, brollMoments, niche: niche?.id || null };
 }

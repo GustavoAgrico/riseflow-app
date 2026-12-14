@@ -8,6 +8,7 @@ import CaptionPreview from './CaptionPreview.jsx';
 import CaptionGallery, { presetPatch, currentPreset, CAPTION_PRESETS } from './CaptionGallery.jsx';
 import CostLine from './CostLine.jsx';
 import { KINETIC_THEMES } from '../../../shared/kinetic.js';
+import { PODCAST_STYLES } from '../../../shared/podcastCut.js';
 import { SOUNDTRACK_STYLES } from '../../../shared/soundtrack.js';
 import { MUSIC_MOODS } from '../../../shared/freeMusic.js';
 import { drawExplainer, EXPLAINER_FONT_FILES, previewScene } from '../../../shared/motionEngine.js';
@@ -57,6 +58,27 @@ function drawDesignThumb(ctx, W, H) {
   ctx.fillText('Cada cena vira', W / 2, H * 0.74);
   ctx.fillStyle = '#B9A6FF';
   ctx.fillText('a próxima.', W / 2, H * 0.74 + 13);
+}
+/** Miniatura do Corte de podcast: pessoa no microfone, legenda com palavra vermelha e seta. */
+function drawPodcastThumb(ctx, W, H) {
+  const g = ctx.createRadialGradient(W * 0.5, H * 0.32, 4, W * 0.5, H * 0.4, H * 0.7);
+  g.addColorStop(0, '#3b1d22'); g.addColorStop(1, '#0a0a0c');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#5a4844';
+  ctx.beginPath(); ctx.ellipse(W * 0.46, H * 0.3, W * 0.15, H * 0.1, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(W * 0.46, H * 0.68, W * 0.36, H * 0.24, 0, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = '#1c1c1f';
+  ctx.fillRect(W * 0.7, H * 0.36, W * 0.1, H * 0.16);
+  ctx.textAlign = 'center';
+  ctx.font = 'italic 600 10px "Playfair Display", serif';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText('não é sobre', W / 2, H * 0.64);
+  ctx.font = '900 15px Poppins, sans-serif';
+  ctx.fillStyle = '#E5262A';
+  ctx.fillText('QUALIDADE', W / 2, H * 0.64 + 16);
+  ctx.font = '900 22px Poppins, sans-serif';
+  ctx.fillStyle = '#2ED47A';
+  ctx.fillText('↑', W * 0.82, H * 0.2);
 }
 /** Miniatura do estilo Criador: pessoa no escuro, palavra limão com brilho, risco e anel. */
 function drawCreatorThumb(ctx, W, H) {
@@ -128,6 +150,31 @@ function StabilizePick({ options, set }) {
   );
 }
 
+/** Corte de podcast: os 5 estilos tirados das referências (legenda, câmera, gráficos e som). */
+function PodcastStylePick({ options, set }) {
+  const cur = PODCAST_STYLES[options.podcastStyle] ? options.podcastStyle : 'dinamico';
+  const choose = (id) => {
+    const st = PODCAST_STYLES[id];
+    // a legenda e a trilha do estilo entram já (a prévia mostra); dá para trocar depois
+    set({ podcastStyle: id, captionTemplate: st.caption.captionTemplate, captionColor: st.caption.captionColor || 'white',
+      captionFont: st.caption.captionFont || 'auto', captionPosition: st.caption.captionPosition || 'auto', soundtrack: st.soundtrack || '' });
+  };
+  return (
+    <div data-podcast-pick style={{ display: 'grid', gap: 8 }}>
+      <div style={{ fontSize: 11, color: C.faint, fontWeight: 700, letterSpacing: 0.8 }}>ESTILO DO CORTE DE PODCAST</div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {Object.entries(PODCAST_STYLES).map(([id, st]) => (
+          <button key={id} type="button" data-podcast-style={id} onClick={() => choose(id)} title={st.hint} style={pickChip(cur === id)}>{st.label}</button>
+        ))}
+      </div>
+      <div style={{ fontSize: 11, color: C.faint, lineHeight: 1.4 }}>{PODCAST_STYLES[cur].hint}</div>
+      <input data-podcast-cta value={options.podcastCta || ''} maxLength={60} onChange={(e) => set({ podcastCta: e.target.value })}
+        placeholder="Chamada na tela final (opcional): ex. Siga para mais cortes"
+        style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 9, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.04)', color: C.text, fontFamily: 'inherit', fontSize: 12.5 }} />
+    </div>
+  );
+}
+
 function MotionStyleThumb({ style, selected, onClick, label }) {
   const ref = React.useRef(null);
   const [ready, setReady] = React.useState(false);
@@ -145,9 +192,9 @@ function MotionStyleThumb({ style, selected, onClick, label }) {
     const H = 192;
     c.width = W;
     c.height = H;
-    if (style === 'criador' || style === 'design') {
+    if (style === 'criador' || style === 'design' || style === 'podcast') {
       const ctx = c.getContext('2d');
-      if (style === 'design') drawDesignThumb(ctx, W, H); else drawCreatorThumb(ctx, W, H);
+      if (style === 'design') drawDesignThumb(ctx, W, H); else if (style === 'podcast') drawPodcastThumb(ctx, W, H); else drawCreatorThumb(ctx, W, H);
       _thumbCache.set(key, ctx.getImageData(0, 0, W, H));
       return;
     }
@@ -543,6 +590,7 @@ export default function CreateWizard({
                               ))}
                             </div>
                           </div>
+                          {options.kineticTheme === 'podcast' && <PodcastStylePick options={options} set={set} />}
                           <div style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>O estilo controla cores, fontes e layout do motion. Você pode trocar depois no editor.</div>
                         </div>
                       )}

@@ -32,9 +32,10 @@ ${niche
 Antes de escolher, entenda o ASSUNTO CENTRAL do vídeo (sobre o que a pessoa está falando, para quem e com qual objetivo). Toda imagem precisa deixar CLARO esse assunto para quem assiste sem som: mostre a cena concreta do que está sendo dito naquele trecho, dentro do contexto do assunto central (ex.: num vídeo sobre cobrar resultados da equipe, "metas" vira "gestor revisando metas com a equipe em reunião", e não "alvo com flecha"). Evite imagens genéricas, abstratas, de ícones ou de texto, e nada que contradiga o que está sendo dito.
 NOMES CITADOS VÊM PRIMEIRO: sempre que a fala citar pelo nome uma MARCA/empresa/produto (Apple, Nike, iPhone, Coca-Cola, Nubank), uma PESSOA (Elon Musk, Steve Jobs, Neymar), um LUGAR (São Paulo, Paris, Times Square), uma obra, evento ou qualquer coisa específica, o momento em que ela é citada DEVE mostrar exatamente isso: devolva "entity" com o nome oficial (ex.: "Apple") e "kind" ("brand" para marca/empresa/produto, "person", "place" ou "other"). Nesses momentos a "query" é o próprio nome — marca: "<nome> logo" (ex.: "Apple logo", "Nike logo"); pessoa/lugar/outro: o nome (ex.: "Elon Musk", "Torre Eiffel") — nunca uma cena genérica. Cada nome entra uma vez (na primeira vez que é citado).
 Escolha até ${maxCount} momentos onde inserir imagens de apoio, distribuídos ao longo do vídeo INTEIRO (evite a introdução e escolha trechos em que a fala cita algo que dá para mostrar). IMPORTANTE: cada "query" deve ser DIFERENTE das demais — nunca repita o mesmo termo de busca, para não repetir imagens ao longo do vídeo.
-Para cada momento devolva: "start" (segundo de início, número), "end" (fim, número, 1.5–4s após o start) e ${queryRule} (nos momentos de nome, a query segue a regra dos NOMES acima), mais "entity" e "kind" quando for um nome citado.
+COERÊNCIA COM A FALA (o mais importante): a imagem mostra o SENTIDO DA FRASE INTEIRA naquele contexto, não a palavra solta (numa fala sobre memória, "guardar aquele momento" é "pessoa olhando fotos antigas", não um cofre; "isso vai cair" numa fala sobre moeda é "gráfico caindo", não uma pessoa caindo). Ideia abstrata vira uma cena concreta que quem assiste sem som entende. Se o trecho não tem nada que dê para mostrar com coerência, NÃO escolha esse trecho — melhor sem imagem do que uma imagem fora de contexto. Nunca ponha imagem por cima de relato pessoal sensível (morte, suicídio, abuso, doença grave, luto): ali o rosto da pessoa é o que importa.
+Para cada momento devolva: "anchor" (a palavra ou expressão EXATA da transcrição, como foi dita, que a imagem ilustra — a imagem entra no instante em que ela é falada), "start" (segundo de início, número), "end" (fim, número, 1.5–4s após o start) e ${queryRule} (nos momentos de nome, a query segue a regra dos NOMES acima), mais "entity" e "kind" quando for um nome citado.
 Também devolva "topic" (o assunto central em uma frase curta, em português), "niche" (o nicho em 1-2 palavras, em português) e "themes": 3–6 temas centrais.
-Responda APENAS com JSON no formato: {"topic":"...","niche":"...","themes":["..."],"brollMoments":[{"start":0,"end":0,"query":"..."},{"start":0,"end":0,"query":"Apple logo","entity":"Apple","kind":"brand"}]}`;
+Responda APENAS com JSON no formato: {"topic":"...","niche":"...","themes":["..."],"brollMoments":[{"anchor":"...","start":0,"end":0,"query":"..."},{"anchor":"Apple","start":0,"end":0,"query":"Apple logo","entity":"Apple","kind":"brand"}]}`;
 };
 
 function parseJson(text) {
@@ -53,7 +54,9 @@ function normalize(data, duration, maxCount) {
     .map((m) => {
       const entity = String(m.entity || '').trim().slice(0, 60);
       const kind = ['brand', 'person', 'place', 'other'].includes(m.kind) ? m.kind : 'other';
+      const anchor = String(m.anchor || '').trim().slice(0, 60);
       return {
+        ...(anchor ? { anchor } : {}),
         start: Math.max(0, Number(m.start) || 0),
         end: Math.min(duration, Number(m.end) || (Number(m.start) || 0) + 3),
         query: String(m.query || m.q || '').trim() || (entity ? entityQuery(entity, kind) : ''),

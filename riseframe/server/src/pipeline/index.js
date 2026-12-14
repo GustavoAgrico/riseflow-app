@@ -41,6 +41,7 @@ import { explainerPlan, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import { explainerLayers } from './motionRender.js';
 import { vslPlan, vslProofMedia, brollOutsideVsl } from '../../../shared/vslPlan.js';
 import { designPlan } from '../../../shared/designMotion.js';
+import { podcastPlan, applyEmphasis } from '../../../shared/podcastCut.js';
 import { creatorPlan } from '../../../shared/creatorMotion.js';
 import { SOUNDTRACK_STYLES, soundtrackPlan, renderSoundtrack, wavBytes } from '../../../shared/soundtrack.js';
 import { isFreeMusicChoice, musicCredit, musicHitSfx } from '../../../shared/freeMusic.js';
@@ -157,7 +158,8 @@ function buildPlan(mode, options) {
   } else {
     const hasRemoval = options.cutSilence !== false || options.autoClean === true || options.editNotes === true || mode === 'render' || Number(options.shortTarget) > 0;
     // estilo Criador (câmera e efeitos de vídeo vêm do plano) e trilha original gerada
-    const creatorAuto = options.kinetic === true && options.kineticTheme === 'criador' && mode !== 'render';
+    // (Motion Design e Corte de podcast também mexem na câmera: a etapa de zoom precisa estar ligada)
+    const creatorAuto = options.kinetic === true && ['criador', 'design', 'podcast'].includes(options.kineticTheme) && mode !== 'render';
     const autoSoundtrack = (Object.hasOwn(SOUNDTRACK_STYLES, options.soundtrack || '') || isFreeMusicChoice(options.soundtrack)) && mode !== 'render';
     all = [
       { key: 'probe', label: 'Sondando o vídeo', weight: 2, enabled: true },
@@ -752,6 +754,21 @@ export async function runPipeline(job, onUpdate = () => {}) {
       if (plan.keys.length && !(Array.isArray(options.transformKeys) && options.transformKeys.length)) options.transformKeys = plan.keys;
       if (plan.fx.length) options.fxMoments = [...(options.fxMoments || []), ...plan.fx];
       soundHits.push(...plan.hits);
+    } else if (options.kineticTheme === 'podcast') {
+      // Corte de podcast (referências do dono): câmeras no fim da frase, legenda com sentido,
+      // gráficos na palavra, transições e sons do estilo — camadas normais do editor
+      const sameFrame = Math.abs((meta.width || W) / (meta.height || H) - W / H) < 0.02;
+      const s = sameFrame ? await averageSubjectCenter(input).catch(() => null) : null;
+      const pc = podcastPlan({ segments: transcript.segments, dur: meta.duration, style: options.podcastStyle, aspect: W / H, face: s?.face || null, available: new Set(Object.keys(SFX_LIBRARY)), cta: options.podcastCta });
+      if (pc.keys.length && !(Array.isArray(options.transformKeys) && options.transformKeys.length)) options.transformKeys = pc.keys;
+      if (pc.fx.length) options.fxMoments = [...(options.fxMoments || []), ...pc.fx];
+      if (pc.layers.length) options.textLayers = cleanTextLayers([...(options.textLayers || []), ...pc.layers], Object.keys(CAPTION_FONTS), 400);
+      if (pc.sfx.length) options.sfxMoments = [...(options.sfxMoments || []), ...pc.sfx];
+      transcript = { ...transcript, segments: applyEmphasis(transcript.segments, pc.emphasis) };
+      soundHits.push(...pc.hits);
+      report.podcast = pc.report;
+      log.info(`corte de podcast (${pc.style}): ${pc.shots.length} planos, gancho ${pc.report.hook}, arco ${pc.report.arc}, fim ${pc.report.ending}${pc.report.graphics.length ? `, gráficos: ${pc.report.graphics.join(', ')}` : ''}`);
+      plan = { scenes: [], layers: [], sfx: [], elements: [] };
     } else if (options.kineticTheme === 'design') {
       // Motion Design: disco que vira a próxima cena, câmera contínua (rosto no lugar), texto em foco
       const sameFrame = Math.abs((meta.width || W) / (meta.height || H) - W / H) < 0.02;

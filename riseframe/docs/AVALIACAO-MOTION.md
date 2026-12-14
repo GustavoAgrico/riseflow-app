@@ -144,6 +144,43 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
 
+## Corte de podcast (v1.141) — referências do dono em `docs/ANALISE-PODCAST-REF.md`
+
+- Novo estilo de motion **🎙️ Corte de podcast** (assistente e editor), em 5 estilos tirados das
+  referências analisadas quadro a quadro: **Dinâmico premium**, **Autoridade 3D**, **Ensinamento
+  dourado**, **Conselho íntimo** e **Documentário** (`shared/podcastCut.js`).
+- **Câmeras**: troca seca no **fim da frase** (ou na vírgula com respiro; fala corrida longa quebra
+  no maior respiro), o 1º plano situa (aberto), alterna aberto/close no ritmo do estilo (2,2–4,1 s),
+  **close extremo** no conselho/revelação (no Conselho fica nele), empurrão lento no gancho
+  (Autoridade) e **nenhuma câmera** no Documentário (a emoção segura o plano). Pergunta nunca vai ao
+  extremo.
+- **Legenda** do estilo (klickpin, sombra 3D no alto, premium dourada, duas linhas, serifa Garamond)
+  com **cor pelo sentido** (dourado positivo, vermelho negação/alerta), **palavra-chave maior** em
+  cada frase e, no Documentário, **a pergunta dourada** (quem pergunta × quem responde).
+- **Gráficos na palavra**: correção "não é X, é Y" / "X over Y" (X riscado, Y numa caixa), seta ↑/↓
+  na palavra ("goes down", "cresce"), comparação em lista ("better than real estate… oil… gas").
+- **Som**: transição e som do estilo (glitch curtinho no Dinâmico, desfoque no Ensinamento), batida no
+  gancho, brilho no close do conselho, trilha do estilo (Tech, Pulso, Lo-fi; Documentário sem trilha).
+- **Fim**: o relatório diz o gancho (pergunta, superlativo, condicional, contradição), o arco
+  (pergunta-resposta, contraste, revelação) e o fim (eco, punchline, reação muda); chamada para ação
+  opcional numa tela preta depois da fala (ou num cartão embaixo, se a fala vai até o fim).
+- Correção junto: no automático, a câmera do **Motion Design** e do **Corte de podcast** não era
+  aplicada (a etapa de zoom só ligava para o Criador).
+
+### B-roll coerente com a fala (v1.141)
+
+- A imagem entra **na palavra que ilustra** (0,12 s antes), não no começo da frase, e sai antes da
+  próxima ideia; sem sobreposição (`shared/brollAnchor.js`).
+- Palavra abstrata vira **cena filmável** ("mente" → pessoa relembrando com fotos, "tempo" → relógio,
+  "down" → gráfico caindo, "slave" → correntes se quebrando); abstrata sem cena ("princípio",
+  "felicidade") não vira busca; complemento e tema do vídeo continuam valendo mais.
+- **Relato sensível** (morte, suicídio, abuso, doença grave, luto — e a frase antes/depois) fica sem
+  B-roll.
+- IA: devolve a **palavra exata** ("anchor") onde a imagem entra; regra de coerência com o sentido da
+  frase inteira; a escolha pela visão também olha o contexto.
+- Conferido nos trechos reais das referências: "mente" (pt) entra aos 6,0 s com a cena da memória,
+  como no corte original (5,9 s); nenhuma imagem na leitura da carta.
+
 ## Ideias para depois — feitas na v1.115
 
 | Ideia | Como ficou |

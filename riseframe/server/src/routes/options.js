@@ -147,6 +147,8 @@ optionsRouter.get('/options', async (_req, res) => {
       sfxIntensity: 'medio',
       sfxReal: false,
       stabilize: '',
+      podcastStyle: 'dinamico',
+      podcastCta: '',
       captions: true,
       captionTemplate: 'clean',
       captionColor: 'white',

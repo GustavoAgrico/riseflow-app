@@ -323,3 +323,13 @@ habilidade monta o corte:
 - **Ensinamento dourado** (01);
 - **Conselho íntimo** (04);
 - **Documentário** (03).
+
+## O que entrou (v1.141)
+
+A habilidade **🎙️ Corte de podcast** (`shared/podcastCut.js`), com os 5 estilos acima, no
+assistente (Motion tipográfico → Corte de podcast → estilo) e no editor (Gráficos → Motion
+tipográfico). Junto, o **B-roll coerente com a fala** (`shared/brollAnchor.js`): a imagem entra na
+palavra, vira cena filmável e fica de fora em relato sensível. Testes em
+`server/test/podcastCut.test.js` (contas, os trechos reais das referências e o vídeo final pelos
+pixels). Fica para quando chegarem os 6 vídeos que faltam: cartão com o nome da pessoa (precisa do
+nome), reação do outro participante (precisa de duas câmeras/pessoas no quadro) e contador animado.
