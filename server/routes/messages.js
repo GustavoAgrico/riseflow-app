@@ -33,6 +33,9 @@ router.post('/send', async (req, res, next) => {
         .json({ error: 'Campos obrigatórios: "number" e "text".' })
     }
 
+    // Você respondeu pelo CRM (qualquer canal): a IA sai dessa conversa.
+    require('../handoff').onCrmSend(req.user.sub, number).catch(() => {})
+
     // Telegram: contato "tg<chatId>" → envia pelo bot conectado.
     if (telegram.isTelegramNumber(number)) {
       try {

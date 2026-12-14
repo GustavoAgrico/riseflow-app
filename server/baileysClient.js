@@ -24,6 +24,18 @@ const baileys = axios.create({
   },
 })
 
+// Tudo que o sistema manda fica registrado: o eco "fromMe" desses envios não conta como
+// "a pessoa respondeu pelo celular" (ver handoff/outbox.js).
+baileys.interceptors.request.use(cfg => {
+  try {
+    if (String(cfg.method).toLowerCase() === 'post' && /^\/send\//.test(cfg.url || '')) {
+      const b = typeof cfg.data === 'string' ? JSON.parse(cfg.data) : (cfg.data || {})
+      if (b.userId) require('./handoff/outbox').markSystemSend(b.userId, b.text ?? b.caption ?? '')
+    }
+  } catch { /* só registro */ }
+  return cfg
+})
+
 // Intercepta erros de conexão (ECONNREFUSED, ENOTFOUND) e retorna mensagem legível
 baileys.interceptors.response.use(
   r => r,

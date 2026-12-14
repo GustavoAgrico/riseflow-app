@@ -20,6 +20,7 @@ import { NoteBubble, MentionPicker, NOTE } from '@components/Chat/InternalNotes'
 import { listConversationNotes, getConversationNote, addConversationNote, deleteConversationNote, isTableMissing } from '@services/conversationNotesService'
 import { OWNER_ID, mentionQuery, filterPeople, insertMention, extractMentions } from '@lib/mentions'
 import { CustomerMemory } from '@components/CustomerMemory'
+import api from '@services/api'
 
 const C = { bg: 'var(--bg)', panel: 'var(--card)', border: 'var(--border)', text: 'var(--ink-1)',
   muted: 'var(--ink-3)', dim: 'var(--ink-4)', purple: '#7C3AED', green: '#22C55E', blue: '#53BDEB' }
@@ -117,7 +118,9 @@ export const Chat = () => {
   const convsRef = useRef([]) // espelho de `conversations` para os handlers do socket (sem closure stale)
   const recRef = useRef(null), chunksRef = useRef([]), streamRef = useRef(null), recTimer = useRef(null), sendOnStop = useRef(true)
   const fileRef = useRef(null), attachKind = useRef('image')
-  const pendingContactRef = useRef(location.state?.contact ?? null) // contato pré-selecionado vindo do CRM
+  // contato pré-selecionado vindo do CRM (state) ou do link do aviso "cliente precisa de você" (?phone=)
+  const pendingContactRef = useRef(location.state?.contact ?? (new URLSearchParams(location.search).get('phone') ? { phone: new URLSearchParams(location.search).get('phone') } : null))
+  const [humanBusy, setHumanBusy] = useState(false)
   const fmtSecs = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
   const sel = conversations.find(c => c.id === selectedId)
@@ -192,7 +195,7 @@ export const Chat = () => {
   }, [])
 
   /* Mapeia linhas reais do Supabase para o formato que a UI já espera */
-  const mapConv = c => ({ id: c.id, name: c.contact_name || `+${c.contact_phone ?? '?'}`, phone: c.contact_phone, preview: c.last_message ?? '', lt: c.last_message_at ? new Date(c.last_message_at).getTime() : Date.now(), unread: c.unread_count ?? 0, online: false, auto: c.ai_auto_reply ?? false, av: colorFor(c.contact_name || c.contact_phone) })
+  const mapConv = c => ({ id: c.id, name: c.contact_name || `+${c.contact_phone ?? '?'}`, phone: c.contact_phone, preview: c.last_message ?? '', lt: c.last_message_at ? new Date(c.last_message_at).getTime() : Date.now(), unread: c.unread_count ?? 0, online: false, auto: c.ai_auto_reply ?? false, human: c.status === 'waiting_human', av: colorFor(c.contact_name || c.contact_phone) })
   // `direction` tem vocabulário misto no banco: o frontend grava 'outbound'/'inbound',
   // mas o servidor (flowEngine, inbox) e a Edge Function deployada gravam 'sent'/'received'.
   // Sem normalizar, mensagens 'sent' (funil / enviadas pelo app) caíam no lado errado.
@@ -222,7 +225,7 @@ export const Chat = () => {
     const pending = pendingContactRef.current
     if (pending) {
       pendingContactRef.current = null
-      window.history.replaceState({}, document.title) // limpa state para não reabrir
+      window.history.replaceState({}, document.title, window.location.pathname) // limpa state/?phone para não reabrir
       const phone = String(pending.phone ?? '').replace(/\D/g, '')
       if (phone) {
         const existing = convs.find(c => String(c.phone ?? '').replace(/\D/g, '') === phone)
@@ -559,12 +562,19 @@ export const Chat = () => {
       historyTimer = setTimeout(() => { if (userRef.current) loadConvs(userRef.current) }, 1500)
     }
 
+    // IA pausada/devolvida (você respondeu, cliente pediu pessoa, botão): atualiza o selo da conversa.
+    const onHandoff = ({ phone, status } = {}) => {
+      const p = String(phone || '').replace(/\D/g, '') || String(phone || '')
+      setConversations(cs => cs.map(c => (String(c.phone || '').replace(/\D/g, '') || String(c.phone || '')) === p ? { ...c, human: status === 'waiting_human' } : c))
+    }
+    socket.on('handoff', onHandoff)
     socket.on('new_message', onNewMessage)
     socket.on('new_chat', onNewChat)
     socket.on('integration_connected', onIntegrationConnected)
     socket.on('history_synced', onHistorySynced)
     return () => {
       clearTimeout(historyTimer)
+      socket.off('handoff', onHandoff)
       socket.off('new_message', onNewMessage)
       socket.off('new_chat', onNewChat)
       socket.off('integration_connected', onIntegrationConnected)
@@ -649,6 +659,23 @@ export const Chat = () => {
       setConversations(cs => cs.map(c => c.id === selectedId ? { ...c, auto: !on } : c)) // reverte
       window.alert('Não foi possível alterar a auto-resposta: ' + (e?.message ?? e) + '\n\n(Rode o SQL que adiciona a coluna ai_auto_reply.)')
     }
+  }
+
+  /* Atendimento humano: "Assumir" pausa a IA (agente de agendamento + atendente) neste contato;
+     "Devolver para a IA" volta a deixar a IA responder. Sua mensagem também assume sozinha. */
+  const toggleHuman = async () => {
+    if (!sel || humanBusy) return
+    const next = !sel.human
+    setHumanBusy(true)
+    setConversations(cs => cs.map(c => c.id === sel.id ? { ...c, human: next } : c))
+    try {
+      await api.post(next ? '/handoff/take' : '/handoff/release', { phone: sel.phone })
+      logger.log(userRef.current, next ? 'conversation_taken' : 'conversation_released', { category: 'messages', description: `${next ? 'Assumiu' : 'Devolveu para a IA'} a conversa com ${sel.name}` })
+    } catch (e) {
+      setConversations(cs => cs.map(c => c.id === sel.id ? { ...c, human: !next } : c))
+      window.alert('Não foi possível ' + (next ? 'assumir' : 'devolver') + ' a conversa: ' + (e?.response?.data?.error || e?.message || e))
+    }
+    setHumanBusy(false)
   }
 
   /* Salva/atualiza cliente vinculado à conversa */
@@ -883,6 +910,7 @@ export const Chat = () => {
                   <span style={{ fontSize: 11, color: C.dim, flexShrink: 0, marginLeft: 6 }}>{rel(c.lt)}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 3 }}>
+                  {c.human && <span title="Com você: a IA não responde este contato" style={{ fontSize: 10, fontWeight: 700, color: '#FF6B35', background: 'rgba(255,107,53,.12)', borderRadius: 5, padding: '1px 5px', flexShrink: 0 }}>Você</span>}
                   <span style={{ fontSize: 12.5, color: C.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>{trunc(c.preview)}</span>
                   {c.unread > 0 && <span className={flashIds.has(c.id) ? 'animate-pulse' : ''} style={{ background: flashIds.has(c.id) ? C.green : C.purple, color: '#fff', borderRadius: '50%', minWidth: 20, height: 20, fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginLeft: 6, padding: '0 5px', boxSizing: 'border-box', boxShadow: flashIds.has(c.id) ? `0 0 0 3px ${C.green}55` : 'none' }}>{c.unread}</span>}
                 </div>
@@ -915,6 +943,13 @@ export const Chat = () => {
             <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: C.text }}>{sel.name}</p>
             <p style={{ margin: 0, fontSize: 11, color: typing ? C.green : C.dim }}>{typing ? 'Digitando...' : 'Online'}</p>
           </div>
+          <button onClick={toggleHuman} disabled={humanBusy}
+            title={sel.human ? 'Você está atendendo: a IA não responde este contato. Clique para devolver para a IA.' : 'A IA está atendendo. Clique para assumir a conversa (a IA para de responder este contato).'}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', borderRadius: 8, cursor: humanBusy ? 'wait' : 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap',
+              border: `1px solid ${sel.human ? 'rgba(255,107,53,.45)' : C.border}`, background: sel.human ? 'rgba(255,107,53,.12)' : 'transparent', color: sel.human ? '#FF6B35' : C.muted }}>
+            {sel.human ? <User size={14} /> : <Bot size={14} />}
+            {!isMobile && (sel.human ? 'Você atendendo' : 'Assumir')}
+          </button>
           <button onClick={toggleAutoReply} title={sel.auto ? 'Auto-resposta IA 24/7: LIGADA (clique para desligar)' : 'Auto-resposta IA 24/7: desligada (clique para ligar)'}
             style={{ ...iBtn, color: sel.auto ? C.green : C.muted }}><Bot size={20} /></button>
           <div style={{ position: 'relative' }}>
@@ -987,6 +1022,17 @@ export const Chat = () => {
           })}
           <div ref={endRef} />
         </div>
+
+        {sel.human && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', borderTop: `1px solid ${C.border}`, background: 'rgba(255,107,53,.08)', fontSize: 12, color: C.text }}>
+            <User size={14} color="#FF6B35" style={{ flexShrink: 0 }} />
+            <span style={{ flex: 1, minWidth: 0 }}><b>Você está atendendo.</b> A IA não responde este contato até você devolver.</span>
+            <button onClick={toggleHuman} disabled={humanBusy}
+              style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 7, border: `1px solid ${C.border}`, background: C.panel, color: C.text, fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}>
+              <Bot size={13} /> Devolver para a IA
+            </button>
+          </div>
+        )}
 
         <div style={{ padding: '10px 16px', borderTop: `1px solid ${C.border}`, background: C.panel, display: 'flex', alignItems: 'center', gap: 10 }}>
           <input ref={fileRef} type="file" onChange={onFile} style={{ display: 'none' }} />

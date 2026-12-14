@@ -191,11 +191,12 @@ async function aiRespond({ jid, text, pushName, fromMe, userId: ownerId }) {
     if (response.includes('[TRANSFERIR]')) {
       response = 'Vou transferir você para um atendente humano. Um momento, por favor! 🙏'
       console.log('[IA] 🔄 Transferindo para humano:', phone)
-      if (conv?.id) {
-        await supabase.from('conversations')
-          .update({ status: 'waiting_human', updated_at: new Date().toISOString() })
-          .eq('id', conv.id)
-      }
+      // Pausa a IA e chama o responsável (CRM + push + WhatsApp, com resumo e link).
+      await require('./handoff').escalate({ userId, phone, name: pushName, reason: 'outro', summary: text, stopAI: true, assistant: 'Atendente IA' })
+        .catch(async (e) => {
+          console.warn('[IA] aviso ao responsável falhou:', e?.message || e)
+          if (conv?.id) await supabase.from('conversations').update({ status: 'waiting_human', updated_at: new Date().toISOString() }).eq('id', conv.id)
+        })
     }
 
     // Delay natural (parecer humano digitando) + envio.
