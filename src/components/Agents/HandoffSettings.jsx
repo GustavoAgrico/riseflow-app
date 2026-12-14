@@ -84,8 +84,12 @@ export default function HandoffSettings({ isDemoMode, showToast }) {
         <div style={{ margin: '4px 0 8px 26px' }}>
           <span style={{ fontSize: 12, fontWeight: 700, color: C.mut, display: 'block', marginBottom: 4 }}>Número(s) que recebem o aviso</span>
           <input style={input} value={phones} onChange={e => setPhones(e.target.value)}
-            placeholder={s.own_number ? `Vazio = o próprio WhatsApp conectado (${fmt(s.own_number)}), na conversa "Você"` : '(11) 99999-8888 — separe vários por vírgula'} />
-          <span style={{ display: 'block', fontSize: 11.5, color: C.mut, marginTop: 4 }}>Dica: use o seu celular pessoal, para o aviso tocar como mensagem nova.</span>
+            placeholder="Seu celular pessoal, ex.: (11) 99999-8888 — separe vários por vírgula" />
+          <span style={{ display: 'block', fontSize: 11.5, color: C.mut, marginTop: 4 }}>
+            {s.own_number && !phones.trim()
+              ? <>Sem número aqui, o aviso vai para o próprio WhatsApp da empresa, {fmt(s.own_number)}, na conversa "Você", que <b>não toca notificação</b>. Coloque um número diferente para o aviso tocar.</>
+              : 'Use um número diferente do WhatsApp da empresa, para o aviso tocar como mensagem nova.'}
+          </span>
         </div>
       )}
       <Row on={s.alert_sales} onChange={v => set({ alert_sales: v })} title="Avisar no momento de venda"
