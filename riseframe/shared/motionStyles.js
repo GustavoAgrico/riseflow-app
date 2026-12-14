@@ -164,6 +164,7 @@ export const STYLE_BEATS = {
   colagem: ['cg-letter', 'cg-select', 'cg-circle', 'cg-number', 'cg-pair', 'cg-mark'],
   premium: ['pm-count', 'pm-calendar', 'pm-stage', 'pm-search', 'pm-progress', 'pm-icon'],
   reel: ['re-dark', 're-light', 're-question', 're-list', 're-number'],
+  vox: ['vx-stamp', 'vx-circle', 'vx-rings', 'vx-doc', 'vx-focus'],
 };
 const DARK_BEATS = new Set(['e-end', 'b-dark', 'c-float', 'c-embers', 'c-object', 'c-strip', 'c-big', 'mi-word', 'mi-count', 'mi-cta']);
 
@@ -183,6 +184,18 @@ function pickType(style, { i, n, prev, used, keys, concept, k, len, num, text = 
     if (PM_DONE_RE.test(text) && prev !== 'pm-progress' && !used.has('pm-progress')) return 'pm-progress';
     if (objs === 1 && prev !== 'pm-stage' && !used.has('pm-stage1')) { used.add('pm-stage1'); return 'pm-stage'; }
     return 'pm-icon';
+  }
+  if (style === 'vox') {
+    // VOX: a 1ª frase carimba o assunto; número vira documento com marca-texto; objeto do assunto
+    // ganha círculo e seta; lugar/alcance vira radar; lista de palavras fortes, foco de rack
+    if (i === 0) return 'vx-stamp';
+    if (num && prev !== 'vx-doc') return 'vx-doc';
+    if (/\b(onde|lugar|cidade|pa[ií]s|mundo|regi[aã]o|mercado|alcance|perto|longe|where|city|country|world|market|place)\b/i.test(text) && prev !== 'vx-rings') return 'vx-rings';
+    if (concept && prev !== 'vx-circle') return 'vx-circle';
+    if (keys.length >= 3 && prev !== 'vx-focus') return 'vx-focus';
+    const rot = ['vx-stamp', 'vx-focus', 'vx-doc', 'vx-circle'];
+    const t = rot[k % rot.length];
+    return t === prev ? rot[(k + 1) % rot.length] : t;
   }
   if (style === 'bloco') return ['bl-hit', 'bl-echo', 'bl-stripe', 'bl-slice'][i % 4];
   if (style === 'marca') {
@@ -339,6 +352,13 @@ export function styleSfx(style, beats) {
         for (let k2 = 1; k2 <= n; k2 += 1) { const j = Math.round((k2 * target) / n); add(b.start + 0.1 + rollDur(b) * (1 - (1 - j / target) ** (1 / 3)), 'rl-tick', 0.3, 'contagem'); }
         add(b.start + 0.1 + rollDur(b), 'cg-ding', 0.5, 'número');
       }
+    } else if (style === 'vox') {
+      // papel deslizando na troca, carimbo na etiqueta, lápis no círculo e na seta, ar no radar
+      if (i) add(b.start, 'swoosh', 0.3, 'papel deslizando');
+      if (kw && b.type !== 'vx-focus') add(kw.t + (b.type === 'vx-stamp' ? 0 : 0.3), 'thud', 0.42, 'carimbo');
+      if (b.type === 'vx-circle' || b.type === 'vx-focus') add((kw ? kw.t : b.start) + 0.05, 'cg-pen', 0.38, 'traço à mão');
+      if (b.type === 'vx-rings') add((kw ? kw.t : b.start) - 0.1, 'mi-air', 0.35, 'radar');
+      if (b.type === 'vx-doc') add(b.start + 0.05, 'swipe', 0.3, 'documento colado');
     } else if (style === 'reel') {
       // clarão de luz na entrada (passagem) e batida na palavra grande
       add(b.start, 'cn-whoosh', 0.45, 'clarão de entrada');
@@ -3253,4 +3273,256 @@ const RE_DRAW = {
   },
 };
 
-const DRAW = { editorial: ED_DRAW, bordo: BO_DRAW, 'cinema-escuro': CI_DRAW, minimalista: MI_DRAW, cinetico: CN_DRAW, bloco: BLO_DRAW, marca: MRC_DRAW, rolagem: RLG_DRAW, azul: AZ_DRAW, colagem: CG_DRAW, premium: PM_DRAW, reel: RE_DRAW };
+
+// ── VOX (colagem editorial de papel, regras do "vox-style-video"): um só mundo de papel creme
+// com grão e retícula; recortes em preto e branco com borda de papel; etiquetas curtas carimbadas
+// (assentam com um leve exagero); círculo e seta desenhados à mão; anéis de radar; documento
+// colado com marca-texto; a frase anterior fica atrás, desfocada (foco de rack). Movimento calmo:
+// papel desliza, nada de zoom rápido nem brilho. Paleta: creme, tinta, coral, marinho, sálvia e
+// um amarelo contido.
+const VX = { paper: '#EFE7D6', paper2: '#E6DCC6', ink: '#1C1B19', red: '#B8322A', coral: '#D9735F', navy: '#2F4366', sage: '#8FA58A', yellow: '#E9C25B', card: '#F8F3E8' };
+const FVX = 'RF Anton';
+const FVS = 'RF Garamond 400i';
+const FVB = 'RF Garamond 700';
+function vxBg(ctx, lt, bi) {
+  ctx.save();
+  setFilter(ctx);
+  ctx.fillStyle = VX.paper;
+  ctx.fillRect(-200, -200, BW + 400, BH + 400);
+  // luz suave no meio e borda mais escura (papel impresso)
+  const g = ctx.createRadialGradient(540, 880, 120, 540, 960, 1250);
+  g.addColorStop(0, 'rgba(255,250,238,0.55)');
+  g.addColorStop(1, 'rgba(120,100,70,0.22)');
+  ctx.fillStyle = g;
+  ctx.fillRect(-200, -200, BW + 400, BH + 400);
+  // tiras de papel colorido nas bordas (deslizam devagar: paralaxe do papel)
+  const d = Math.sin(lt * 0.6 + bi) * 6;
+  const strip = (x, y, w, h, rot, color, a) => { ctx.save(); ctx.globalAlpha = a; ctx.translate(x + d, y); ctx.rotate(rot); ctx.fillStyle = color; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.restore(); };
+  strip(-40, 1180 + bi * 37 % 160, 420, 120, -0.08, VX.sage, 0.55);
+  strip(BW + 30, 1540 - bi * 53 % 260, 460, 140, 0.06, VX.navy, 0.42);
+  strip(BW - 60, 170, 260, 70, -0.12, VX.coral, 0.5);
+  // retícula (pontos) num canto e grão do papel
+  ctx.fillStyle = 'rgba(28,27,25,0.10)';
+  for (let y = 1380; y < 1840; y += 22) for (let x = 40; x < 420; x += 22) { const r = 2.6 * (1 - (x - 40) / 420) * (1 - (y - 1380) / 520) + 0.6; ctx.beginPath(); ctx.arc(x + (y % 44 ? 11 : 0), y, r, 0, Math.PI * 2); ctx.fill(); }
+  const f = Math.floor(lt * 12);
+  ctx.fillStyle = 'rgba(60,45,25,0.06)';
+  for (let i = 0; i < 520; i += 1) ctx.fillRect(rnd(i + f * 997) * BW, rnd(i * 3.1 + f * 13) * BH, 2, 2);
+  ctx.restore();
+}
+/** Recorte de revista: objeto em preto e branco, com a borda branca do papel recortado e sombra. */
+function vxCutout(ctx, env, id, x, y, size, { alpha = 1, rot = 0, blur = 0 } = {}) {
+  const img = id ? env.image?.(id) : null;
+  if (!img || size <= 0 || alpha <= 0) return false;
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  setFilter(ctx, blur, 'brightness(0) invert(1)');
+  ctx.shadowColor = 'rgba(40,30,15,0.28)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 16;
+  for (const [dx, dy] of [[-7, 0], [7, 0], [0, -7], [0, 7], [-5, -5], [5, 5], [-5, 5], [5, -5]]) ctx.drawImage(img, -size / 2 + dx, -size / 2 + dy, size, size);
+  ctx.shadowColor = 'transparent';
+  setFilter(ctx, blur, 'grayscale(1) contrast(1.45) brightness(1.05)');
+  ctx.drawImage(img, -size / 2, -size / 2, size, size);
+  // retícula por cima (impresso), só no miolo do recorte (fora dele, nada de pontinhos)
+  setFilter(ctx, blur);
+  ctx.beginPath();
+  ctx.arc(0, 0, size * 0.36, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = 'rgba(30,30,30,0.12)';
+  for (let yy = -size / 2; yy < size / 2; yy += 14) for (let xx = -size / 2; xx < size / 2; xx += 14) { ctx.beginPath(); ctx.arc(xx + (yy % 28 ? 7 : 0), yy, 2.2, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+  return true;
+}
+/** Etiqueta carimbada: cartão de papel com borda de tinta, assenta com um leve exagero. */
+function vxStamp(ctx, text, x, y, size, e, { color = VX.red, rot = -0.06, card = VX.card } = {}) {
+  if (e <= 0 || !text) return;
+  const t = String(text).toUpperCase();
+  let s = size;
+  const w0 = measure(ctx, t, s, FVX, 0.02);
+  if (w0 > 860) s *= 860 / w0;
+  const w = measure(ctx, t, s, FVX, 0.02) + s * 0.8;
+  const h = s * 1.35;
+  const k = e < 1 ? 1 + 0.22 * (1 - outBack(e)) : 1;
+  ctx.save();
+  setFilter(ctx);
+  ctx.globalAlpha *= clamp(e * 1.6);
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.scale(k, k);
+  ctx.shadowColor = 'rgba(40,30,15,0.25)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 10;
+  ctx.fillStyle = card;
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+  ctx.shadowColor = 'transparent';
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(4, s * 0.06);
+  ctx.strokeRect(-w / 2 + s * 0.12, -h / 2 + s * 0.12, w - s * 0.24, h - s * 0.24);
+  ctx.font = `${s}px "${FVX}"`;
+  ctx.letterSpacing = `${(0.02 * s).toFixed(1)}px`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = color;
+  ctx.fillText(t, 0, s * 0.04);
+  ctx.restore();
+}
+/** Círculo à mão (traço que se desenha, com tremida) em volta de (x, y). */
+function vxCircle(ctx, x, y, rx, ry, e, color = VX.coral, seed = 1) {
+  if (e <= 0) return;
+  ctx.save();
+  setFilter(ctx);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  const end = Math.PI * 2.15 * e;
+  for (let a = 0; a <= end; a += 0.05) {
+    const wob = 1 + Math.sin(a * 3 + seed) * 0.035 + Math.sin(a * 7 + seed * 2) * 0.015;
+    const px = x + Math.cos(a - 1.9) * rx * wob;
+    const py = y + Math.sin(a - 1.9) * ry * wob;
+    if (a === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+/** Seta desenhada a lápis de (x0, y0) até (x1, y1), com a ponta no fim. */
+function vxArrow(ctx, x0, y0, x1, y1, e, color = VX.ink) {
+  if (e <= 0) return;
+  const mx = (x0 + x1) / 2 + (y1 - y0) * 0.18;
+  const my = (y0 + y1) / 2 - (x1 - x0) * 0.18;
+  const pt = (t) => [(1 - t) ** 2 * x0 + 2 * (1 - t) * t * mx + t * t * x1, (1 - t) ** 2 * y0 + 2 * (1 - t) * t * my + t * t * y1];
+  ctx.save();
+  setFilter(ctx);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let t = 0; t <= e; t += 0.02) { const [px, py] = pt(t); if (t === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); }
+  ctx.stroke();
+  if (e > 0.92) {
+    const [ax, ay] = pt(1);
+    const [bx, by] = pt(0.94);
+    const ang = Math.atan2(ay - by, ax - bx);
+    ctx.beginPath();
+    ctx.moveTo(ax, ay); ctx.lineTo(ax - Math.cos(ang - 0.5) * 34, ay - Math.sin(ang - 0.5) * 34);
+    ctx.moveTo(ax, ay); ctx.lineTo(ax - Math.cos(ang + 0.5) * 34, ay - Math.sin(ang + 0.5) * 34);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+const vxKey = (b, items) => items.find((w) => low(w.text) === low(b.data.keyword)) || items[items.length - 1] || { text: String(b.data.keyword || ''), at: 0.2 };
+/** Frase pequena em itálico serifado (o contexto), entrando palavra a palavra. */
+const vxLine = (ctx, items, lt, y, size = 58) => line(ctx, items.slice(0, 9), lt, { x: 540, y, size, font: FVS, color: VX.ink, maxW: 900, ls: 0, blurIn: 10, rise: 10 });
+
+const VX_DRAW = {
+  // etiqueta carimbada (+ recorte do assunto, se houver): o essencial da frase em 1–3 palavras
+  'vx-stamp'(ctx, b, lt, env, bi) {
+    vxBg(ctx, lt, bi);
+    const items = beatWords(b);
+    const kIt = vxKey(b, items);
+    const slide = outCubic(prog(lt, 0.05, 0.6));
+    const has = vxCutout(ctx, env, b.data.element, 540, 860 + (1 - slide) * 260, 560, { alpha: slide, rot: -0.03, blur: (1 - slide) * 10 });
+    vxLine(ctx, items, lt, has ? 360 : 760);
+    vxStamp(ctx, kIt.text, 540, has ? 1290 : 1000, 150, prog(lt, kIt.at - 0.05, 0.32));
+  },
+  // círculo à mão em volta do assunto + seta saindo da etiqueta
+  'vx-circle'(ctx, b, lt, env, bi) {
+    vxBg(ctx, lt, bi);
+    const items = beatWords(b);
+    const kIt = vxKey(b, items);
+    const e = outCubic(prog(lt, 0.05, 0.55));
+    const has = vxCutout(ctx, env, b.data.element, 560, 900, 520, { alpha: e, rot: 0.04, blur: (1 - e) * 10 });
+    if (!has) line(ctx, [kIt], lt, { x: 540, y: 960, size: 170, font: FVB, color: VX.ink, maxW: 860, ls: -0.01 });
+    vxCircle(ctx, has ? 560 : 540, has ? 900 : 905, has ? 330 : 400, has ? 330 : 150, outCubic(prog(lt, kIt.at, 0.7)), VX.coral, bi + 1);
+    const label = (b.data.keys || []).find((k2) => low(k2) !== low(kIt.text)) || items[0]?.text || '';
+    vxStamp(ctx, label, 300, 1420, 84, prog(lt, kIt.at + 0.35, 0.3), { color: VX.navy, rot: 0.05 });
+    vxArrow(ctx, 360, 1340, has ? 470 : 470, has ? 1180 : 1030, outCubic(prog(lt, kIt.at + 0.55, 0.45)));
+    vxLine(ctx, items, lt, 420);
+  },
+  // anéis de radar a partir de um ponto + etiqueta (lugar, alvo, alcance)
+  'vx-rings'(ctx, b, lt, env, bi) {
+    vxBg(ctx, lt, bi);
+    const items = beatWords(b);
+    const kIt = vxKey(b, items);
+    ctx.save();
+    setFilter(ctx);
+    // grade fina de mapa
+    ctx.strokeStyle = 'rgba(47,67,102,0.14)';
+    ctx.lineWidth = 2;
+    for (let x = 120; x < BW; x += 140) { ctx.beginPath(); ctx.moveTo(x, 520); ctx.lineTo(x + 60, 1500); ctx.stroke(); }
+    for (let y = 560; y < 1500; y += 140) { ctx.beginPath(); ctx.moveTo(60, y); ctx.lineTo(BW - 60, y + 30); ctx.stroke(); }
+    const t0 = Math.max(0, kIt.at - 0.1);
+    for (let r = 0; r < 4; r += 1) {
+      const q = ((lt - t0) * 0.55 - r * 0.25);
+      if (q <= 0) continue;
+      const qq = q % 1;
+      ctx.globalAlpha = (1 - qq) * 0.7;
+      ctx.strokeStyle = VX.navy;
+      ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(540, 1000, 60 + qq * 420, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.globalAlpha = clamp((lt - t0) * 4);
+    ctx.fillStyle = VX.red;
+    ctx.beginPath(); ctx.arc(540, 1000, 26, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    vxCutout(ctx, env, b.data.element, 540, 1000, 300, { alpha: outCubic(prog(lt, t0, 0.4)) });
+    vxStamp(ctx, kIt.text, 540, 1530, 120, prog(lt, kIt.at + 0.2, 0.32));
+    vxLine(ctx, items, lt, 420);
+  },
+  // documento colado (marcas ilegíveis) com marca-texto amarelo e a etiqueta por cima
+  'vx-doc'(ctx, b, lt, env, bi) {
+    vxBg(ctx, lt, bi);
+    const items = beatWords(b);
+    const kIt = vxKey(b, items);
+    const e = outCubic(prog(lt, 0.05, 0.55));
+    ctx.save();
+    setFilter(ctx, (1 - e) * 10);
+    ctx.globalAlpha = e;
+    ctx.translate(520 + (1 - e) * -180, 960);
+    ctx.rotate(-0.05);
+    ctx.shadowColor = 'rgba(40,30,15,0.25)'; ctx.shadowBlur = 26; ctx.shadowOffsetY = 14;
+    ctx.fillStyle = VX.card;
+    ctx.fillRect(-330, -430, 660, 860);
+    ctx.shadowColor = 'transparent';
+    // linhas ilegíveis (texto de mentira não lido: o texto exato vem na etiqueta)
+    for (let i = 0; i < 16; i += 1) {
+      const w = 420 + rnd(i + bi * 7) * 160;
+      ctx.fillStyle = i === 7 ? 'rgba(28,27,25,0.55)' : 'rgba(28,27,25,0.22)';
+      ctx.fillRect(-270, -360 + i * 48, i % 5 === 4 ? w * 0.55 : w, 12);
+    }
+    const hl = outCubic(prog(lt, kIt.at - 0.1, 0.45));
+    if (hl > 0) { ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = 'rgba(233,194,91,0.75)'; ctx.fillRect(-285, -360 + 7 * 48 - 14, 560 * hl, 40); }
+    ctx.restore();
+    vxStamp(ctx, kIt.text, 640, 1460, 120, prog(lt, kIt.at + 0.25, 0.32), { rot: 0.07 });
+    vxLine(ctx, items, lt, 400);
+  },
+  // foco de rack: cada palavra forte entra nítida e a anterior recua (desfocada, menor, mais clara)
+  'vx-focus'(ctx, b, lt, env, bi) {
+    vxBg(ctx, lt, bi);
+    const items = beatWords(b);
+    const kIt = vxKey(b, items);
+    const keys = items.filter((w) => w === kIt || (b.data.keys || []).map(low).includes(low(w.text))).slice(-4);
+    const list = keys.length ? keys : [kIt];
+    list.forEach((it, j) => {
+      const on = prog(lt, it.at - 0.05, 0.35);
+      if (on <= 0) return;
+      const next = list[j + 1];
+      const back = next ? outCubic(prog(lt, next.at - 0.05, 0.4)) : 0;
+      const y = 700 + j * 210;
+      ctx.save();
+      ctx.globalAlpha = clamp(on * 1.4) * (1 - back * 0.55);
+      setFilter(ctx, (1 - outCubic(on)) * 12 + back * 7);
+      const s = 150 * (1 - back * 0.3);
+      ctx.font = `${s}px "${FVB}"`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = it === kIt ? VX.red : VX.ink;
+      ctx.fillText(it.text, 540, y + (1 - outCubic(on)) * 20);
+      ctx.restore();
+    });
+    const last = list[list.length - 1];
+    vxCircle(ctx, 540, 700 + (list.length - 1) * 210 - 50, 360, 120, outCubic(prog(lt, last.at + 0.3, 0.6)), VX.coral, bi + 3);
+    vxLine(ctx, items, lt, 430, 52);
+  },
+};
+
+const DRAW = { editorial: ED_DRAW, bordo: BO_DRAW, 'cinema-escuro': CI_DRAW, minimalista: MI_DRAW, cinetico: CN_DRAW, bloco: BLO_DRAW, marca: MRC_DRAW, rolagem: RLG_DRAW, azul: AZ_DRAW, colagem: CG_DRAW, premium: PM_DRAW, reel: RE_DRAW, vox: VX_DRAW };

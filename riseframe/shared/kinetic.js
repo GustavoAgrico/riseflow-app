@@ -36,6 +36,8 @@ export const KINETIC_THEMES = {
   design: '🎞️ Motion Design (cenas que se transformam)',
   // cortes de podcast: câmeras no fim da frase, legenda com sentido, gráficos na palavra, som do estilo
   podcast: '🎙️ Corte de podcast (câmeras, legenda e gráficos)',
+  // colagem editorial de papel (regras do "vox-style-video")
+  vox: '📰 VOX (colagem editorial de papel)',
   reel: 'Reel editado (sobre a pessoa)',
   estrategia: 'Estratégia (creme e preto)',
   minimalista: 'Minimalista (cards e palavras)',

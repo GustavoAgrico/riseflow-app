@@ -5,7 +5,7 @@ import { PrimaryButton, GhostButton } from './ui.jsx';
 import Icon from './Icon.jsx';
 import Processing from './Processing.jsx';
 import { pickExportTarget, setPendingExport } from '../exportTarget.js';
-import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl, voiceStudioApi, generateVoiceApi, processMediaApi } from '../api.js';
+import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl, voiceStudioApi, generateVoiceApi, processMediaApi, musicBeatsApi } from '../api.js';
 import { MASK_SHAPES, cleanMask, maskGrid, cleanSpeed, SPEED_PRESETS } from '../../../shared/layerMask.js';
 import { reuseData, fitReuse, REUSE_KEYS } from '../../../shared/projectReuse.js';
 import CostLine, { openPlans } from './CostLine.jsx';
@@ -33,6 +33,7 @@ import { MUSIC_MOODS, musicHitSfx } from '../../../shared/freeMusic.js';
 import { creatorPlan } from '../../../shared/creatorMotion.js';
 import { designPlan } from '../../../shared/designMotion.js';
 import { podcastPlan, applyEmphasis, PODCAST_STYLES } from '../../../shared/podcastCut.js';
+import { gridBeats, snapItems } from '../../../shared/beatSync.js';
 import { VSL_THEMES, VSL_CARD, VSL_SPLIT_SCALE, VSL_SWITCH, vslPlan, vslEditorParts, vslProofMedia, vslSplitPoses, nudgeVslSplit, restyleVslMedia, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
 import { explainerPlan, drawExplainer, EXPLAINER_FONT_FILES, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import PromptMotionStudio from './PromptMotionStudio.jsx';
@@ -3461,7 +3462,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       if (m.myMediaId) return { start: m.start, end: m.end, mediaId: m.myMediaId, kind: m.myKind, query: m.term, ...frame };
       const c = m.candidates[m.pick];
       if (!c) return { start: m.start, end: m.end, remove: true };
-      return { start: m.start, end: m.end, url: c.link, thumb: c.thumb || undefined, kind: c.kind, ...(c.logo ? { logo: true } : {}), query: m.term, credit: c.credit || null, ...frame };
+      return { start: m.start, end: m.end, url: c.link, thumb: c.thumb || undefined, kind: c.kind, ...(c.logo ? { logo: true } : {}), query: m.term, credit: c.credit || null, ...(c.license ? { license: c.license } : {}), ...(c.page ? { page: c.page } : {}), ...(c.ping ? { ping: c.ping } : {}), ...frame };
     });
   }
 
@@ -6647,6 +6648,57 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   const [stStyle, setStStyle] = useState(() => (SOUNDTRACK_STYLES[options?.soundtrack] ? options.soundtrack : 'pulso'));
   const [stBusy, setStBusy] = useState(false);
   const stTrack = media.find((m) => m.soundtrack) || null;
+  // ─── Encaixar na batida (habilidade "motion-graphics": o tempo do gráfico pela música) ───
+  // As entradas do motion, os cortes de câmera, os efeitos, as transições e os sons que já estão a
+  // até 0,12 s de uma batida passam para ela (a duração fica). Trilha gerada: o andamento é o dela;
+  // outra música: o servidor acha as batidas.
+  const [beatBusy, setBeatBusy] = useState(false);
+  async function snapToBeat() {
+    const tr = stTrack || media.filter((m) => m.kind === 'audio').sort((a, b) => b.duration - a.duration)[0];
+    if (!tr) { sayAuto('Coloque uma música antes (Trilha sonora ou uma música na faixa de áudio).'); return; }
+    setBeatBusy(true);
+    try {
+      let bpm = Number(tr.bpm) || 0;
+      let beats = bpm ? gridBeats(bpm, (Number(tr.offset) || 0) + Number(tr.duration) + 1, 0) : [];
+      if (!beats.length && tr.mediaId) {
+        const r = await musicBeatsApi(tr.mediaId);
+        if (!(r.confidence >= 0.12) || !r.beats?.length) { sayAuto('Não achei uma batida clara nessa música — nada foi movido.'); return; }
+        bpm = r.bpm;
+        beats = r.beats;
+      }
+      const T = beats.map((b) => +(Number(tr.start) + b - (Number(tr.offset) || 0)).toFixed(3)).filter((t) => t >= Number(tr.start) - 0.01 && t <= Number(tr.start) + Number(tr.duration));
+      if (!T.length) { sayAuto('A música não cobre o vídeo — nada foi movido.'); return; }
+      let n = 0;
+      const span = (key0, key1) => ({ start: (x) => x[key0], move: (x, dt) => ({ ...x, [key0]: +(x[key0] + dt).toFixed(3), ...(key1 ? { [key1]: +(x[key1] + dt).toFixed(3) } : {}) }) });
+      const run = (list, sel, how) => {
+        const pick = list.filter(sel);
+        const r = snapItems(pick, T, how);
+        n += r.moved;
+        const map = new Map(pick.map((x, i) => [x, r.items[i]]));
+        return list.map((x) => map.get(x) || x);
+      };
+      // calcula tudo a partir do estado atual e grava de uma vez (a contagem sai certa)
+      const nextText = run(textLayers, (x) => x.smart || x.scene, span('start', 'end'));
+      const nextMedia = run(media, (x) => x.motionScene || x.kinetic, span('start'));
+      const nextFx = run(fxMoments, () => true, span('start', 'end'));
+      const nextTr = run(transitions, () => true, span('t'));
+      const nextSfx = run(sfxMoments, (x) => !x.stHit, span('t')).sort((a, b) => a.t - b.t);
+      const nextKeys = run(transformKeys, (x) => x.hold || x.cri, span('t')).sort((a, b) => a.t - b.t);
+      if (n) {
+        setTextLayers(nextText);
+        setMedia(nextMedia);
+        setFxMoments(nextFx);
+        setTransitions(nextTr);
+        setSfxMoments(nextSfx);
+        setTransformKeys(nextKeys);
+      }
+      sayAuto(n ? `${n} entrada(s) e corte(s) encaixados na batida (${Math.round(bpm)} bpm) — dê play` : `Batida achada (${Math.round(bpm)} bpm), mas nada estava perto o bastante para mover.`);
+    } catch (e) {
+      sayAuto(`Não deu para achar a batida: ${e.message}`);
+    } finally {
+      setBeatBusy(false);
+    }
+  }
   /** Momentos fortes para a música bater: cenas do motion, cenas premium/por prompt e telas divididas do VSL. */
   const motionHits = () => {
     const byScene = new Map();
@@ -6662,7 +6714,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       const hits = motionHits();
       const info = await generateSoundtrack({ style, dur: +dur.toFixed(2), hits, seed: Math.floor(Math.random() * 1e6) + 1 });
       setMedia((prev) => prev.filter((m) => !m.soundtrack));
-      addMediaItem(info, { start: 0, volume: 0.28, soundtrack: true });
+      addMediaItem(info, { start: 0, volume: 0.28, soundtrack: true, ...(info.plan?.bpm ? { bpm: info.plan.bpm } : {}) });
       setStStyle(style);
       setLibrary(null);
       sayAuto(`Trilha "${info.plan?.label || SOUNDTRACK_STYLES[style].label}" (${info.plan?.bpm} bpm) criada${info.plan?.hits?.length ? `, batendo em ${info.plan.hits.length} momento(s) do motion` : ''} — dê play; ela abaixa sozinha quando você fala`);
@@ -6785,6 +6837,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         </div>
       )}
       {stTrack && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <button type="button" data-beat-snap onClick={snapToBeat} disabled={beatBusy} title="As entradas do motion, os cortes, os efeitos e os sons que estão a poucos quadros de uma batida passam para ela" style={{ ...miniBtn(true, beatBusy) }}>{beatBusy ? 'Achando a batida…' : '🥁 Encaixar na batida'}</button>
         <button type="button" data-soundtrack-clear onClick={() => { setMedia((prev) => prev.filter((m) => !m.soundtrack)); setSfxMoments((l) => l.filter((m) => !m.stHit)); }} style={{ ...miniBtn(false, false) }}>Tirar a trilha</button>
         {stTrack.credit && <button type="button" data-music-credit onClick={() => { try { navigator.clipboard.writeText(stTrack.credit); sayAuto('Crédito copiado — cole na descrição do vídeo'); } catch { /* sem área de transferência */ } }} style={{ ...miniBtn(false, false) }}>Copiar crédito</button>}
       </div>}
@@ -13359,10 +13412,11 @@ const BROLL_SOURCES = [
   { id: 'mix', label: 'Tudo ✨', hint: 'Mistura vídeos e fotos de todos os bancos gratuitos — escolha entre todos' },
   { id: 'pexels', label: '▶ Pexels', hint: 'Vídeos e fotos livres de direitos' },
   { id: 'pixabay', label: '▶ Pixabay', hint: 'Vídeos e fotos livres de direitos' },
+  { id: 'unsplash', label: 'Unsplash', hint: 'Fotos livres (com crédito ao fotógrafo)' },
   { id: 'wikimedia', label: 'Wikimedia', hint: 'Acervo livre (fotos e vídeos com licença livre)' },
   { id: 'google', label: 'Google Imagens', hint: 'Imagens contextuais — atenção a direitos autorais' },
 ];
-const SOURCE_LABEL = { google: 'Google', pexels: 'Pexels', pixabay: 'Pixabay', wikimedia: 'Wikimedia' };
+const SOURCE_LABEL = { google: 'Google', pexels: 'Pexels', pixabay: 'Pixabay', unsplash: 'Unsplash', wikimedia: 'Wikimedia' };
 
 const INTENSITIES = [{ id: 'suave', label: 'Suave' }, { id: 'medio', label: 'Médio' }, { id: 'forte', label: 'Forte' }];
 const COLOR_SLIDERS = [

@@ -777,6 +777,8 @@ export const elementUrl = (id) => `${BASE}/elements/${id}.${elementExt(id)}`;
 /** Vídeo que o navegador toca (H.264 leve quando o original é HEVC/ProRes/10 bits/HDR…). */
 /** Cópia processada de um vídeo (Inverter / Estabilizar, como no CapCut): volta a mídia nova. */
 export const processMediaApi = (id, body) => jsonReq('POST', `${BASE}/media/${encodeURIComponent(id)}/process`, body);
+/** Andamento e batidas de uma música da biblioteca (encaixar o motion na batida). */
+export const musicBeatsApi = (id) => jsonReq('GET', `${BASE}/media/${encodeURIComponent(id)}/beats`);
 export const mediaPreviewUrl = (id, v = '') => `${BASE}/media/${id}/preview${v ? `?v=${v}` : ''}`;
 export const mediaStatus = (id) => jsonReq('GET', `${BASE}/media/${id}/status`);
 /** Biblioteca: tudo o que a conta já enviou (fica guardado para reusar). */

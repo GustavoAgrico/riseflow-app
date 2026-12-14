@@ -28,6 +28,7 @@ import { markFillers } from '../pipeline/cleanup.js';
 import { preciseRemovals, audioAnalysis, detectNoises } from '../pipeline/cutRefine.js';
 import { CLIP_GOALS } from '../pipeline/clipSelect.js';
 import { podcastDefaults, cleanPodcastStyle } from '../../../shared/podcastCut.js';
+import { musicBeats } from '../pipeline/beats.js';
 import { sanitizeHeadline, sanitizeCover, makeCover } from '../pipeline/headline.js';
 import { outputTarget, cleanFitRanges } from '../pipeline/render.js';
 import { brollCandidates, sortByRelevance, rankByRelevance, resolveSource, googleConfig, googleReady, download } from '../pipeline/broll.js';
@@ -595,6 +596,10 @@ function sanitizeBrollPlan(raw) {
       query: typeof p.query === 'string' ? p.query.slice(0, 80) : '',
       // Crédito (autor/licença) da imagem do banco — vai para o relatório do vídeo.
       credit: typeof p.credit === 'string' ? p.credit.replace(/[<>]/g, '').slice(0, 140) : null,
+      // licença e página da mídia (créditos do post) e o aviso de download do Unsplash
+      ...(typeof p.license === 'string' && p.license ? { license: p.license.replace(/[<>]/g, '').slice(0, 160) } : {}),
+      ...(typeof p.page === 'string' && /^https:\/\/[^\s]+$/.test(p.page) && p.page.length < 600 ? { page: p.page } : {}),
+      ...(typeof p.ping === 'string' && p.ping.startsWith('https://api.unsplash.com/') && p.ping.length < 600 ? { ping: p.ping } : {}),
     };
     // URL do banco: http(s) público de imagem/vídeo (o download roda no pipeline). Antes só
     // https: imagem do Google Imagens em site http saía do plano sem aviso e o vídeo ficava
@@ -761,7 +766,7 @@ export function parseOptions(raw) {
       },
     } : {}),
     // Fonte das imagens de B-roll: pexels | pixabay | wikimedia | google | mix (tudo).
-    imageSource: ['pexels', 'pixabay', 'wikimedia', 'google', 'mix'].includes(o.imageSource) ? o.imageSource : 'mix',
+    imageSource: ['pexels', 'pixabay', 'unsplash', 'wikimedia', 'google', 'mix'].includes(o.imageSource) ? o.imageSource : 'mix',
     // Título fixo no vídeo e capa (quadro + título em JPG; opcional no início do vídeo).
     headline: sanitizeHeadline(o.headline),
     cover: sanitizeCover(o.cover),
@@ -1359,6 +1364,24 @@ jobsRouter.post('/media/:id/process', requireAuth, requireVerified, async (req, 
     res.status(201).json(await clipJobs.get(key));
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message || 'não deu para processar o vídeo' });
+  }
+});
+
+// GET /api/media/:id/beats → andamento e batidas da música (encaixar o motion na batida).
+const beatCache = new Map(); // id → Promise
+jobsRouter.get('/media/:id/beats', requireAuth, async (req, res) => {
+  const m = resolveMedia(String(req.params.id));
+  if (!m || (m.ownerId && m.ownerId !== String(req.user.id))) return res.status(404).json({ error: 'mídia não encontrada' });
+  if (m.kind !== 'audio' && m.kind !== 'video') return res.status(400).json({ error: 'só áudio ou vídeo tem batida' });
+  try {
+    if (!beatCache.has(m.id)) {
+      beatCache.set(m.id, musicBeats(m.path));
+      beatCache.get(m.id).catch(() => beatCache.delete(m.id));
+      if (beatCache.size > 200) beatCache.delete(beatCache.keys().next().value);
+    }
+    res.json(await beatCache.get(m.id));
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'não deu para achar a batida' });
   }
 });
 

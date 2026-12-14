@@ -231,7 +231,7 @@ export async function pixabayCandidates(query, { key, orientation = 'portrait', 
       const pick = sizes.find((f) => (f.height || 0) >= targetH * 0.7) || sizes[sizes.length - 1];
       if (!pick) continue;
       const thumb = v.medium?.thumbnail || v.small?.thumbnail || v.tiny?.thumbnail || (h.picture_id ? `https://i.vimeocdn.com/video/${h.picture_id}_640x360.jpg` : null);
-      out.push({ id: `px${h.id}`, link: pick.url, thumb: thumb || pick.url, kind: 'video', source: 'pixabay', credit: h.user ? `Pixabay · ${h.user}` : 'Pixabay', desc: String(h.tags || '') });
+      out.push({ id: `px${h.id}`, link: pick.url, thumb: thumb || pick.url, kind: 'video', source: 'pixabay', credit: h.user ? `Pixabay · ${h.user}` : 'Pixabay', desc: String(h.tags || ''), ...licenseOf('pixabay', h.pageURL) });
     }
   }
   const orient = orientation === 'portrait' ? 'vertical' : 'horizontal';
@@ -240,7 +240,7 @@ export async function pixabayCandidates(query, { key, orientation = 'portrait', 
     const d = await rp.json();
     for (const h of d.hits || []) {
       const link = h.largeImageURL || h.webformatURL;
-      if (link) out.push({ id: `pi${h.id}`, link, thumb: h.webformatURL || h.previewURL || link, kind: 'image', source: 'pixabay', credit: h.user ? `Pixabay · ${h.user}` : 'Pixabay', desc: String(h.tags || '') });
+      if (link) out.push({ id: `pi${h.id}`, link, thumb: h.webformatURL || h.previewURL || link, kind: 'image', source: 'pixabay', credit: h.user ? `Pixabay · ${h.user}` : 'Pixabay', desc: String(h.tags || ''), ...licenseOf('pixabay', h.pageURL) });
     }
   }
   return out;
@@ -285,7 +285,7 @@ export async function wikimediaCandidates(query, { kind = 'image', limit = 6 } =
     if (isVideo && (ii.size || 0) > 60e6) continue; // original enorme (4K): demoraria a baixar e processar
     const artist = String(ii.extmetadata?.Artist?.value || '').replace(/<[^>]+>/g, '').trim().slice(0, 60);
     // Foto: a versão de 1600 px (a original pode ter 8000 px e dezenas de MB).
-    out.push({ id: `w${pg.pageid}`, link: isVideo ? ii.url : (ii.thumburl || ii.url), thumb: ii.thumburl || ii.url, kind: isVideo ? 'video' : 'image', source: 'wikimedia', credit: `${lic}${artist ? ` · ${artist}` : ''} · Wikimedia Commons`, desc: String(pg.title || '').replace(/^File:|\.[a-z0-9]+$/gi, ''), ...(logo ? { logo: true } : {}) });
+    out.push({ id: `w${pg.pageid}`, link: isVideo ? ii.url : (ii.thumburl || ii.url), thumb: ii.thumburl || ii.url, kind: isVideo ? 'video' : 'image', source: 'wikimedia', credit: `${lic}${artist ? ` · ${artist}` : ''} · Wikimedia Commons`, desc: String(pg.title || '').replace(/^File:|\.[a-z0-9]+$/gi, ''), ...(logo ? { logo: true } : {}), license: lic, ...(ii.descriptionurl ? { page: ii.descriptionurl } : {}) });
     if (out.length >= limit) break;
   }
   return out;
@@ -380,6 +380,7 @@ export function resolveSource(wanted, { apiKey, pixabayKey, googleReady } = {}) 
   if (wanted === 'pexels') return apiKey || site ? 'pexels' : 'mix';
   if (wanted === 'pixabay') return pixabayKey || site ? 'pixabay' : 'mix';
   if (wanted === 'google') return googleReady || site ? 'google' : 'mix';
+  if (wanted === 'unsplash') return config.broll.unsplashKey ? 'unsplash' : 'mix';
   if (['wikimedia', 'mix'].includes(wanted)) return wanted; // NASA/Openverse saíram: viram a mistura
   return 'mix';
 }
@@ -442,8 +443,57 @@ async function entityCandidates(query, opts) {
  * usuário escolher/trocar). Não baixa nada — só devolve links + miniaturas.
  * @returns {Promise<Array<{id:string, link:string, thumb:string, kind:'image'|'video'}>>}
  */
+/**
+ * Licença e página de cada banco (o crédito do vídeo publicado leva os dois: quem fez, onde está e
+ * em que termos — como pede a habilidade "free-b-roll"). Puro.
+ */
+export const STOCK_LICENSES = {
+  pexels: 'Licença Pexels: uso comercial livre (crédito ao Pexels e ao autor é bem-vindo)',
+  pixabay: 'Licença Pixabay: uso comercial livre, sem atribuição obrigatória',
+  unsplash: 'Licença Unsplash: uso comercial livre (crédito ao fotógrafo no Unsplash)',
+};
+export function licenseOf(source, page) {
+  return { license: STOCK_LICENSES[source] || null, ...(typeof page === 'string' && /^https:\/\//.test(page) ? { page } : {}) };
+}
+
+/**
+ * UNSPLASH (fotos; licença Unsplash: uso comercial livre). Precisa de UNSPLASH_ACCESS_KEY. A foto
+ * escolhida avisa o Unsplash pelo `download_location` (regra da API) — ver `pingUnsplash`.
+ */
+export async function unsplashCandidates(query, { key, orientation = 'portrait', limit = 6, fetchFn = http } = {}) {
+  if (!key) return [];
+  const orient = orientation === 'portrait' ? 'portrait' : 'landscape';
+  const r = await fetchFn(`https://api.unsplash.com/search/photos?query=${encodeURIComponent(query)}&per_page=${Math.max(3, Math.min(30, limit))}&orientation=${orient}&content_filter=high`, { headers: { Authorization: `Client-ID ${key}`, 'Accept-Version': 'v1' } });
+  if (!r.ok) return [];
+  const d = await r.json();
+  const out = [];
+  for (const p of d.results || []) {
+    const link = p.urls?.regular || p.urls?.full;
+    if (!link) continue;
+    const name = String(p.user?.name || '').slice(0, 60);
+    out.push({
+      id: `u${p.id}`, link, thumb: p.urls?.small || link, kind: 'image', source: 'unsplash',
+      credit: name ? `Foto de ${name} no Unsplash` : 'Unsplash', desc: String(p.alt_description || p.description || ''),
+      ...licenseOf('unsplash', p.links?.html),
+      ...(typeof p.links?.download_location === 'string' && p.links.download_location.startsWith('https://api.unsplash.com/') ? { ping: p.links.download_location } : {}),
+    });
+  }
+  return out;
+}
+
+/** Foto do Unsplash usada no vídeo: avisa o Unsplash (obrigatório pela API). Não trava o vídeo. */
+export async function pingUnsplash(ping, key, fetchFn = http) {
+  if (!ping || !key || !String(ping).startsWith('https://api.unsplash.com/')) return false;
+  try {
+    const r = await fetchFn(ping, { headers: { Authorization: `Client-ID ${key}`, 'Accept-Version': 'v1' } });
+    return Boolean(r.ok);
+  } catch {
+    return false;
+  }
+}
+
 export async function brollCandidates(query, opts = {}) {
-  const { source, apiKey, google, pixabayKey, orientation = 'portrait', targetH = 1280, limit = 6, unrestricted = false, lang = '' } = opts;
+  const { source, apiKey, google, pixabayKey, unsplashKey = config.broll.unsplashKey, orientation = 'portrait', targetH = 1280, limit = 6, unrestricted = false, lang = '' } = opts;
   // App de PC sem chaves de banco de imagens: a busca vai pela conta do site (Pexels,
   // Pixabay, Google com as chaves do servidor). Se não der, segue com o acervo livre.
   if (config.account.server && !opts.noRemote && needsSite(source, { apiKey, pixabayKey, google })) {
@@ -474,7 +524,7 @@ export async function brollCandidates(query, opts = {}) {
   // 'mix': junta VÍDEOS (Pexels, Pixabay), Google Imagens e o acervo livre (Wikimedia
   // Commons) numa lista só, intercalada (vídeo primeiro), para o usuário escolher entre todos.
   if (source === 'mix') {
-    const srcs = [apiKey ? 'pexels' : null, pixabayKey ? 'pixabay' : null, googleReady(google) ? 'google' : null, 'wikimedia'].filter(Boolean);
+    const srcs = [apiKey ? 'pexels' : null, pixabayKey ? 'pixabay' : null, unsplashKey ? 'unsplash' : null, googleReady(google) ? 'google' : null, 'wikimedia'].filter(Boolean);
     const per = Math.max(3, Math.ceil((limit + 3) / srcs.length));
     const lists = await Promise.all(srcs.map((src) => brollCandidates(query, { ...opts, source: src, limit: per })));
     const mixed = [];
@@ -492,6 +542,8 @@ export async function brollCandidates(query, opts = {}) {
       const imgs = out.filter((c) => c.kind !== 'video');
       out.length = 0;
       for (let i = 0; i < Math.max(vids.length, imgs.length); i++) { if (vids[i]) out.push(vids[i]); if (imgs[i]) out.push(imgs[i]); }
+    } else if (source === 'unsplash') {
+      out.push(...await unsplashCandidates(query, { key: unsplashKey, orientation, limit }));
     } else if (source === 'wikimedia') {
       const [vids, imgs] = await Promise.all([wikimediaCandidates(query, { kind: 'video', limit: 2 }), wikimediaCandidates(query, { kind: 'image', limit })]);
       out.push(...vids, ...imgs);
@@ -512,7 +564,7 @@ export async function brollCandidates(query, opts = {}) {
         const d = await rv.json();
         for (const v of d.videos || []) {
           const f = pickBestVideoFile(v.video_files, targetH);
-          if (f) out.push({ id: String(v.id), link: f.link, thumb: v.image, kind: 'video', source: 'pexels', desc: pexelsSlug(v.url) });
+          if (f) out.push({ id: String(v.id), link: f.link, thumb: v.image, kind: 'video', source: 'pexels', desc: pexelsSlug(v.url), credit: v.user?.name ? `Pexels · ${v.user.name}` : 'Pexels', ...licenseOf('pexels', v.url) });
         }
       }
       const rp = await http(`https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&per_page=${limit}&orientation=${orientation}${loc}`, { headers: { Authorization: apiKey } });
@@ -520,7 +572,7 @@ export async function brollCandidates(query, opts = {}) {
         const d = await rp.json();
         for (const p of d.photos || []) {
           const link = pickBestPhotoFile(p.src);
-          if (link) out.push({ id: `p${p.id}`, link, thumb: p.src?.medium || link, kind: 'image', source: 'pexels', desc: String(p.alt || pexelsSlug(p.url)) });
+          if (link) out.push({ id: `p${p.id}`, link, thumb: p.src?.medium || link, kind: 'image', source: 'pexels', desc: String(p.alt || pexelsSlug(p.url)), credit: p.photographer ? `Pexels · ${p.photographer}` : 'Pexels', ...licenseOf('pexels', p.url) });
         }
       }
     }
@@ -685,7 +737,8 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
           await downloadMedia(p.url, p.thumb, file, isImage);
         }
         if (!file) return null;
-        return { start, end, query: p.query || 'mídia', term: p.query || null, file, isImage, zoom: p.zoom, fx: p.fx, fy: p.fy, link: p.url || null, credit: p.credit || null, logo: Boolean(p.logo && isImage) };
+        if (p.ping) pingUnsplash(p.ping, config.broll.unsplashKey);
+        return { start, end, query: p.query || 'mídia', term: p.query || null, file, isImage, zoom: p.zoom, fx: p.fx, fy: p.fy, link: p.url || null, credit: p.credit || null, license: p.license || null, page: p.page || null, logo: Boolean(p.logo && isImage) };
       }
       const m = item;
       const raw = await brollCandidates(m.query, {
@@ -712,7 +765,8 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
       const isImage = hit.kind !== 'video';
       const dest = path.join(work, `broll_${idx}.${extOf(hit.link, isImage)}`);
       await downloadMedia(hit.link, hit.thumb, dest, isImage);
-      return { ...m, file: dest, isImage, link: hit.link, credit: hit.credit || null, source: hit.source, logo: Boolean(hit.logo && isImage) };
+      if (hit.ping) pingUnsplash(hit.ping, config.broll.unsplashKey);
+      return { ...m, file: dest, isImage, link: hit.link, credit: hit.credit || null, license: hit.license || null, page: hit.page || null, source: hit.source, logo: Boolean(hit.logo && isImage) };
     } catch (err) {
       miss.failed++;
       miss.lastError = String(err.message || err).slice(0, 160);
@@ -910,6 +964,7 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
   const items = clips.map((c) => ({
     start: +c.start.toFixed(3), end: +c.end.toFixed(3), kind: c.isImage ? 'image' : 'video', link: c.link || null,
     query: c.query || c.term || null, zoom: c.zoom, fx: c.fx, fy: c.fy, credit: c.credit || null,
+    ...(c.license ? { license: c.license } : {}), ...(c.page ? { page: c.page } : {}),
   }));
   if (visionStats.checked) log.info(`B-roll pela imagem (Claude): ${visionStats.checked} trecho(s) conferidos, ${visionStats.refused} sem imagem que combinasse`);
   return { output, inserted: clips.length, items, layout, ...(framing ? { framing } : {}), ...(visionStats.checked ? { vision: visionStats } : {}) };
