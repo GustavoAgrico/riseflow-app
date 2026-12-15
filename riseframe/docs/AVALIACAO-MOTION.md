@@ -144,6 +144,29 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
 
+## B-roll e silêncio do vídeo "A fábrica pegou fogo" (v1.144) — análise do vídeo enviado
+
+O vídeo enviado (1:45) mostrou: 2,5 s parado antes da 1ª fala; tela preta no B-roll (o clipe de
+banco abria com fade do preto); maquete de fábrica sem fogo para "a fábrica pegou fogo"; família
+num cômodo escuro para "família, velas, abraço" (aniversário); desfile de tambores para "o fogo e o
+céu da cidade"; e nenhuma imagem de 23 s até o fim. Correções (regras do free-b-roll: imagem
+coerente com a linha falada e conferir os quadros de cada cutaway):
+
+- **Acontecimento da frase** (`shared/brollAnchor.js › eventQuery`): fogo/incêndio, enchente,
+  aniversário/velas, Natal, demissão — junto do objeto citado ("factory on fire", "city on fire",
+  "family birthday party cake candles"). Novas cenas: telefone, seguro, planilha, funcionários,
+  salário, dívidas, mesa de jantar, fumaça, ruínas, prédio, reconstrução, fábrica.
+- **Espalhar pelo vídeo inteiro**: o espaço entre imagens leva em conta a duração e o limite (antes
+  as 6 acabavam nos primeiros ~20 s).
+- **Sem busca solta**: palavra sem cena, sem complemento e fora dos temas não vira busca ("fundada",
+  "pensam"); tempo e quantidade (anos, semanas, milhares) e expressões ("todo mundo", "mão de obra")
+  saem.
+- **Começo preto e mídia escura**: o blackdetect/brilho confere cada B-roll baixado; o começo preto
+  é pulado (`-ss`) e mídia toda escura troca pelo próximo resultado (até 3).
+- **Silêncio do começo/fim**: no automático, pela transcrição (mesmo com ruído de fundo a −30 dB);
+  no editor, também na timeline montada (vídeos juntados).
+- IA: as mesmas regras (acontecimento, expressões, espalhar até o fim) no pedido de B-roll.
+
 ## Três habilidades premium (v1.143) — free-b-roll, motion-graphics e vox-style-video
 
 Os três repositórios (matt-j-penny) são guias de processo para agentes, não bibliotecas: as regras

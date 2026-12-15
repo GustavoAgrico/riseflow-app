@@ -4,7 +4,7 @@ import { analyzeWithClaude, analyzeWithOpenAI, analyzeWithGroq, analyzeWithRemot
 import { remoteLlm } from './llm.js';
 import { resolveNiche, NICHES } from './niche.js';
 import { withEntityMoments } from './entities.js';
-import { sceneFor, isAbstract, isSensitive, snapBrollMoments } from '../../../shared/brollAnchor.js';
+import { sceneFor, isAbstract, isSensitive, snapBrollMoments, eventOf, eventQuery } from '../../../shared/brollAnchor.js';
 
 const log = makeLogger('analyze');
 
@@ -19,7 +19,10 @@ const STOP = new Set(
     'because really always never about would could should might wanna gonna gotta just like know think thing things ' +
     'right okay alright yeah well actually maybe there their them then than when what which while where who whom ' +
     'have having been being does doing done make made get got give given going played play different every single ' +
-    'better best much many more most very some something someone anything nothing into from your yours mine ours')
+    'better best much many more most very some something someone anything nothing into from your yours mine ours ' +
+    // tempo, quantidade e palavras vagas: não ilustram nada ("90 anos", "duas semanas", "milhares")
+    'ano anos dia dias mes meses semana semanas hora vez vezes coisa coisas tudo nada milhoes milhões milhares centenas ' +
+    'years year days weeks months times thing things')
     .split(/\s+/),
 );
 
@@ -164,9 +167,23 @@ function nicheLabelPt(niche) {
  * Palavras de conteúdo do trecho, únicas e ranqueadas (tema forte primeiro, depois
  * as mais longas). No fim acrescenta os temas do vídeo como candidatos extras.
  */
+// Expressões em que a palavra não quer dizer o objeto: "todo mundo" (todos), "mão de obra"
+// (trabalhadores), "de novo", "por conta", "dar certo": a palavra sai da busca.
+export function dropIdioms(words) {
+  const low = words.map((w) => String(w).toLowerCase().replace(/[^a-záàâãéêíóôõúüç0-9]/gi, ''));
+  return low.map((w, i) => {
+    const p1 = low[i - 1];
+    const p2 = low[i - 2];
+    if (w === 'mundo' && p1 === 'todo') return '';
+    if (w === 'obra' && p1 === 'de' && p2 === 'mão') return '';
+    if ((w === 'conta' || w === 'certo' || w === 'novo') && ['por', 'dar', 'deu', 'de'].includes(p1)) return '';
+    if (w === 'cabeça' && p1 === 'na') return '';
+    return w;
+  });
+}
+
 function candidateTerms(seg, themeTerms = []) {
-  const words = (seg.words?.length ? seg.words.map((w) => w.word) : String(seg.text || '').split(/\s+/))
-    .map((w) => String(w).toLowerCase().replace(/[^a-záàâãéêíóôõúüç0-9]/gi, ''))
+  const words = dropIdioms(seg.words?.length ? seg.words.map((w) => w.word) : String(seg.text || '').split(/\s+/))
     .filter((w) => w.length >= 4 && !STOP.has(w));
   const uniq = [...new Set(words)];
   // Prioriza os termos que TAMBÉM são tema do vídeo (mais relevantes), depois os
@@ -229,7 +246,10 @@ export function contextQuery(seg, term) {
 }
 
 export function pickBrollMoments(segments, themes, duration, opts = {}) {
-  const everySec = opts.brollEverySec ?? 7;
+  // espalha pelo vídeo INTEIRO: com o limite de imagens, uma a cada ~7 s a partir do começo
+  // acabava nos primeiros 20 s e o resto do vídeo ficava sem nenhuma (o caso do vídeo de 1:45)
+  const maxN = opts.brollMax ?? 6;
+  const everySec = Math.max(opts.brollEverySec ?? 7, ((Number(duration) || 0) - (opts.brollSkipIntro ?? 2)) / Math.max(1, maxN) * 0.85);
   const clipLen = opts.brollClipLen ?? 3.2;
   const skipIntro = opts.brollSkipIntro ?? 2;
   const maxCount = opts.brollMax ?? 6;
@@ -266,6 +286,18 @@ export function pickBrollMoments(segments, themes, duration, opts = {}) {
     if (isSensitive(seg.text || (seg.words || []).map((w) => w.word).join(' '))) continue;
     let query = null;
     let kw = null;
+    // ACONTECIMENTO da frase primeiro ("a fábrica pegou fogo" → fábrica em chamas; "família,
+    // velas, abraço" → aniversário): a imagem mostra o que aconteceu, não só o objeto citado
+    const segText = seg.text || (seg.words || []).map((w) => w.word).join(' ');
+    const evLang = source === 'google' ? 'pt' : 'en';
+    const evQ = eventQuery(segText, evLang);
+    if (evQ && !usedQueries.has(nq(evQ))) {
+      const ev = eventOf(segText);
+      const ws = (seg.words || []).map((w) => String(w.word || ''));
+      const anchorWord = ws.find((w) => /^(f[aá]brica|pr[eé]dio|casa|cidade|loja|empresa|galp[aã]o|escrit[oó]rio)/i.test(w.replace(/[^\p{L}]/gu, ''))) || ws.find((w) => ev.re.test(w)) || null;
+      query = evQ;
+      kw = anchorWord ? anchorWord.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase() : null;
+    }
 
     // Busca em português com contexto (Google Imagens / Wikimedia entendem): a palavra vai
     // com o complemento dela ("apagão" → "apagão de mão de obra"; sozinha trazia foto de falta
@@ -279,9 +311,12 @@ export function pickBrollMoments(segments, themes, duration, opts = {}) {
         const sc = q0.toLowerCase() === c.toLowerCase() ? sceneFor(c, 'pt') : null;
         if (sc) return { c, q: sc, score: (themeTerms.includes(c) ? 2.5 : 1.5) - idx * 0.01 };
         const q = q0;
+        // palavra solta, sem complemento, sem cena e fora dos temas ("fundada", "pensam",
+        // "anos"): não vira busca — trazia imagem aleatória (melhor ficar sem)
+        if (q.toLowerCase() === c.toLowerCase() && !themeTerms.includes(c)) return null;
         const score = (q.toLowerCase() !== c.toLowerCase() ? 3 : 0) + (themeTerms.includes(c) ? 2 : 0) - (isAdjectiveish(c) ? 2 : 0) - idx * 0.01;
         return { c, q, score };
-      }).sort((a, b) => b.score - a.score);
+      }).filter(Boolean).sort((a, b) => b.score - a.score);
       for (const { c, q } of ranked) {
         if (!usedQueries.has(nq(q)) && !usedQueries.has(nq(c))) { query = q; kw = c; return; }
       }
@@ -297,7 +332,9 @@ export function pickBrollMoments(segments, themes, duration, opts = {}) {
       }
     };
 
-    if (source === 'google') {
+    if (query) {
+      // já veio do acontecimento da frase
+    } else if (source === 'google') {
       ptQuery();
       if (!query) {
         const nl = nicheLabelPt(niche);
