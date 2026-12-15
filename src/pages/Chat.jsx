@@ -4,6 +4,7 @@ import { Paperclip, Send, Mic, Trash2, Play, Pause, Image as ImageIcon, FileText
 import { supabase } from '@/lib/supabase'
 import { usageService } from '@services/usageService'
 import { fetchConversations, fetchMessages, sendChatMessage, markConversationRead, deleteConversation, loadConversationMessages, createConversation } from '@services/chatService'
+import { getDirectAccess } from '@services/metaService'
 import { listTemplates, incrementTemplateUse } from '@services/templatesService'
 import { logger } from '@services/activityLogger'
 import { PaywallModal } from '@components/PaywallModal'
@@ -778,6 +779,11 @@ export const Chat = () => {
   const [filterAI, setFilterAI] = useState('all')
 
   const tabs = channelTabs(conversations, connectedChannels)
+  const [directNotice, setDirectNotice] = useState('')
+  useEffect(() => {
+    if (isDemoMode || !userId || !connectedChannels.includes('instagram')) return
+    getDirectAccess().then(d => setDirectNotice(d?.message || '')).catch(() => {})
+  }, [userId, isDemoMode, connectedChannels])
   // A aba lembrada pode ter sumido (canal desconectado): volta para Todas.
   const filterChannel = tabs.some(t => t.id === channelPick) ? channelPick : 'all'
   const pickChannel = (id) => { setFilterChannel(id); try { localStorage.setItem('rf_chat_channel', id) } catch {} }
@@ -888,7 +894,7 @@ export const Chat = () => {
             <div style={{ padding: 24, textAlign: 'center', color: C.muted, fontSize: 13 }}>Carregando...</div>
           ) : filtered.length === 0 ? (
             <div style={{ padding: 24, textAlign: 'center', color: C.muted, fontSize: 13 }}>
-              <p style={{ margin: '0 0 12px' }}>{loadError ? 'Não consegui carregar as conversas. Clique em Atualizar conversas.' : filterChannel !== 'all' && !search && filterStatus === 'all' ? `Nenhuma conversa do ${channelLabel(filterChannel)} ainda. Quando alguém te chamar por lá, aparece aqui.` : conversations.length ? 'Nenhuma conversa com esse filtro' : 'Nenhuma conversa ainda'}</p>
+              <p style={{ margin: '0 0 12px' }}>{loadError ? 'Não consegui carregar as conversas. Clique em Atualizar conversas.' : filterChannel === 'instagram' && directNotice ? directNotice : filterChannel !== 'all' && !search && filterStatus === 'all' ? `Nenhuma conversa do ${channelLabel(filterChannel)} ainda. Quando alguém te chamar por lá, aparece aqui.` : conversations.length ? 'Nenhuma conversa com esse filtro' : 'Nenhuma conversa ainda'}</p>
               <button onClick={() => setShowNew(true)}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'linear-gradient(135deg, #7C3AED 0%, #6366F1 100%)', border: 'none', borderRadius: 10, padding: '9px 14px', color: '#fff', fontSize: 13, fontWeight: 700, fontFamily: F, cursor: 'pointer' }}>
                 <Plus size={15} /> Nova conversa

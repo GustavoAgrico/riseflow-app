@@ -8,6 +8,10 @@ Painel: developers.facebook.com → Meus apps → RiseFlow.
 
 > Enquanto o app estiver em desenvolvimento, só quem tem papel no app (admin, desenvolvedor,
 > testador) consegue conectar a Página e disparar webhooks. A aprovação libera o "Acesso avançado".
+>
+> **Confirmado em 15/12/2026:** a Graph responde `#200 / 2534048` ("O app não tem acesso avançado à permissão
+> instagram_manage_messages") ao pedir a conversa de uma pessoa sem papel no app; a listagem geral só devolve
+> "Timeout". Por isso o Direct não importa nem recebe de clientes. O CRM detecta e avisa (`checkAccess` em `server/metaSync.js`).
 
 ---
 

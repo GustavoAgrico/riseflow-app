@@ -18,6 +18,7 @@ vi.mock('@/lib/supabase', () => {
   const ch = { on: () => ch, subscribe: () => ch }
   return { supabase: { from: () => q, channel: () => ch, removeChannel: () => {}, auth: { getSession: async () => ({ data: { session: null } }) } } }
 })
+vi.mock('@services/metaService', () => ({ getDirectAccess: async () => ({ state: 'blocked', message: 'Falta a Meta aprovar' }) }))
 vi.mock('@services/socket', () => ({ socket: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }))
 
 import { Chat } from './Chat'
@@ -45,6 +46,15 @@ describe('Chat — lista de conversas', () => {
     expect(document.querySelectorAll('[data-channel="whatsapp"]').length).toBe(0)
     expect(document.querySelectorAll('[data-channel="instagram"]').length).toBe(1)
     expect(localStorage.getItem('rf_chat_channel')).toBe('instagram')
+    localStorage.clear()
+  })
+
+  it('aba Instagram vazia explica que falta a aprovação da Meta', async () => {
+    fetchConversations.mockResolvedValue([conv])
+    open()
+    await screen.findAllByText('Ana Souza')
+    fireEvent.click(screen.getByRole('tab', { name: /Instagram/ }))
+    expect(await screen.findByText('Falta a Meta aprovar')).toBeTruthy()
     localStorage.clear()
   })
 

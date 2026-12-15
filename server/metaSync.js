@@ -22,6 +22,36 @@ function isMetaBusy(e) {
   return [-2, -1, 1, 2, 4, 17, 32, 613].includes(Number(g.code))
 }
 
+// Sem o acesso avançado do app, a Meta só entrega Directs de quem tem função nele. A listagem geral
+// esconde isso atrás de um "Timeout"; perguntando por uma pessoa (quem comentou nos posts), ela diz o motivo.
+const NO_ACCESS = 2534048
+const NO_ACCESS_MSG = 'A Meta ainda não aprovou o app do RiseFlow para ler Directs de clientes (falta o acesso avançado a "instagram_manage_messages"). Reconectar não resolve: é preciso pedir a aprovação no painel da Meta.'
+const access = new Map() // `${userId}` → { at, state }
+const ACCESS_TTL = 10 * 60_000
+
+// 'ok' | 'blocked' | 'unknown' (ninguém comentou, ou a Meta falhou por outro motivo).
+async function checkAccess({ userId, channel, pageId, igId, token }, { get = axios.get, fresh = false } = {}) {
+  if (channel !== 'instagram' || !igId) return 'unknown'
+  const hit = access.get(userId)
+  if (!fresh && hit && Date.now() - hit.at < ACCESS_TTL) return hit.state
+  let state = 'unknown'
+  try {
+    const { data } = await get(`${GRAPH}/${igId}/media`, { params: { fields: 'comments.limit(20){from}', limit: 15, access_token: token }, timeout: 20_000 })
+    const people = new Set()
+    for (const m of data?.data || []) for (const c of m.comments?.data || []) if (c.from?.id && String(c.from.id) !== String(igId)) people.add(String(c.from.id))
+    for (const id of [...people].slice(0, 8)) {
+      try {
+        const r = await get(`${GRAPH}/${pageId}/conversations`, { params: { platform: 'instagram', user_id: id, fields: 'id', access_token: token }, timeout: 20_000 })
+        if (r.data?.data?.length) state = 'ok'
+      } catch (e) {
+        if (Number(graphError(e)?.error_subcode) === NO_ACCESS) { state = 'blocked'; break }
+      }
+    }
+  } catch (e) { console.warn('[meta-sync] verificação de acesso:', graphError(e)?.message || e.message) }
+  access.set(userId, { at: Date.now(), state })
+  return state
+}
+
 // Uma página da listagem, reduzindo o pedido a cada recusa.
 async function listPage({ pageId, token, channel, after }, deps) {
   let last
@@ -101,6 +131,7 @@ async function storeThread({ userId, channel, thread }) {
 }
 
 async function run(ctx, job, deps) {
+  if (await checkAccess(ctx, { get: deps.get, fresh: true }) === 'blocked') throw Object.assign(new Error(NO_ACCESS_MSG), { blocked: true })
   let after = null
   do {
     const page = await listPage({ ...ctx, after }, deps)
@@ -142,7 +173,7 @@ function start(ctx, deps = {}, attempt = 0) {
   const job = { state: 'running', conversations: 0, messages: 0, skipped: 0, error: null, nextAt: null, finishedAt: null }
   jobs.set(key, job)
   job.promise = run(ctx, job, d).then(() => { job.state = 'done' }).catch((e) => {
-    const busy = isMetaBusy(e)
+    const busy = !e.blocked && isMetaBusy(e)
     console.warn(`[meta-sync] ${ctx.channel}:`, graphError(e)?.message || e.message)
     if (busy && RETRY_MIN[attempt]) {
       const ms = RETRY_MIN[attempt] * 60_000
@@ -154,7 +185,7 @@ function start(ctx, deps = {}, attempt = 0) {
         if (fresh) start(fresh, deps, attempt + 1)
       }, ms)
       job.timer.unref?.()
-    } else job.state = 'error'
+    } else job.state = e.blocked ? 'blocked' : 'error'
     job.error = busy
       ? 'A Meta não conseguiu entregar a lista de conversas antigas desta conta (o tempo esgota do lado dela).'
       : graphError(e)?.message || e.message
@@ -172,4 +203,4 @@ function cancel(userId, channel) {
   jobs.delete(key)
 }
 
-module.exports = { start, status, cancel, parseThread, onlyNew, isMetaBusy, _jobs: jobs }
+module.exports = { checkAccess, NO_ACCESS_MSG, _access: access, start, status, cancel, parseThread, onlyNew, isMetaBusy, _jobs: jobs }

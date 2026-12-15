@@ -299,7 +299,7 @@ async function syncContext(userId, channel) {
   const { token, pageId, igId, igUsername, pageName } = await loadPageConfig(userId, channel)
   meta.registerPage({ pageId, userId, channel, token, pageName, igId }) // habilita envio depois
   return {
-    userId, channel, token, pageId, selfIds: [pageId, igId, igUsername],
+    userId, channel, token, pageId, igId, selfIds: [pageId, igId, igUsername],
     onChat: (phone, lastIncomingAt) => meta.rememberChat(phone, { pageId, lastIncomingAt }),
     reload: () => syncContext(userId, channel),
   }
@@ -315,6 +315,15 @@ router.post('/sync-conversations', async (req, res) => {
   } catch (err) {
     res.status(400).json({ error: err.response?.data?.error?.message || err.message })
   }
+})
+// O app já pode ler Directs de clientes? (a Meta exige aprovação)
+router.get('/direct-access', async (req, res) => {
+  const userId = req.user?.sub
+  if (!userId) return res.status(401).json({ error: 'não autenticado' })
+  try {
+    const state = await metaSync.checkAccess(await syncContext(userId, 'instagram'))
+    res.json({ state, message: state === 'blocked' ? metaSync.NO_ACCESS_MSG : null })
+  } catch { res.json({ state: 'unknown', message: null }) }
 })
 router.get('/sync-conversations', (req, res) => {
   const userId = req.user?.sub || (process.env.NODE_ENV !== 'production' ? req.query.userId : null)

@@ -43,6 +43,20 @@ describe('importação do Direct', () => {
     expect(chats).toEqual(['ig77'])
     expect(sync.status('U', 'instagram')).toMatchObject({ state: 'done', conversations: 1, messages: 3 })
   })
+  it('app sem aprovação: diz o motivo em vez de insistir na listagem', async () => {
+    const urls = []
+    const get = async (url, { params }) => {
+      urls.push(url)
+      if (url.endsWith('/media')) return { data: { data: [{ comments: { data: [{ from: { id: 'IG' } }, { from: { id: '9' } }] } }] } }
+      if (params.user_id) throw Object.assign(new Error('403'), { response: { status: 403, data: { error: { code: 200, error_subcode: 2534048, message: 'sem acesso avançado' } } } })
+      throw busy()
+    }
+    sync.start({ ...ctx, igId: 'IG' }, { get, sleep: async () => {} })
+    await wait()
+    expect(sync.status('U', 'instagram')).toMatchObject({ state: 'blocked', nextAt: null, error: sync.NO_ACCESS_MSG })
+    expect(urls.length).toBe(2)
+    sync._access.clear()
+  })
   it('Meta fora: agenda nova tentativa; sem permissão: para e mostra o motivo', async () => {
     sync.start(ctx, { get: async () => { throw busy() }, sleep: async () => {} })
     await wait()

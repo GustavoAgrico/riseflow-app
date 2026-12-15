@@ -4,7 +4,7 @@ import { useAuth } from '@context/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { getInstanceStatus, disconnectInstance } from '@/services/evolutionApi'
 import { disconnectTelegram } from '@services/telegramService'
-import { disconnectMeta, getMetaFollowers, syncMetaConversations, getMetaSyncStatus, metaErrorMessage } from '@services/metaService'
+import { disconnectMeta, getMetaFollowers, syncMetaConversations, getMetaSyncStatus, getDirectAccess, metaErrorMessage } from '@services/metaService'
 import { disconnectWhatsAppCloud } from '@services/whatsappCloudService'
 import { WhatsAppModal } from '@components/Integrations/WhatsAppModal'
 import { WhatsAppManagePanel } from '@components/Integrations/WhatsAppManagePanel'
@@ -65,6 +65,7 @@ function MetaStats({ userId, channel }) {
     let on = true
     const load = () => getMetaSyncStatus(userId, channel).then(d => { if (on && d?.state !== 'idle') setSync(d) }).catch(() => {})
     load()
+    if (channel === 'instagram') getDirectAccess().then(d => { if (on && d.state === 'blocked') setSync({ state: 'blocked', error: d.message }) }).catch(() => {})
     const id = syncing ? setInterval(load, 4000) : null
     return () => { on = false; clearInterval(id) }
   }, [userId, channel, syncing])
@@ -79,6 +80,7 @@ function MetaStats({ userId, channel }) {
     : syncing ? (sync.conversations ? `${sync.conversations} conversa(s) importada(s)…` : 'A Meta costuma demorar. Pode sair desta tela, a importação continua.')
     : sync.state === 'done' ? (sync.conversations ? `✓ ${sync.conversations} conversa(s) · ${sync.messages} mensagem(ns) nova(s)` : 'A Meta não tem conversas antigas para importar.')
     : sync.state === 'waiting' ? `${sync.error} Vou tentar de novo sozinho às ${new Date(sync.nextAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`
+    : sync.state === 'blocked' ? sync.error
     : `Erro: ${sync.error}`
 
   return (
@@ -105,7 +107,7 @@ function MetaStats({ userId, channel }) {
         {syncing ? 'Importando…' : channel === 'instagram' ? 'Importar conversas do Direct' : 'Importar conversas do Messenger'}
       </button>
       {syncMsg && (
-        <p className={clsx('text-[11px] text-center leading-relaxed', ['waiting', 'error'].includes(sync.state) ? 'text-amber-300' : 'text-slate-400')}>{syncMsg}</p>
+        <p className={clsx('text-[11px] text-center leading-relaxed', ['waiting', 'error', 'blocked'].includes(sync.state) ? 'text-amber-300' : 'text-slate-400')}>{syncMsg}</p>
       )}
     </div>
   )

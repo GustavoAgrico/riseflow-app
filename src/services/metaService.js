@@ -72,3 +72,6 @@ export const runMetaOauth = async (userId) => {
     }, 700)
   })
 }
+
+// { state: 'ok' | 'blocked' | 'unknown', message }: a Meta já liberou o app para ler Directs de clientes?
+export const getDirectAccess = () => api.get('/meta/direct-access', { timeout: 60_000 }).then(r => r.data)
