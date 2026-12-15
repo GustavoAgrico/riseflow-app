@@ -10,6 +10,8 @@ import { PaywallModal } from '@components/PaywallModal'
 import { LeadScorePanel } from '@components/LeadScorePanel'
 import { NotesPanel } from '@components/NotesPanel'
 import { NewConversationModal } from '@components/Chat/NewConversationModal'
+import { ChannelTabs, ChannelBadge } from '@components/Chat/ChannelTabs'
+import { channelOf, channelTabs, channelLabel } from '@lib/channels'
 import { leadQualification } from '@services/leadQualificationService'
 import { generateReply } from '@services/attendanceAI'
 import { useIsMobile } from '@hooks/useIsMobile'
@@ -761,20 +763,22 @@ export const Chat = () => {
   }
 
   const [filterStatus, setFilterStatus] = useState('all')
-  const [filterChannel, setFilterChannel] = useState('all')
+  const [channelPick, setFilterChannel] = useState(() => { try { return localStorage.getItem('rf_chat_channel') || 'all' } catch { return 'all' } })
   const [filterAI, setFilterAI] = useState('all')
 
+  const tabs = channelTabs(conversations, connectedChannels)
+  // A aba lembrada pode ter sumido (canal desconectado): volta para Todas.
+  const filterChannel = tabs.some(t => t.id === channelPick) ? channelPick : 'all'
+  const pickChannel = (id) => { setFilterChannel(id); try { localStorage.setItem('rf_chat_channel', id) } catch {} }
+
   const filtered = conversations.filter(c => {
-    if (search && !c.name.toLowerCase().includes(search.toLowerCase())) return false
+    if (search) {
+      const q = search.trim().toLowerCase(), digits = onlyDigits(q)
+      if (!c.name.toLowerCase().includes(q) && !(digits.length >= 3 && onlyDigits(c.phone).includes(digits))) return false
+    }
     if (filterStatus === 'unread' && !(c.unread > 0)) return false
     if (filterStatus === 'ai' && !c.auto) return false
-    if (filterChannel !== 'all') {
-      const ch = (c.phone || '').startsWith('tg/') ? 'telegram'
-        : (c.phone || '').startsWith('fb/') ? 'facebook'
-        : (c.phone || '').startsWith('ig/') ? 'instagram'
-        : 'whatsapp'
-      if (ch !== filterChannel) return false
-    }
+    if (filterChannel !== 'all' && channelOf(c.phone) !== filterChannel) return false
     return true
   })
 
@@ -850,28 +854,22 @@ export const Chat = () => {
               ))}
             </div>
           )}
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar conversa"
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar por nome ou número"
             style={{ width: '100%', background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, padding: '9px 12px', color: C.text, fontSize: 13, outline: 'none', fontFamily: F, boxSizing: 'border-box' }} />
+          <ChannelTabs tabs={tabs} value={filterChannel} onChange={pickChannel} />
           <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-            {[['all', 'Todas'], ['unread', 'Não lidas'], ['ai', 'Com IA']].map(([v, l]) => (
-              <button key={v} onClick={() => setFilterStatus(v)} style={{ fontSize: 11, fontWeight: 600, padding: '4px 10px', borderRadius: 6, border: `1px solid ${filterStatus === v ? C.purple + '66' : C.border}`, background: filterStatus === v ? C.purple + '22' : 'transparent', color: filterStatus === v ? '#A78BFA' : C.muted, cursor: 'pointer', fontFamily: F }}>{l}</button>
+            {[['unread', 'Não lidas'], ['ai', 'Com IA']].map(([v, l]) => (
+              <button key={v} aria-pressed={filterStatus === v} onClick={() => setFilterStatus(s => s === v ? 'all' : v)} style={{ fontSize: 11, fontWeight: 600, padding: '4px 10px', borderRadius: 6, border: `1px solid ${filterStatus === v ? C.purple + '66' : C.border}`, background: filterStatus === v ? C.purple + '22' : 'transparent', color: filterStatus === v ? '#A78BFA' : C.muted, cursor: 'pointer', fontFamily: F }}>{l}</button>
             ))}
-            <select value={filterChannel} onChange={e => setFilterChannel(e.target.value)} style={{ fontSize: 11, fontWeight: 600, padding: '4px 8px', borderRadius: 6, border: `1px solid ${filterChannel !== 'all' ? C.purple + '66' : C.border}`, background: filterChannel !== 'all' ? C.purple + '22' : 'transparent', color: filterChannel !== 'all' ? '#A78BFA' : C.muted, cursor: 'pointer', fontFamily: F, outline: 'none' }}>
-              <option value="all" style={{ background: C.bg, color: C.text }}>Canal</option>
-              <option value="whatsapp" style={{ background: C.bg, color: C.text }}>WhatsApp</option>
-              <option value="instagram" style={{ background: C.bg, color: C.text }}>Instagram</option>
-              <option value="facebook" style={{ background: C.bg, color: C.text }}>Facebook</option>
-              <option value="telegram" style={{ background: C.bg, color: C.text }}>Telegram</option>
-            </select>
           </div>
-          {<button onClick={doSync} disabled={syncing} title="Buscar as conversas de novo"
+          <button onClick={doSync} disabled={syncing} title="Buscar as conversas de novo"
             style={{ width: '100%', boxSizing: 'border-box', marginTop: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
               background: syncing ? C.border : 'linear-gradient(135deg, #7C3AED 0%, #6366F1 100%)', border: 'none', borderRadius: 10, padding: '11px 14px',
               color: '#fff', fontSize: 13, fontWeight: 700, fontFamily: F, cursor: syncing ? 'default' : 'pointer',
               boxShadow: syncing ? 'none' : '0 4px 14px rgba(124,58,237,.35)', transition: 'opacity .15s, box-shadow .15s' }}>
             <RefreshCw size={15} className={syncing ? 'animate-spin' : ''} />
             {syncing ? 'Atualizando...' : 'Atualizar conversas'}
-          </button>}
+          </button>
           {syncMsg && <p style={{ margin: '8px 0 0', fontSize: 11, color: C.muted, textAlign: 'center' }}>{syncMsg}</p>}
         </div>
         <div style={{ flex: 1, overflowY: 'auto' }}>
@@ -879,7 +877,7 @@ export const Chat = () => {
             <div style={{ padding: 24, textAlign: 'center', color: C.muted, fontSize: 13 }}>Carregando...</div>
           ) : filtered.length === 0 ? (
             <div style={{ padding: 24, textAlign: 'center', color: C.muted, fontSize: 13 }}>
-              <p style={{ margin: '0 0 12px' }}>{loadError ? 'Não consegui carregar as conversas. Clique em Atualizar conversas.' : conversations.length ? 'Nenhuma conversa com esse filtro' : 'Nenhuma conversa ainda'}</p>
+              <p style={{ margin: '0 0 12px' }}>{loadError ? 'Não consegui carregar as conversas. Clique em Atualizar conversas.' : filterChannel !== 'all' && !search && filterStatus === 'all' ? `Nenhuma conversa do ${channelLabel(filterChannel)} ainda. Quando alguém te chamar por lá, aparece aqui.` : conversations.length ? 'Nenhuma conversa com esse filtro' : 'Nenhuma conversa ainda'}</p>
               <button onClick={() => setShowNew(true)}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'linear-gradient(135deg, #7C3AED 0%, #6366F1 100%)', border: 'none', borderRadius: 10, padding: '9px 14px', color: '#fff', fontSize: 13, fontWeight: 700, fontFamily: F, cursor: 'pointer' }}>
                 <Plus size={15} /> Nova conversa
@@ -891,7 +889,7 @@ export const Chat = () => {
               style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', cursor: 'pointer', background: c.id === selectedId ? C.border : 'transparent', borderBottom: `1px solid ${C.bg}` }}>
               <div style={{ position: 'relative', flexShrink: 0 }}>
                 <div style={{ width: 46, height: 46, borderRadius: '50%', background: c.av, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700, fontSize: 15 }}>{ini(c.name)}</div>
-                {c.online && <div style={{ position: 'absolute', bottom: 1, right: 1, width: 12, height: 12, borderRadius: '50%', background: C.green, border: `2px solid ${C.panel}` }} />}
+                <ChannelBadge id={channelOf(c.phone)} border={c.id === selectedId ? C.border : C.panel} />
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -930,7 +928,7 @@ export const Chat = () => {
           <div style={{ width: 40, height: 40, borderRadius: '50%', background: sel.av, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700, fontSize: 14, flexShrink: 0 }}>{ini(sel.name)}</div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: C.text }}>{sel.name}</p>
-            <p style={{ margin: 0, fontSize: 11, color: typing ? C.green : C.dim }}>{typing ? 'Digitando...' : 'Online'}</p>
+            <p style={{ margin: 0, fontSize: 11, color: typing ? C.green : C.dim }}>{typing ? 'Digitando...' : channelLabel(channelOf(sel.phone))}</p>
           </div>
           <button onClick={toggleHuman} disabled={humanBusy}
             title={sel.human ? 'Você está atendendo: a IA não responde este contato. Clique para devolver para a IA.' : 'A IA está atendendo. Clique para assumir a conversa (a IA para de responder este contato).'}

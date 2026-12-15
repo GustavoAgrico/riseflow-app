@@ -34,6 +34,20 @@ describe('Chat — lista de conversas', () => {
     expect((await screen.findAllByText('Ana Souza')).length).toBeGreaterThan(0)
   })
 
+  it('separa por plataforma e lembra a aba escolhida', async () => {
+    const insta = { ...conv, id: 'c2', contact_name: 'Bia Insta', contact_phone: 'ig17841400000000001', unread_count: 0 }
+    fetchConversations.mockResolvedValue([conv, insta])
+    open()
+    await screen.findAllByText('Bia Insta')
+    fireEvent.click(screen.getByRole('tab', { name: /Instagram/ }))
+    expect(screen.getAllByTitle('Excluir conversa').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Bia Insta')).toBeTruthy()
+    expect(document.querySelectorAll('[data-channel="whatsapp"]').length).toBe(0)
+    expect(document.querySelectorAll('[data-channel="instagram"]').length).toBe(1)
+    expect(localStorage.getItem('rf_chat_channel')).toBe('instagram')
+    localStorage.clear()
+  })
+
   it('avisa quando o carregamento falha e "Atualizar" traz a lista', async () => {
     fetchConversations.mockRejectedValueOnce(new Error('rede'))
     open()

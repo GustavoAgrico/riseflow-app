@@ -5,14 +5,7 @@ import {
   getMessages,
 } from '@/services/evolutionApi'
 import api from '@/services/api'
-
-const channelOf = (phone) => {
-  const p = String(phone || '')
-  if (/^fb\d+$/.test(p)) return 'facebook'
-  if (/^ig\d+$/.test(p)) return 'instagram'
-  if (/^tg-?\d+$/.test(p)) return 'telegram'
-  return 'whatsapp'
-}
+import { channelOf } from '@/lib/channels'
 
 const sendByChannel = async (phone, text, userId) => {
   const ch = channelOf(phone)
