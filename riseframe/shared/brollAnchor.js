@@ -56,7 +56,7 @@ export const VISUAL_SCENES = [
   { k: ['equipe', 'time de', 'team'], pt: 'equipe trabalhando junta', en: 'team working together' },
   { k: ['lider', 'leader', 'chefe', 'boss'], pt: 'líder conduzindo reunião', en: 'leader leading meeting' },
   { k: ['saude', 'health', 'medic', 'doctor'], pt: 'médico atendendo paciente', en: 'doctor with patient' },
-  { k: ['comid', 'aliment', 'dieta', 'food', 'diet', 'eat'], pt: 'prato de comida saudável', en: 'healthy food plate' },
+  { k: ['aliment', 'dieta', 'food', 'diet', 'eat'], pt: 'prato de comida saudável', en: 'healthy food plate' },
   { k: ['viag', 'travel', 'trip'], pt: 'pessoa viajando com mala no aeroporto', en: 'traveler with suitcase airport' },
   { k: ['cidade', 'city'], pt: 'cidade vista de cima', en: 'city aerial view' },
   { k: ['sorte', 'luck', 'lucky'], pt: 'trevo de quatro folhas', en: 'four leaf clover' },
@@ -68,10 +68,60 @@ export const VISUAL_SCENES = [
   { k: ['decis', 'escolh', 'decision', 'choice', 'choose'], pt: 'pessoa diante de dois caminhos', en: 'person at crossroads two paths' },
   { k: ['sonh', 'dream'], pt: 'pessoa olhando o horizonte ao pôr do sol', en: 'person looking at horizon sunset' },
   { k: ['jovem', 'younger', 'young', 'youth'], pt: 'jovem sozinho caminhando na cidade', en: 'young man walking alone city' },
+  { k: ['telefon', 'phone call', 'ligacao', 'ligou'], pt: 'telefone antigo tocando', en: 'old telephone ringing' },
+  { k: ['seguro=', 'seguros=', 'seguradora', 'insurance'], pt: 'pessoa assinando apólice de seguro', en: 'signing insurance papers' },
+  { k: ['planilha', 'spreadsheet'], pt: 'planilha financeira na tela do computador', en: 'financial spreadsheet on computer screen' },
+  { k: ['funcionari', 'operari', 'empregados', 'colaborador', 'employee', 'worker'], pt: 'operários de fábrica reunidos', en: 'factory workers team' },
+  { k: ['salari', 'paycheck', 'salary'], pt: 'pagamento de salário em dinheiro', en: 'paycheck salary money' },
+  { k: ['divida', 'debt', 'boleto', 'contas='], pt: 'contas e dívidas sobre a mesa', en: 'unpaid bills debt on table' },
+  { k: ['comida', 'jantar', 'almoco', 'dinner', 'meal'], pt: 'família jantando à mesa', en: 'family dinner at table' },
+  { k: ['fumaca', 'smoke'], pt: 'fumaça escura subindo', en: 'dark smoke rising' },
+  { k: ['ruina', 'escombro', 'destrocos', 'ruins', 'rubble'], pt: 'ruínas de prédio queimado', en: 'burned building ruins' },
+  { k: ['predio', 'edificio', 'building'], pt: 'prédio comercial visto de fora', en: 'commercial building exterior' },
+  { k: ['reconstr', 'rebuild', 'construction'], pt: 'obra de reconstrução de prédio', en: 'building construction site' },
+  { k: ['fabrica', 'industria', 'galpao', 'factory', 'industry'], pt: 'fábrica com linha de produção', en: 'factory production line' },
   { k: ['qualidad', 'quality'], pt: 'artesão trabalhando com cuidado', en: 'craftsman careful work detail' },
   { k: ['quantidad', 'quantity'], pt: 'pilha enorme de caixas', en: 'huge pile of boxes' },
   { k: ['princip', 'principle', 'fundament'], pt: 'mão construindo a base de uma estrutura', en: 'hands building foundation blocks' },
 ];
+
+/**
+ * O ACONTECIMENTO da frase (o que a imagem precisa mostrar além do objeto): "a fábrica pegou
+ * fogo" é fábrica EM CHAMAS, não uma fábrica qualquer; "família, velas, abraço" é aniversário.
+ * Ordem = prioridade. `with(nounPt, nounEn)` monta a busca com o objeto da frase. Puro.
+ */
+export const EVENT_SCENES = [
+  { id: 'fogo', re: /\b(fogo|incendi\w*|chamas?|queim\w*|labareda\w*|fire|flames?|burn\w*|blaze)\b/i, pt: 'incêndio com chamas à noite', en: 'big fire flames at night', with: (p, e) => [`${p} em chamas`, `${e} on fire`] },
+  { id: 'enchente', re: /\b(enchente|inunda\w*|alag\w*|flood\w*)\b/i, pt: 'rua alagada por enchente', en: 'flooded street', with: (p, e) => [`${p} alagada por enchente`, `flooded ${e}`] },
+  { id: 'aniversario', re: /\b(anivers[aá]rio|velas|bolo|parab[eé]ns|birthday|candles)\b/i, pt: 'família comemorando aniversário com bolo e velas', en: 'family birthday party cake candles' },
+  { id: 'natal', re: /\b(natal|natalin\w*|christmas)\b/i, pt: 'família no Natal com árvore iluminada', en: 'family christmas tree lights' },
+  { id: 'demissao', re: /\b(demiti\w*|demiss\w*|desempreg\w*|sem trabalho|fechar as portas|fired|layoff\w*)\b/i, pt: 'funcionário saindo com caixa de pertences', en: 'employee leaving office with box' },
+];
+const NOUN_EN = { fabrica: 'factory', industria: 'factory', galpao: 'warehouse', predio: 'building', edificio: 'building', casa: 'house', cidade: 'city', loja: 'store', empresa: 'company building', escritorio: 'office', floresta: 'forest', carro: 'car', escola: 'school', igreja: 'church', rua: 'street', bairro: 'neighborhood', hospital: 'hospital', fazenda: 'farm', mercado: 'market' };
+const NOUN_PT = { fabrica: 'fábrica', industria: 'indústria', galpao: 'galpão', predio: 'prédio', edificio: 'edifício', escritorio: 'escritório' };
+
+/** O acontecimento da frase (ou null). Puro. */
+export function eventOf(text) {
+  const t = String(text || '');
+  return EVENT_SCENES.find((e) => e.re.test(t)) || null;
+}
+
+/**
+ * Busca de cena para o trecho com acontecimento: o acontecimento junto do objeto citado na frase
+ * ("fábrica em chamas" / "factory on fire"), ou a cena do acontecimento sozinha. Sem
+ * acontecimento: null (vale a busca normal). Puro.
+ */
+export function eventQuery(text, lang = 'en') {
+  const ev = eventOf(text);
+  if (!ev) return null;
+  const words = String(text || '').split(/\s+/).map(norm);
+  const noun = ev.with ? words.find((w) => NOUN_EN[w]) : null;
+  if (noun) {
+    const [pt, en] = ev.with(NOUN_PT[noun] || noun, NOUN_EN[noun]);
+    return lang === 'pt' ? pt : en;
+  }
+  return lang === 'pt' ? ev.pt : ev.en;
+}
 
 /** Relato sensível: a imagem por cima tiraria o foco (e pode ofender). Puro. */
 const SENSITIVE = /(suic|se matar|tirar a (pr[oó]pria )?vida|end it|kill myself|morr|morte|faleceu|funeral|velorio|death|died|abus|estupr|rape|violenc|cancer|c[aâ]ncer|overdose|luto|grief)/i;

@@ -664,6 +664,34 @@ async function pool(items, n, fn) {
  * Só roda com PEXELS_API_KEY.
  * @returns {Promise<{output:string, inserted:number}>}
  */
+/**
+ * Começo preto do B-roll (vídeo de banco que abre com fade do preto) e mídia toda escura. Lê o
+ * relatório do blackdetect (vídeo) ou o brilho médio (foto). Puro (só o texto). Exportado p/ teste.
+ * @returns {{ offset: number, allDark: boolean }}
+ */
+export function parseDarkLead(stderr, { probeSec = 6, isImage = false } = {}) {
+  const txt = String(stderr || '');
+  if (isImage) {
+    const ys = [...txt.matchAll(/lavfi\.signalstats\.YAVG=([0-9.]+)/g)].map((m) => Number(m[1]));
+    const y = ys.length ? ys[0] : 128;
+    return { offset: 0, allDark: y < 16 };
+  }
+  const runs = [...txt.matchAll(/black_start:\s*([0-9.]+)\s+black_end:\s*([0-9.]+)/g)].map((m) => ({ a: Number(m[1]), b: Number(m[2]) }));
+  const first = runs.find((r) => r.a <= 0.08);
+  const offset = first ? +(first.b + 0.04).toFixed(3) : 0;
+  return { offset, allDark: offset >= probeSec - 0.3 };
+}
+export async function darkLead(file, { isImage = false, probeSec = 6 } = {}) {
+  try {
+    const { stderr } = isImage
+      ? await runFfmpeg(['-i', file, '-frames:v', '1', '-vf', 'scale=160:-2,signalstats,metadata=print', '-f', 'null', '-'], { label: 'broll-escuro', quiet: true })
+      : await runFfmpeg(['-t', String(probeSec), '-i', file, '-an', '-vf', 'scale=160:-2,blackdetect=d=0.05:pic_th=0.92:pix_th=0.08', '-f', 'null', '-'], { label: 'broll-preto', quiet: true });
+    return parseDarkLead(stderr, { probeSec, isImage });
+  } catch {
+    return { offset: 0, allDark: false };
+  }
+}
+
 export async function insertBroll(input, work, meta, analysis, options, onProgress) {
   // Chave da interface (options.pexelsKey) tem prioridade; senão, a do servidor (.env).
   const apiKey = options.pexelsKey || config.broll.pexelsKey;
@@ -737,8 +765,11 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
           await downloadMedia(p.url, p.thumb, file, isImage);
         }
         if (!file) return null;
+        // começo preto (fade do preto no vídeo de banco) pula; mídia toda escura sai
+        const dk = await darkLead(file, { isImage });
+        if (dk.allDark) { log.warn(`B-roll (plano) em ${start.toFixed(1)}s está todo escuro: fica de fora`); return null; }
         if (p.ping) pingUnsplash(p.ping, config.broll.unsplashKey);
-        return { start, end, query: p.query || 'mídia', term: p.query || null, file, isImage, zoom: p.zoom, fx: p.fx, fy: p.fy, link: p.url || null, credit: p.credit || null, license: p.license || null, page: p.page || null, logo: Boolean(p.logo && isImage) };
+        return { start, end, query: p.query || 'mídia', term: p.query || null, file, isImage, zoom: p.zoom, fx: p.fx, fy: p.fy, link: p.url || null, credit: p.credit || null, license: p.license || null, page: p.page || null, logo: Boolean(p.logo && isImage), ...(dk.offset > 0 && !isImage ? { offset: dk.offset } : {}) };
       }
       const m = item;
       const raw = await brollCandidates(m.query, {
@@ -761,12 +792,27 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
         if (!hit) { miss.none++; log.info(cands.length ? `sem B-roll que combine com "${m.query}" (${cands.length} resultado(s) sem relação)` : `sem B-roll para "${m.query}"`); } else miss.late++;
         return null;
       }
-      usedIds.add(hit.id);
-      const isImage = hit.kind !== 'video';
-      const dest = path.join(work, `broll_${idx}.${extOf(hit.link, isImage)}`);
-      await downloadMedia(hit.link, hit.thumb, dest, isImage);
-      if (hit.ping) pingUnsplash(hit.ping, config.broll.unsplashKey);
-      return { ...m, file: dest, isImage, link: hit.link, credit: hit.credit || null, license: hit.license || null, page: hit.page || null, source: hit.source, logo: Boolean(hit.logo && isImage) };
+      // o escolhido e, se ele vier todo escuro, os próximos da lista (até 3)
+      const tries = [hit, ...(m.entity ? cands : vis?.used ? vis.cands : top).filter((c) => c !== hit && !usedIds.has(c.id))].slice(0, 3);
+      for (let k = 0; k < tries.length; k++) {
+        const h = tries[k];
+        const isImage = h.kind !== 'video';
+        const dest = path.join(work, `broll_${idx}_${k}.${extOf(h.link, isImage)}`);
+        try {
+          await downloadMedia(h.link, h.thumb, dest, isImage);
+        } catch (e) {
+          if (k === tries.length - 1) throw e;
+          continue;
+        }
+        const dk = await darkLead(dest, { isImage });
+        if (dk.allDark) { log.info(`B-roll "${m.query}": resultado todo escuro, tentando o próximo`); continue; }
+        usedIds.add(h.id);
+        if (h.ping) pingUnsplash(h.ping, config.broll.unsplashKey);
+        if (dk.offset > 0 && !isImage) log.info(`B-roll "${m.query}": começo preto de ${dk.offset.toFixed(2)} s pulado`);
+        return { ...m, file: dest, isImage, link: h.link, credit: h.credit || null, license: h.license || null, page: h.page || null, source: h.source, logo: Boolean(h.logo && isImage), ...(dk.offset > 0 && !isImage ? { offset: dk.offset } : {}) };
+      }
+      miss.none++;
+      return null;
     } catch (err) {
       miss.failed++;
       miss.lastError = String(err.message || err).slice(0, 160);
@@ -948,7 +994,11 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
     // Foto entra como input em loop, limitado à duração do momento.
     if (c.isImage) args.push('-loop', '1', '-t', Math.max(0.6, c.end - c.start).toFixed(2));
     // Vídeo: lê só o trecho usado (antes decodificava o clipe inteiro, mesmo usando 3 s).
-    else args.push('-t', (Math.max(0.6, c.end - c.start) + 0.5).toFixed(2));
+    else {
+      // começo preto do clipe de banco: entra já na imagem
+      if (c.offset > 0) args.push('-ss', c.offset.toFixed(3));
+      args.push('-t', (Math.max(0.6, c.end - c.start) + 0.5).toFixed(2));
+    }
     args.push('-i', c.file);
   }
   if (isSplit && options.personInput) args.push('-i', options.personInput);

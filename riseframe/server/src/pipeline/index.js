@@ -136,6 +136,21 @@ async function padWithGaps(input, work, out, m, L, T, gaps) {
 }
 
 /**
+ * Começo antes da 1ª palavra (deixa 0,25 s de respiro) e fim depois da última (deixa 0,4 s).
+ * Puro. Exportado para teste.
+ */
+export function edgeRanges(transcript, duration) {
+  const ws = (transcript?.segments || []).flatMap((sg) => sg.words || []).filter((w) => !w.removed && Number.isFinite(Number(w.start)) && Number.isFinite(Number(w.end)));
+  if (!ws.length) return [];
+  const first = Math.min(...ws.map((w) => Number(w.start)));
+  const last = Math.max(...ws.map((w) => Number(w.end)));
+  const out = [];
+  if (first - 0.25 > 0.3) out.push({ start: 0, end: +(first - 0.25).toFixed(3) });
+  if (Number(duration) - (last + 0.4) > 0.3) out.push({ start: +(last + 0.4).toFixed(3), end: Number(duration) });
+  return out;
+}
+
+/**
  * Plano de etapas por modo, com pesos (etapas desligadas são removidas e o peso
  * redistribuído).
  * - transcribe: sonda + transcreve e para (para o editor de transcrição).
@@ -552,6 +567,9 @@ export async function runPipeline(job, onUpdate = () => {}) {
       // Respirações ficam acima do limiar do detector de volume: os vãos entre as
       // palavras da transcrição também entram (as bordas são ajustadas pelo áudio).
       if (options.cutBreaths !== false) pauses.push(...wordGapRanges(transcript, { minGap: options.silenceMinDuration ?? 0.45, duration: meta.duration }));
+      // antes da 1ª palavra e depois da última: sai pela transcrição, mesmo com ruído de fundo
+      // (o detector de volume não via silêncio num começo com ar-condicionado/chiado a −30 dB)
+      pauses.push(...edgeRanges(transcript, meta.duration));
     }
     // Vídeo curto: o que vem antes da 1ª frase escolhida e depois da última (abertura,
     // vinheta, despedida, silêncio) sai sempre, com ou sem corte de silêncio.

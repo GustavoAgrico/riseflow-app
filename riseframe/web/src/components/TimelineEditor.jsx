@@ -637,7 +637,10 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     return Math.max(0, +(Math.max(0, ...ends) - dur).toFixed(2));
   }, [media, textLayers, sfxMoments, dur]);
   const pausesAutoCut = pauseAuto ?? !(fromSequence || v1Job?.fromSequence);
-  const isPauseCut = (p) => (isLongEdge(p) || !pausesAutoCut ? keptPauses.has(`cut:${pauseKey(p)}`) : !keptPauses.has(pauseKey(p)));
+  // o silêncio do começo e do fim do vídeo sai por padrão também na timeline montada (vídeos
+  // juntados): ali o vídeo ficava parado no começo até a pessoa pedir "Cortar pausas"
+  const pauseOptIn = (p) => isLongEdge(p) || (!pausesAutoCut && !p.edge);
+  const isPauseCut = (p) => (pauseOptIn(p) ? keptPauses.has(`cut:${pauseKey(p)}`) : !keptPauses.has(pauseKey(p)));
   // Ver pausas: por padrão a timeline fica limpa (as pausas cortadas somem, como no vídeo
   // final); "Ver pausas" mostra a faixa delas para restaurar ou cortar cada uma.
   const [showPauses, setShowPauses] = useState(() => { try { return localStorage.getItem('rf_show_pauses') === '1'; } catch { return false; } });
@@ -1050,7 +1053,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   function setPauseKept(p, keep) {
     setKeptPauses((prev) => {
       const n = new Set(prev);
-      if (isLongEdge(p) || !pausesAutoCut) {
+      if (pauseOptIn(p)) {
         const k = `cut:${pauseKey(p)}`;
         if (keep) n.delete(k); else n.add(k);
       } else {
