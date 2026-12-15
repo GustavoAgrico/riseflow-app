@@ -43,12 +43,15 @@ const blobToBase64 = (blob) => new Promise((resolve, reject) => {
 
 /* ─── Supabase CRUD ───────────────────────────────────────────────────── */
 
+// Canais e grupos do WhatsApp têm id "120363…": não são clientes (o servidor já não os grava mais).
+const isChannelId = (phone) => /^120363\d{12,}$/.test(String(phone ?? ''))
+
 export const fetchConversations = async (userId, { assignedTo } = {}) => {
   let q = supabase.from('conversations').select('*').eq('user_id', userId)
   if (assignedTo) q = q.eq('assigned_to', assignedTo)
   const { data, error } = await q.order('last_message_at', { ascending: false })
   if (error) throw error
-  return data ?? []
+  return (data ?? []).filter(c => !isChannelId(c.contact_phone))
 }
 
 export const fetchMessages = async (conversationId) => {
