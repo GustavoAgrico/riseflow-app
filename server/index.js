@@ -207,6 +207,8 @@ app.use(
       cb(null, false)
     },
     credentials: true,
+    // O site (pages.dev) fala com a API em outro domínio: sem expor isto, toda contagem vinha 0.
+    exposedHeaders: ['Content-Range'],
   })
 )
 
