@@ -116,7 +116,9 @@ export const Chat = () => {
   const [notesMissing, setNotesMissing] = useState(false)
   const userRef = useRef(null)
   const selRef = useRef(null)
-  const endRef = useRef(null)
+  const threadRef = useRef(null)
+  const stickRef = useRef(true)
+  const lastMsgRef = useRef(null)
   const convIdsRef = useRef(new Set())
   const convsRef = useRef([]) // espelho de `conversations` para os handlers do socket (sem closure stale)
   const recRef = useRef(null), chunksRef = useRef([]), streamRef = useRef(null), recTimer = useRef(null), sendOnStop = useRef(true)
@@ -153,7 +155,16 @@ export const Chat = () => {
     setTimeout(() => setFlashIds(s => { const n = new Set(s); n.delete(id); return n }), 4000)
   }
   const onlyDigits = (s) => String(s ?? '').replace(/\D/g, '')
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [msgs, notes[selectedId]])
+  // Abre na mensagem mais recente e acompanha as novas, sem puxar quem subiu para ler o histórico.
+  const toBottom = () => { const el = threadRef.current; if (el) el.scrollTop = el.scrollHeight }
+  useEffect(() => { stickRef.current = true }, [selectedId])
+  useEffect(() => {
+    const last = msgs[msgs.length - 1]
+    const iSentNow = last?.dir === 'out' && last.id !== lastMsgRef.current
+    lastMsgRef.current = last?.id
+    if (iSentNow) stickRef.current = true
+    if (stickRef.current) toBottom()
+  }, [msgs, notes[selectedId], loadingMsgs, selectedId])
 
   /* Carrega dados do cliente vinculado à conversa selecionada */
   useEffect(() => {
@@ -964,7 +975,9 @@ export const Chat = () => {
         {transferMsg && <div style={{ background: C.purple + '22', color: C.purple, fontSize: 12, fontWeight: 600, textAlign: 'center', padding: '6px 10px', borderBottom: `1px solid ${C.border}` }}>✓ {transferMsg}</div>}
         {sel.auto && <div style={{ background: C.green + '18', color: C.green, fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '6px 10px', borderBottom: `1px solid ${C.border}` }}><Bot size={14} /> IA respondendo automaticamente 24/7</div>}
 
-        <div style={{ flex: 1, overflowY: 'auto', padding: '16px 8%', display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div ref={threadRef} onScroll={e => { const el = e.currentTarget; stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120 }}
+          onLoadCapture={() => { if (stickRef.current) toBottom() }}
+          style={{ flex: 1, overflowY: 'auto', padding: '16px 8%', display: 'flex', flexDirection: 'column', gap: 6 }}>
           {loadingMsgs ? (
             <div style={{ margin: 'auto', color: C.muted, fontSize: 13 }}>Carregando...</div>
           ) : thread.length === 0 ? (
@@ -1007,7 +1020,6 @@ export const Chat = () => {
               </div>
             )
           })}
-          <div ref={endRef} />
         </div>
 
         {sel.human && (
