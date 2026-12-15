@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { Paperclip, Send, Mic, Trash2, Play, Pause, Image as ImageIcon, FileText, Download, RefreshCw, Check, CheckCheck, Clock, ArrowLeft, PanelRight, ArrowRightLeft, Plus, Sparkles, Bot, Loader2, Pencil, MessageSquareText, Save, User, Phone, Mail, Tag, Bell, X, AlertCircle, Lock } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { usageService } from '@services/usageService'
-import { fetchConversations, fetchMessages, sendChatMessage, markConversationRead, syncWhatsAppChats, deleteConversation, loadConversationMessages, createConversation } from '@services/chatService'
+import { fetchConversations, fetchMessages, sendChatMessage, markConversationRead, deleteConversation, loadConversationMessages, createConversation } from '@services/chatService'
 import { listTemplates, incrementTemplateUse } from '@services/templatesService'
 import { logger } from '@services/activityLogger'
 import { PaywallModal } from '@components/PaywallModal'
@@ -78,6 +78,7 @@ export const Chat = () => {
   const [loadingMsgs, setLoadingMsgs] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [syncMsg, setSyncMsg] = useState('')
+  const [loadError, setLoadError] = useState(false)
   const [showNew, setShowNew] = useState(false)
   const [connectedChannels, setConnectedChannels] = useState(['whatsapp']) // canais habilitados no modal Nova Conversa (WhatsApp é o primário, sempre disponível)
   const [newContactPrefill, setNewContactPrefill] = useState(null) // { name, phone } do Clients
@@ -240,7 +241,8 @@ export const Chat = () => {
       }
     }
 
-    if (convs.length && !selRef.current) setSelectedId(convs[0].id)
+    // No celular a lista vem primeiro; abrir uma conversa sozinho a esconderia.
+    if (convs.length && !selRef.current && !isMobile) setSelectedId(convs[0].id)
     console.log(`[Chat] ${convs.length} conversas carregadas`)
     return convs
   }
@@ -275,41 +277,28 @@ export const Chat = () => {
             }
           } catch (e) { console.warn('[Chat] canais conectados indisponíveis:', e?.message ?? e) }
         }
-        if (pendingContactRef.current) await loadConvs(ownerUserId)
-      } catch (e) { console.warn('[Chat] erro ao inicializar:', e?.message ?? e) }
+        // As conversas já estão salvas no banco (chegam pelo servidor): aparecem ao abrir a tela.
+        if (!isDemoMode || pendingContactRef.current) await loadConvs(ownerUserId)
+        if (!cancelled) setLoadError(false)
+      } catch (e) {
+        console.warn('[Chat] erro ao inicializar:', e?.message ?? e)
+        if (!cancelled) setLoadError(true)
+      }
       if (!cancelled) setLoading(false)
     })()
     return () => { cancelled = true }
   }, [authLoading, ownerUserId, isDemoMode])
 
-  /* Sincroniza conversas reais do WhatsApp (Evolution API) e recarrega a lista.
-     Exige que o WhatsApp (ou outro canal) esteja conectado — caso contrário orienta
-     o usuário a ir para Integrações, evitando exibir conversas antigas do banco. */
+  /* Recarrega a lista. As mensagens chegam sozinhas pelo servidor; aqui só relemos o banco. */
   const doSync = async () => {
     const uid = userRef.current
     if (!uid || syncing) return
-
-    // Verifica se há algum canal conectado antes de buscar conversas.
-    const { data: integration } = await supabase
-      .from('integrations')
-      .select('type')
-      .eq('user_id', uid)
-      .eq('status', 'connected')
-      .maybeSingle()
-
-    if (!integration) {
-      setSyncMsg('Nenhum canal conectado. Conecte o WhatsApp (ou outro canal) em Integrações.')
-      setTimeout(() => setSyncMsg(''), 5000)
-      return
-    }
-
-    console.log('[Chat] Sincronizando conversas...')
-    setSyncing(true); setSyncMsg('Iniciando...')
+    setSyncing(true); setSyncMsg('')
     try {
-      const count = await syncWhatsAppChats(uid, (m) => setSyncMsg(m))
-      await loadConvs(uid)
-      setSyncMsg(count > 0 ? `${count} conversa(s) sincronizada(s)` : 'Nenhuma conversa encontrada')
-    } catch (e) { console.warn('[Chat] sync falhou:', e?.message ?? e); setSyncMsg('Erro ao sincronizar') }
+      const n = (await loadConvs(uid)).length
+      setLoadError(false)
+      setSyncMsg(n ? `${n} conversa${n === 1 ? '' : 's'} na lista` : 'Nenhuma conversa ainda. Elas aparecem aqui quando alguém te chamar.')
+    } catch (e) { console.warn('[Chat] atualização falhou:', e?.message ?? e); setSyncMsg('Não consegui atualizar agora. Tente de novo em instantes.') }
     setSyncing(false)
     setTimeout(() => setSyncMsg(''), 4000)
   }
@@ -875,22 +864,22 @@ export const Chat = () => {
               <option value="telegram" style={{ background: C.bg, color: C.text }}>Telegram</option>
             </select>
           </div>
-          {!isMember && <button onClick={doSync} disabled={syncing} title="Sincronizar conversas do WhatsApp"
+          {<button onClick={doSync} disabled={syncing} title="Buscar as conversas de novo"
             style={{ width: '100%', boxSizing: 'border-box', marginTop: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
               background: syncing ? C.border : 'linear-gradient(135deg, #7C3AED 0%, #6366F1 100%)', border: 'none', borderRadius: 10, padding: '11px 14px',
               color: '#fff', fontSize: 13, fontWeight: 700, fontFamily: F, cursor: syncing ? 'default' : 'pointer',
               boxShadow: syncing ? 'none' : '0 4px 14px rgba(124,58,237,.35)', transition: 'opacity .15s, box-shadow .15s' }}>
             <RefreshCw size={15} className={syncing ? 'animate-spin' : ''} />
-            {syncing ? 'Sincronizando...' : 'Sincronizar conversas'}
+            {syncing ? 'Atualizando...' : 'Atualizar conversas'}
           </button>}
-          {!isMember && (syncing || syncMsg) && <p style={{ margin: '8px 0 0', fontSize: 11, color: C.muted, textAlign: 'center' }}>{syncMsg}</p>}
+          {syncMsg && <p style={{ margin: '8px 0 0', fontSize: 11, color: C.muted, textAlign: 'center' }}>{syncMsg}</p>}
         </div>
         <div style={{ flex: 1, overflowY: 'auto' }}>
           {loading ? (
             <div style={{ padding: 24, textAlign: 'center', color: C.muted, fontSize: 13 }}>Carregando...</div>
           ) : filtered.length === 0 ? (
             <div style={{ padding: 24, textAlign: 'center', color: C.muted, fontSize: 13 }}>
-              <p style={{ margin: '0 0 12px' }}>Nenhuma conversa ainda</p>
+              <p style={{ margin: '0 0 12px' }}>{loadError ? 'Não consegui carregar as conversas. Clique em Atualizar conversas.' : conversations.length ? 'Nenhuma conversa com esse filtro' : 'Nenhuma conversa ainda'}</p>
               <button onClick={() => setShowNew(true)}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'linear-gradient(135deg, #7C3AED 0%, #6366F1 100%)', border: 'none', borderRadius: 10, padding: '9px 14px', color: '#fff', fontSize: 13, fontWeight: 700, fontFamily: F, cursor: 'pointer' }}>
                 <Plus size={15} /> Nova conversa
@@ -930,7 +919,7 @@ export const Chat = () => {
       <div style={{ flex: 1, background: C.bg, display: (isMobile && !sel) ? 'none' : 'flex', flexDirection: 'column', minWidth: 0 }}>
         {!sel ? (
           <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.muted, fontSize: 14 }}>
-            {loading ? 'Carregando...' : 'Nenhuma conversa ainda'}
+            {loading ? 'Carregando...' : conversations.length ? 'Escolha uma conversa ao lado' : loadError ? 'Não consegui carregar as conversas' : 'Nenhuma conversa ainda'}
           </div>
         ) : (
         <>

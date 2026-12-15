@@ -6,7 +6,6 @@ import { MemoryRouter } from 'react-router-dom'
 
 const api = vi.hoisted(() => ({ connectInstance: vi.fn(), getInstanceStatus: vi.fn(), getInstanceQr: vi.fn(), requestPairCode: vi.fn() }))
 vi.mock('@/services/evolutionApi', () => api)
-vi.mock('@/services/chatService', () => ({ syncWhatsAppChats: vi.fn(async () => 0) }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@context/AuthContext', () => ({ useAuth: () => ({ user: null }) }))
 

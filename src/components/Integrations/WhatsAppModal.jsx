@@ -4,7 +4,6 @@ import { X, Wifi, WifiOff, RefreshCw, CheckCircle, Loader2, MessageCircle, Smart
 import { connectInstance, getInstanceStatus, getInstanceQr, requestPairCode } from '@/services/evolutionApi'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@context/AuthContext'
-import { syncWhatsAppChats } from '@/services/chatService'
 import clsx from 'clsx'
 
 const INSTANCE = 'test'
@@ -109,7 +108,7 @@ export const WhatsAppModal = ({ onClose, onSuccess }) => {
     doneRef.current = true
     setPhoneNumber(number)
     setStep('syncing')
-    setSyncMessage('Importando suas conversas do WhatsApp...')
+    setSyncMessage('Salvando a conexão...')
 
     if (user) {
       // Mantém as configurações já salvas do canal (horário, resposta automática…).
@@ -121,13 +120,8 @@ export const WhatsAppModal = ({ onClose, onSuccess }) => {
       }, { onConflict: 'user_id,type' })
       if (dbError) console.error('[WhatsApp] integrations error:', dbError.message)
 
-      try {
-        const count = await syncWhatsAppChats(user.id, (msg) => { if (mountedRef.current) setSyncMessage(msg) })
-        if (mountedRef.current) setSyncMessage(count > 0 ? `${count} conversas importadas!` : 'WhatsApp conectado! Sem conversas anteriores.')
-      } catch (err) {
-        console.error('[WhatsApp] sync error:', err)
-        if (mountedRef.current) setSyncMessage('WhatsApp conectado! Conversas disponíveis no Chat.')
-      }
+      // O próprio celular envia o histórico ao servidor logo após o pareamento.
+      if (mountedRef.current) setSyncMessage('Suas conversas recentes vão aparecer no Chat nos próximos minutos.')
     }
     if (mountedRef.current) setStep('connected')
   }
@@ -227,7 +221,7 @@ export const WhatsAppModal = ({ onClose, onSuccess }) => {
             <div>
               <h3 className="font-display font-bold text-brand-orange">Conectar WhatsApp</h3>
               <p className="text-xs text-slate-400">
-                {step === 'syncing'   ? 'Importando conversas...' :
+                {step === 'syncing'   ? 'Finalizando...' :
                  step === 'connected' ? 'Conectado com sucesso!'  :
                  'Você faz isso uma vez só. Se cair, volta sozinho.'}
               </p>
@@ -344,7 +338,7 @@ export const WhatsAppModal = ({ onClose, onSuccess }) => {
             {syncMessage && (
               <p className={clsx(
                 'text-sm mb-3',
-                /(importad|conectado|sucesso)/i.test(syncMessage) ? 'text-green-400' : 'text-slate-400'
+                'text-slate-400'
               )}>
                 {syncMessage}
               </p>
