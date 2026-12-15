@@ -184,6 +184,7 @@ async function crossInstagram1(acc, p, { offerList, stats, deps = {}, webApi = w
   p.igUsername = bd.username
   p.igFollowers = bd.followers_count ?? null
   if (!p.website && bd.website) p.website = bd.website
+  if (p.phone) return true // já tem WhatsApp: só faltava o Instagram
   const wa = await crawl.whatsappFor(bd, deps)
   if (wa.phone) { p.phone = wa.phone; p.phoneVia = 'instagram'; stats.whatsapp_instagram = (stats.whatsapp_instagram || 0) + 1 }
   return true

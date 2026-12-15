@@ -413,6 +413,43 @@ const TOOLS = {
     },
   },
 
+  list_my_leads: {
+    risk: 'baixo',
+    description: 'Lista os leads salvos em "Meus leads" (Prospecção), dos mais novos para os mais antigos, com WhatsApp, Instagram, site, Tier e origem. Diz se cada um TEM ou NÃO TEM Instagram (ou se ainda não foi conferido). Use quando o usuário perguntar sobre os leads que a busca/caçada trouxe ("esses leads têm Instagram?", "quais têm WhatsApp?").',
+    schema: obj({
+      source: { type: 'string', enum: ['linkedin', 'instagram', 'cnpj', 'google_maps', 'lista'], description: 'Origem (opcional). Caçada do LinkedIn = linkedin' },
+      search: str('Texto para filtrar por nome, nicho ou nome da busca (opcional)'),
+      limit: int('Quantos (até 30)', { minimum: 1, maximum: 30 }),
+    }, []),
+    async run(ctx, { source, search, limit = 20 }) {
+      const { rows, counts, unavailable } = await require('../../prospecting/saved').listLeads(ctx.userId, { source, q: search, limit: Math.min(Number(limit) || 20, 30) })
+      if (unavailable) return { error: 'Lista "Meus leads" indisponível (falta a migração prospect_leads.sql).' }
+      const igOf = (r) => (r.instagram ? 'sim' : r.data?.socialCheckedAt ? 'não' : 'não conferido')
+      return {
+        total_saved: counts?.total, shown: rows.length,
+        with_instagram: rows.filter(r => r.instagram).length, not_checked: rows.filter(r => igOf(r) === 'não conferido').length,
+        leads: rows.map(r => ({ name: r.name, origem: r.source, busca: r.search_label, tier: r.tier, status: r.status, whatsapp: r.phone || null,
+          tem_instagram: igOf(r), instagram: r.instagram || null, site: r.website || null, cidade: r.city || null, nicho: r.category || null })),
+        tip: 'Para conferir os "não conferido", use find_my_leads_instagram.',
+      }
+    },
+  },
+
+  find_my_leads_instagram: {
+    risk: 'baixo',
+    description: 'Confere AGORA o Instagram (e site/redes) dos leads já salvos em "Meus leads" que ainda não foram conferidos, e grava o resultado na lista. Pessoas do LinkedIn: só aceita o perfil com o mesmo nome que fala da oferta (precisa do Instagram conectado). Empresas: site, CNPJ e busca pelo nome. Grátis (gasta 1 busca na web do mês por lead). Use SEMPRE que o usuário perguntar se os leads salvos têm Instagram — não precisa fazer uma busca nova.',
+    schema: obj({
+      source: { type: 'string', enum: ['linkedin', 'instagram', 'cnpj', 'google_maps', 'lista'], description: 'Origem (opcional). Caçada do LinkedIn = linkedin' },
+      search: str('Texto para filtrar por nome, nicho ou nome da busca (opcional)'),
+      limit: int('Quantos conferir agora (até 20; padrão 10)', { minimum: 1, maximum: 20 }),
+    }, []),
+    async run(ctx, { source, search, limit = 10 }) {
+      const out = await require('../../prospecting/savedSocials').findSavedSocials(ctx.userId, { source, search, limit })
+      if (!out.checked) return { checked: 0, note: 'Todos esses leads já tiveram o Instagram conferido. Use list_my_leads para ver o resultado.' }
+      return { ...out, where: 'Prospecção → Meus leads (Instagram gravado em cada lead)' }
+    },
+  },
+
   import_leads: {
     risk: 'medio',
     description: 'Cadastra no CRM leads vindos de search_leads (só os que têm telefone e ainda não existem).',
@@ -561,7 +598,7 @@ const TOOLS = {
 const TOOLS_BY_KIND = {
   comercial: ['search_contacts', 'list_tasks', 'list_pipeline', 'list_hot_leads', 'update_opportunity', 'get_calendar', 'get_goal_progress', 'create_task', 'move_pipeline_stage', 'create_note', 'schedule_meeting', 'queue_ai_call', 'send_whatsapp', 'remember', 'search_memories'],
   atendente: ['search_contacts', 'list_tasks', 'list_hot_leads', 'team_overview', 'create_task', 'create_note', 'send_whatsapp', 'nudge_team_member', 'remember', 'search_memories'],
-  prospector: ['search_leads', 'search_instagram_leads', 'search_linkedin_leads', 'hunt_linkedin_leads', 'start_instagram_crawl', 'enrich_leads', 'import_leads', 'scan_conversations_for_leads', 'list_hot_leads', 'search_contacts', 'queue_ai_call', 'remember', 'search_memories'],
+  prospector: ['search_leads', 'search_instagram_leads', 'search_linkedin_leads', 'hunt_linkedin_leads', 'start_instagram_crawl', 'enrich_leads', 'list_my_leads', 'find_my_leads_instagram', 'import_leads', 'scan_conversations_for_leads', 'list_hot_leads', 'search_contacts', 'queue_ai_call', 'remember', 'search_memories'],
   agenda: ['get_calendar', 'list_tasks', 'list_projects', 'create_task', 'schedule_meeting', 'search_contacts', 'remember', 'search_memories'],
   metas: ['get_goal_progress', 'list_pipeline', 'team_overview', 'nudge_team_member', 'search_contacts', 'remember', 'search_memories'],
   analista: ['list_pipeline', 'get_goal_progress', 'list_tasks', 'list_invoices', 'list_projects', 'team_overview', 'search_contacts', 'send_whatsapp', 'remember', 'search_memories'],
