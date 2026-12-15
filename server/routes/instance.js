@@ -17,11 +17,13 @@ const uid = (req) => req.user?.sub || req.user?.id || null
 // que o frontend (parseStatus / WhatsAppManagePanel) sabe ler.
 const toEvolutionShape = (s) => {
   const open = s?.status === 'connected'
+  // reconnecting = caiu há instantes e volta sozinho (o pareamento continua valendo)
+  const state = open ? 'open' : ['reconnecting', 'blocked'].includes(s?.status) ? s.status : 'close'
   return [{
     instance: {
       instanceName: INSTANCE,
-      state: open ? 'open' : 'close',
-      status: open ? 'open' : 'close',
+      state,
+      status: state,
       profileName: s?.name || 'WhatsApp',
       owner: s?.phone ? `${s.phone}@s.whatsapp.net` : '',
       wuid: s?.phone || '',
@@ -52,6 +54,9 @@ router.get('/connect', async (req, res, next) => {
       return res.json({ instance: { state: 'open' }, connected: true })
     }
 
+    // Já pareado e voltando sozinho: pedir QR aqui só confundiria.
+    if (data?.status === 'reconnecting') return res.json({ instance: { state: 'reconnecting' } })
+
     let img = data?.qrImage
     // Sessão nova/fechada ainda não tem QR: dispara o connect e aguarda o QR.
     if (!img) {
@@ -68,6 +73,31 @@ router.get('/connect', async (req, res, next) => {
 
     res.json({ base64: img || null })
   } catch (err) {
+    next(err)
+  }
+})
+
+// GET /api/instance/qr → QR que está valendo agora (a tela troca sozinha quando ele muda).
+router.get('/qr', async (req, res, next) => {
+  try {
+    const userId = uid(req)
+    if (!userId) return res.status(401).json({ error: 'não autenticado' })
+    const { data } = await baileys.get('/qr', { params: { userId } })
+    res.json({ status: data?.status || null, base64: data?.qrImage || null })
+  } catch (err) {
+    next(err)
+  }
+})
+
+// POST /api/instance/pair-code { number } → código de 8 letras para digitar no celular.
+router.post('/pair-code', async (req, res, next) => {
+  try {
+    const userId = uid(req)
+    if (!userId) return res.status(401).json({ error: 'não autenticado' })
+    const { data } = await baileys.post('/pair-code', { userId, number: req.body?.number }, { timeout: 60_000 })
+    res.json(data)
+  } catch (err) {
+    if (err.response?.data?.error) return res.status(409).json({ error: err.response.data.error })
     next(err)
   }
 })

@@ -109,7 +109,7 @@ module.exports = function createWebhookRouter(io) {
         // Histórico do pareamento: grava conversas/mensagens antigas sem IA, funis nem avisos.
         if (userId) {
           const { importHistory } = require('../inbox')
-          importHistory({ userId, messages: body.data?.messages || [] })
+          importHistory({ userId, messages: body.data?.messages || [], missed: Boolean(body.data?.missed) })
             .then((r) => {
               console.log(`[history] ${userId}: ${r.messages} mensagens em ${r.conversations} conversas (${r.newConversations} novas)`)
               if (r.messages || r.newConversations) emitToUser(userId, 'history_synced', r)
@@ -120,7 +120,10 @@ module.exports = function createWebhookRouter(io) {
         const chats = Array.isArray(body.data) ? body.data : [body.data].filter(Boolean)
         for (const chat of chats) emit('new_chat', { chat })
       } else if (event === 'CONNECTION_UPDATE') {
-        emit('connection_update', { state: body.data?.state ?? body.data?.status ?? null })
+        emit('connection_update', { state: body.data?.state ?? body.data?.status ?? null, reason: body.data?.reason ?? null })
+        // Caiu de verdade (removido no celular, restrito ou fora do ar): avisa a pessoa.
+        require('../waConnection').onUpdate({ userId, state: body.data?.state, reason: body.data?.reason })
+          .catch((err) => console.warn('[webhook] conexão WhatsApp:', err?.message ?? err))
       }
     } catch (err) {
       console.error('[webhook] erro ao processar evento:', err.message)

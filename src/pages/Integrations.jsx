@@ -4,7 +4,7 @@ import { useAuth } from '@context/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { getInstanceStatus, disconnectInstance } from '@/services/evolutionApi'
 import { disconnectTelegram } from '@services/telegramService'
-import { disconnectMeta, getMetaFollowers, syncMetaConversations, metaErrorMessage } from '@services/metaService'
+import { disconnectMeta, getMetaFollowers, syncMetaConversations, getMetaSyncStatus, metaErrorMessage } from '@services/metaService'
 import { disconnectWhatsAppCloud } from '@services/whatsappCloudService'
 import { WhatsAppModal } from '@components/Integrations/WhatsAppModal'
 import { WhatsAppManagePanel } from '@components/Integrations/WhatsAppManagePanel'
@@ -18,6 +18,7 @@ import { CheckCircle, XCircle, Plug, Settings, Loader2, RefreshCw, Wifi, AlertTr
 import { sendEmail, emailErrorMessage } from '@services/emailService'
 import { BrandIcon } from '@components/Integrations/BrandIcons'
 import { usePlan } from '@hooks/usePlan'
+import { socket } from '@/services/socket'
 import clsx from 'clsx'
 
 /* ─── Quais integrações cada plano pode conectar ───────────────────────── */
@@ -46,8 +47,8 @@ function MetaStats({ userId, channel }) {
   const [username, setUsername]   = useState(null)
   const [loadingF, setLoadingF]   = useState(true)
   const [fErr, setFErr]           = useState(null)
-  const [syncing, setSyncing]     = useState(false)
-  const [syncMsg, setSyncMsg]     = useState(null)
+  const [sync, setSync]           = useState(null) // andamento da importação (roda no servidor)
+  const syncing = sync?.state === 'running'
 
   useEffect(() => {
     let on = true
@@ -59,15 +60,26 @@ function MetaStats({ userId, channel }) {
     return () => { on = false }
   }, [userId, channel])
 
+  // A Meta demora: a importação segue no servidor mesmo se a pessoa sair da tela.
+  useEffect(() => {
+    let on = true
+    const load = () => getMetaSyncStatus(userId, channel).then(d => { if (on && d?.state !== 'idle') setSync(d) }).catch(() => {})
+    load()
+    const id = syncing ? setInterval(load, 4000) : null
+    return () => { on = false; clearInterval(id) }
+  }, [userId, channel, syncing])
+
   const doSync = async () => {
-    setSyncing(true); setSyncMsg(null)
-    try {
-      const r = await syncMetaConversations(userId, channel)
-      setSyncMsg(`✓ ${r.conversations} conversa(s) · ${r.messages} mensagem(ns)`)
-    } catch (e) {
-      setSyncMsg('Erro: ' + metaErrorMessage(e))
-    } finally { setSyncing(false) }
+    setSync({ state: 'running', conversations: 0, messages: 0 })
+    try { setSync(await syncMetaConversations(userId, channel)) }
+    catch (e) { setSync({ state: 'error', error: metaErrorMessage(e) }) }
   }
+
+  const syncMsg = !sync || sync.state === 'idle' ? null
+    : syncing ? (sync.conversations ? `${sync.conversations} conversa(s) importada(s)…` : 'A Meta costuma demorar. Pode sair desta tela, a importação continua.')
+    : sync.state === 'done' ? (sync.conversations ? `✓ ${sync.conversations} conversa(s) · ${sync.messages} mensagem(ns) nova(s)` : 'A Meta não tem conversas antigas para importar.')
+    : sync.state === 'waiting' ? `${sync.error} Vou tentar de novo sozinho às ${new Date(sync.nextAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`
+    : `Erro: ${sync.error}`
 
   return (
     <div className="mb-3 space-y-2">
@@ -90,9 +102,11 @@ function MetaStats({ userId, channel }) {
         className="w-full py-1.5 rounded-lg text-xs font-medium text-slate-200 bg-white/5 border border-white/10 hover:bg-white/10 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {syncing ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
-        {syncing ? 'Sincronizando…' : 'Sincronizar conversas do Direct'}
+        {syncing ? 'Importando…' : channel === 'instagram' ? 'Importar conversas do Direct' : 'Importar conversas do Messenger'}
       </button>
-      {syncMsg && <p className="text-[10px] text-slate-500 text-center">{syncMsg}</p>}
+      {syncMsg && (
+        <p className={clsx('text-[11px] text-center leading-relaxed', ['waiting', 'error'].includes(sync.state) ? 'text-amber-300' : 'text-slate-400')}>{syncMsg}</p>
+      )}
     </div>
   )
 }
@@ -102,7 +116,7 @@ const CARDS = [
   {
     id: 'whatsapp', name: 'WhatsApp (QR)', category: 'Mensageria',
     color: '#25D366', bg: 'from-green-500/20 to-green-600/5',
-    description: 'Conecte seu próprio número escaneando um QR code — simples e sem verificação da Meta (usa o servidor Baileys).',
+    description: 'Use o seu número atual: digite um código no celular ou leia o QR Code. Se cair, reconecta sozinho.',
   },
   {
     id: 'whatsapp_cloud', name: 'WhatsApp API Oficial', category: 'Mensageria',
@@ -157,6 +171,7 @@ export const Integrations = () => {
   const [manageWA, setManageWA] = useState(false)
   const [integrations, setIntegrations] = useState({}) // { [type]: { status, config } }
   const [waChecking, setWaChecking] = useState(false)
+  const [waState, setWaState] = useState(null)            // 'open' | 'reconnecting' | 'blocked' | 'close'
   const [disconnecting, setDisconnecting] = useState(null) // type being disconnected
   const [confirmDisc, setConfirmDisc] = useState(null)    // type awaiting confirmation
   const [emailTesting, setEmailTesting] = useState(false) // enviando email de teste
@@ -185,22 +200,22 @@ export const Integrations = () => {
       const instances = Array.isArray(data) ? data : []
       // Multi-sessão: o proxy já escopa pelo JWT e retorna a instância DESTE usuário.
       const inst = instances[0]
-      const isOpen = inst?.instance?.status === 'open' || inst?.state === 'open'
+      const live = inst?.instance?.status ?? inst?.state ?? 'close'
+      setWaState(live)
+      // Reconectando: o pareamento continua valendo, então não vira "Desconectado".
+      if (live === 'reconnecting') return
+      const isOpen = live === 'open'
       const owner = inst?.instance?.owner ?? inst?.owner ?? null
       const number = isOpen && owner ? formatPhone(owner) : null
 
-      const newStatus = isOpen ? 'connected' : 'disconnected'
-      const { error: syncError } = await supabase.from('integrations').upsert(
-        { user_id: user.id, type: 'whatsapp', status: newStatus,
-          config: isOpen ? { number } : {},
-          ...(isOpen ? { connected_at: new Date().toISOString() } : {}) },
-        { onConflict: 'user_id,type' }
-      )
-      if (syncError) console.error('[WA sync]', syncError.message)
-
+      // Só na tela: quem grava o status é o servidor (gravar daqui apagava as configurações do canal).
       setIntegrations(prev => ({
         ...prev,
-        whatsapp: { ...(prev.whatsapp ?? {}), status: newStatus, config: isOpen ? { number } : {} },
+        whatsapp: {
+          ...(prev.whatsapp ?? {}),
+          status: isOpen ? 'connected' : 'disconnected',
+          config: { ...(prev.whatsapp?.config ?? {}), ...(number ? { number } : {}) },
+        },
       }))
     } catch {
       // Evolution API unreachable — trust cached Supabase status
@@ -230,9 +245,18 @@ export const Integrations = () => {
       setMonthlyMessages(12847)
       return
     }
-    loadIntegrations()
+    loadIntegrations().then(checkWhatsApp) // mostra o estado real, não o último salvo
     fetchMonthlyMessages()
+    socket.on('connection_update', checkWhatsApp)
+    return () => socket.off('connection_update', checkWhatsApp)
   }, [user, isDemoMode]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Enquanto reconecta, confere a cada 5 s até voltar.
+  useEffect(() => {
+    if (waState !== 'reconnecting') return
+    const id = setInterval(checkWhatsApp, 5000)
+    return () => clearInterval(id)
+  }, [waState, checkWhatsApp])
 
   /* ── Helpers ── */
   const isConnected = (type) => {
@@ -397,6 +421,17 @@ export const Integrations = () => {
                 {/* Description */}
                 <p className="text-xs text-slate-400 mb-3 leading-relaxed">{card.description}</p>
 
+                {card.id === 'whatsapp' && !isDemoMode && ['reconnecting', 'blocked'].includes(waState) && (
+                  <div className="flex items-start gap-2 mb-2 rounded-xl border border-amber-400/25 bg-amber-400/10 p-2.5">
+                    {waState === 'reconnecting' ? <Loader2 size={13} className="animate-spin text-amber-300 shrink-0 mt-0.5" /> : <AlertTriangle size={13} className="text-amber-300 shrink-0 mt-0.5" />}
+                    <p className="text-xs text-amber-100 leading-relaxed">
+                      {waState === 'reconnecting'
+                        ? 'A conexão caiu e está voltando sozinha. Não precisa ler o QR de novo.'
+                        : 'O WhatsApp restringiu este número. Veja o aviso no celular antes de conectar de novo.'}
+                    </p>
+                  </div>
+                )}
+
                 {/* Connected phone (WhatsApp only) */}
                 {card.id === 'whatsapp' && connected && cfg.number && (
                   <div className="flex items-center gap-1.5 mb-2">
@@ -467,7 +502,7 @@ export const Integrations = () => {
                       </div>
                       <p className="text-[11px] text-slate-500 mb-3 leading-relaxed">
                         {card.id === 'whatsapp'
-                          ? 'O WhatsApp será desconectado da Evolution API. Fluxos ativos serão interrompidos.'
+                          ? 'Isso apaga o pareamento: para voltar, será preciso ler o QR ou digitar um código de novo. Se ele só caiu, não desconecte, ele volta sozinho.'
                           : 'A integração será desativada. Você pode reconectar a qualquer momento.'}
                       </p>
                       <div className="flex gap-2">

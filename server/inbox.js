@@ -83,7 +83,8 @@ function groupHistory(messages) {
   return byPhone
 }
 
-async function importHistory({ userId, messages }) {
+// `missed`: chegaram enquanto a conexão estava caída → entram como não lidas.
+async function importHistory({ userId, messages, missed = false }) {
   if (!isConfigured || !userId) return { conversations: 0, messages: 0 }
   const byPhone = groupHistory(messages)
   if (!byPhone.size) return { conversations: 0, messages: 0 }
@@ -101,7 +102,7 @@ async function importHistory({ userId, messages }) {
     if (!conv) {
       const { data, error } = await supabase.from('conversations').insert({
         user_id: userId, contact_phone: phone, contact_name: name || phone,
-        last_message: last.content.slice(0, 500), last_message_at: last.at, updated_at: nowIso(), unread_count: 0,
+        last_message: last.content.slice(0, 500), last_message_at: last.at, updated_at: nowIso(), unread_count: missed ? list.filter(m => !m.fromMe).length : 0,
       }).select('id, contact_phone, contact_name, last_message_at').single()
       if (error) {
         // Corrida com uma mensagem ao vivo criando a mesma conversa: relê.
@@ -130,7 +131,7 @@ async function importHistory({ userId, messages }) {
     user_id: userId, conversation_id: convByPhone.get(m.phone).id, contact_phone: m.phone,
     content: m.content.slice(0, 4000), direction: m.fromMe ? 'outbound' : 'inbound',
     type: m.messageType && m.messageType !== 'text' ? m.messageType : 'text',
-    external_id: `wa-${m.id}`, status: m.fromMe ? 'sent' : 'delivered', read: true, created_at: m.at,
+    external_id: `wa-${m.id}`, status: m.fromMe ? 'sent' : 'delivered', read: !missed || m.fromMe, created_at: m.at,
   }))
   let inserted = 0
   for (let i = 0; i < rows.length; i += 500) {

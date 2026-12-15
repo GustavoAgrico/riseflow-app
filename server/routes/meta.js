@@ -18,6 +18,7 @@ const jwt = require('jsonwebtoken')
 const { supabase, isConfigured } = require('../supabaseClient')
 const meta = require('../metaClient')
 const { encryptSecret, decryptSecret } = require('../secretCrypto')
+const metaSync = require('../metaSync')
 
 const GRAPH = 'https://graph.facebook.com/v21.0'
 const OAUTH_DIALOG = 'https://www.facebook.com/v21.0/dialog/oauth'
@@ -240,6 +241,7 @@ router.post('/disconnect', async (req, res) => {
     return res.status(400).json({ error: 'channel (facebook|instagram) é obrigatório, e sessão deve estar autenticada.' })
   }
   meta.unregisterPagesOf(userId, channel)
+  metaSync.cancel(userId, channel)
   if (isConfigured) {
     await supabase.from('integrations')
       .update({ status: 'disconnected', config: {} })
@@ -273,7 +275,7 @@ async function loadPageConfig(userId, channel) {
     .select('config').eq('user_id', userId).eq('type', channel).eq('status', 'connected').maybeSingle()
   const cfg = data?.config || {}
   if (!cfg.page_token || !cfg.page_id) throw new Error(`Canal ${channel} não está conectado.`)
-  return { token: decryptSecret(cfg.page_token), pageId: cfg.page_id, igId: cfg.ig_id || null, pageName: cfg.ig_username ? `@${cfg.ig_username}` : cfg.page_name || null }
+  return { token: decryptSecret(cfg.page_token), pageId: cfg.page_id, igId: cfg.ig_id || null, pageName: cfg.ig_username ? `@${cfg.ig_username}` : cfg.page_name || null, igUsername: cfg.ig_username || null }
 }
 
 // GET /api/meta/followers?channel=facebook|instagram — total de seguidores do perfil.
@@ -291,7 +293,17 @@ router.get('/followers', async (req, res) => {
   }
 })
 
-// POST /api/meta/sync-conversations  Body: { channel } — puxa o histórico do Direct/Messenger.
+// POST /api/meta/sync-conversations  Body: { channel } — começa a importar o histórico do
+// Direct/Messenger em segundo plano e responde na hora; o andamento vem no GET abaixo.
+async function syncContext(userId, channel) {
+  const { token, pageId, igId, igUsername, pageName } = await loadPageConfig(userId, channel)
+  meta.registerPage({ pageId, userId, channel, token, pageName, igId }) // habilita envio depois
+  return {
+    userId, channel, token, pageId, selfIds: [pageId, igId, igUsername],
+    onChat: (phone, lastIncomingAt) => meta.rememberChat(phone, { pageId, lastIncomingAt }),
+    reload: () => syncContext(userId, channel),
+  }
+}
 router.post('/sync-conversations', async (req, res) => {
   const userId = req.user?.sub || (process.env.NODE_ENV !== 'production' ? req.body?.userId : null)
   const channel = req.body?.channel
@@ -299,13 +311,15 @@ router.post('/sync-conversations', async (req, res) => {
     return res.status(400).json({ error: 'channel (facebook|instagram) obrigatório.' })
   }
   try {
-    const { token, pageId, igId, pageName } = await loadPageConfig(userId, channel)
-    meta.registerPage({ pageId, userId, channel, token, pageName, igId }) // habilita envio depois
-    const result = await meta.syncConversations({ pageId, token, channel, userId })
-    res.json({ ok: true, ...result })
+    res.status(202).json(metaSync.start(await syncContext(userId, channel)))
   } catch (err) {
     res.status(400).json({ error: err.response?.data?.error?.message || err.message })
   }
+})
+router.get('/sync-conversations', (req, res) => {
+  const userId = req.user?.sub || (process.env.NODE_ENV !== 'production' ? req.query.userId : null)
+  if (!userId) return res.status(401).json({ error: 'não autenticado' })
+  res.json(metaSync.status(userId, req.query.channel))
 })
 
 module.exports = router

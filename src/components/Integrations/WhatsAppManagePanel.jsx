@@ -308,7 +308,7 @@ export const WhatsAppManagePanel = ({ open, onClose, isDemoMode, connectedNumber
                       ) : (
                         <>
                           <WifiOff size={14} className="text-slate-500" />
-                          <span className="text-sm text-slate-500">Desconectado</span>
+                          <span className="text-sm text-slate-500">{instanceInfo.status === 'reconnecting' ? 'Reconectando sozinho…' : 'Desconectado'}</span>
                         </>
                       )}
                       {instanceInfo.uptime && (
