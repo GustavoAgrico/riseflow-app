@@ -1616,18 +1616,43 @@ function remoteQuota(kind, userId, max) {
   remoteUse.set(key, { day, n: n + 1 });
   return true;
 }
-// POST /api/remote/llm { system, user, maxTokens, json } → { text } — IA deste servidor
+/** Blocos de texto e imagem (base64) que o app de PC manda para o Claude daqui. Puro. → null se inválido */
+export function remoteContent(list, { maxImages = 24, maxImageBytes = 2_000_000, maxText = 40_000 } = {}) {
+  const out = [];
+  let images = 0;
+  let text = 0;
+  for (const b of list.slice(0, 80)) {
+    if (b?.type === 'text' && typeof b.text === 'string') {
+      text += b.text.length;
+      out.push({ type: 'text', text: b.text });
+    } else if (b?.type === 'image' && b.source?.type === 'base64' && /^image\/(png|jpeg|webp)$/.test(b.source.media_type) && typeof b.source.data === 'string') {
+      if (++images > maxImages || b.source.data.length * 0.75 > maxImageBytes || !/^[A-Za-z0-9+/=]+$/.test(b.source.data.slice(0, 200))) return null;
+      out.push({ type: 'image', source: { type: 'base64', media_type: b.source.media_type, data: b.source.data } });
+    } else return null;
+  }
+  return out.length && text <= maxText ? out : null;
+}
+// POST /api/remote/llm { system, user | content, maxTokens, json } → { text } — IA deste servidor
 jobsRouter.post('/remote/llm', requireAuth, requireVerified, requireAppPlan, async (req, res) => {
   if (remoteAccount()) return res.status(501).json({ error: 'este servidor não responde pela conta' });
   const system = String(req.body?.system || '');
   const user = String(req.body?.user || '');
-  if (!user || system.length > 30_000 || user.length > 80_000) return res.status(400).json({ error: 'texto vazio ou grande demais' });
+  // com imagens (o app de PC pede ao Claude daqui para OLHAR: referências de motion, revisão)
+  const content = Array.isArray(req.body?.content) ? remoteContent(req.body.content) : null;
+  if (Array.isArray(req.body?.content) && !content) return res.status(400).json({ error: 'conteúdo inválido ou grande demais (até 24 imagens PNG/JPG/WEBP de 2 MB)' });
+  if ((!user && !content) || system.length > 30_000 || user.length > 80_000) return res.status(400).json({ error: 'texto vazio ou grande demais' });
   if (!remoteQuota('llm', req.user.id, Number(process.env.REMOTE_LLM_DAILY) || 600)) return res.status(429).json({ error: 'limite diário de IA pelo app atingido — tente amanhã' });
   try {
     const { askText, llmConfig } = await import('../pipeline/llm.js');
     const cfg = llmConfig({});
     if (!cfg.anthropicKey && !cfg.groqKey) return res.status(501).json({ error: 'IA indisponível no servidor' });
     const task = ['motion', 'review', 'edit', 'analyze', 'cleanup', 'translate', 'chat'].includes(req.body?.task) ? req.body.task : 'chat';
+    if (content) {
+      if (!cfg.anthropicKey) return res.status(501).json({ error: 'olhar imagens precisa do Claude no servidor da conta' });
+      const { askClaude } = await import('../pipeline/llm.js');
+      const text = await askClaude(system, content, { ...cfg, remoteServer: '', remoteToken: '' }, { maxTokens: Math.min(24000, Number(req.body?.maxTokens) || 16000), task });
+      return res.json({ text, provider: 'claude' });
+    }
     const out = await askText(system, user, cfg, { maxTokens: Math.min(16000, Number(req.body?.maxTokens) || 3000), json: req.body?.json !== false, task });
     res.json({ text: out.text, provider: out.provider });
   } catch (err) {

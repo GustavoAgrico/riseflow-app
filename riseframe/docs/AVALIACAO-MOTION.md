@@ -144,6 +144,35 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
 
+## "Aprender o estilo", trilhas e acabamento do motion (v1.145)
+
+- **Erro 401 no "Aprender o estilo"**: a chave do Claude do `chaves.env` foi recusada pela
+  Anthropic (chave errada ou revogada) e o app parava ali, mostrando o JSON do erro. Agora
+  (`server/src/pipeline/llm.js`): a chave é limpa ao ler (espaços, aspas, caracteres invisíveis
+  de quando se cola); se a Anthropic responder 401, a chave é marcada como recusada até o app
+  reabrir e **o pedido vai para o Claude da conta do site** — inclusive com imagens
+  (`/api/remote/llm` aceita `content` com até 24 imagens PNG/JPG/WEBP de 2 MB, `remoteContent`);
+  sem conta, a mensagem diz em português o que fazer (Arquivo → Configurar chaves, ou apagar a
+  linha). "Aprender o estilo" também funciona **sem chave nenhuma**, pela conta; os quadros das
+  referências vão em JPEG (bem mais leves). Teste com uma Anthropic falsa respondendo 401.
+- **Trilhas geradas viraram música com arranjo** (`shared/soundtrack.js`): antes era o mesmo
+  loop de 4 acordes do começo ao fim. Agora: frases de 4 compassos com energia (intro só com
+  harmonia → leve → cheia, com uma "respiração" a cada 4 frases), **parte A e parte B** com outra
+  sequência de acordes, **melodia** (tema sorteado pela semente — cada trilha tem o seu, a
+  mesma semente repete a música; a resposta resolve na tônica; as notas seguem a escala do acorde
+  do momento, sem a nota que "raspa"), arpejo no Tech, **viradas de caixa** no fim das frases,
+  **prato** quando a energia volta, eco pingue-pongue na melodia, baixo ~3 dB mais baixo (os
+  acordes e a melodia aparecem no celular) e som "de fita" no Lo-fi. A entrada de cada cena
+  continua cheia e nada toca no drop. **Três estilos novos**: Emocional (piano, 72 bpm), Trap /
+  hip hop (808 que desliza, rajada de chimbal, 140) e Alegre / vlog (122). No automático, cada
+  vídeo ganha a sua melodia (antes a semente era fixa).
+- **Acabamento do motion por prompt** (`shared/promptMotion.js`, prévia e render): o texto
+  **nunca sai do quadro** com o zoom da câmera nem perto da borda (`safeWidth`); palavra
+  destacada com brilho fica **nítida** (o halo é da cor do destaque, a letra é redesenhada por
+  cima — antes um halo branco lavava a palavra); no gráfico a **seta vai atrás das barras** e
+  termina acima da última (não risca os números); no showreel de palavras **não há mais quadro
+  vazio** entre uma palavra e a outra. Conferido pelos pixels (`motionPolish.test.js`).
+
 ## B-roll e silêncio do vídeo "A fábrica pegou fogo" (v1.144) — análise do vídeo enviado
 
 O vídeo enviado (1:45) mostrou: 2,5 s parado antes da 1ª fala; tela preta no B-roll (o clipe de

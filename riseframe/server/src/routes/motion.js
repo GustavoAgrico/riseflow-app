@@ -110,11 +110,22 @@ motionRouter.post('/motion/auto', requireAuth, async (req, res) => {
   }
 });
 
+// Claude com visão: a chave daqui ou, no app de PC, o Claude da conta do site (com o login de
+// quem pediu) — também quando a chave do chaves.env foi recusada.
+function visionCfg(req) {
+  const cfg = llmConfig({});
+  if (cfg.anthropicKey) return cfg;
+  const token = bearer(req);
+  if (config.account.server && token) return { ...cfg, remoteServer: config.account.server, remoteToken: token };
+  return cfg.remoteServer && cfg.remoteToken ? cfg : null;
+}
+const canSee = (req) => Boolean(visionCfg(req));
+
 // Referências de motion (a pasta que ensina o estilo ao Claude)
 motionRouter.get('/motion/references', requireAuth, async (req, res) => {
   try {
     const r = await listRefs(req.user?.id);
-    res.json({ files: r.files, guide: r.guide, folder: r.dir, canLearn: Boolean(llmConfig({}).anthropicKey) });
+    res.json({ files: r.files, guide: r.guide, folder: r.dir, canLearn: canSee(req) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -136,8 +147,8 @@ motionRouter.delete('/motion/references/:name', requireAuth, async (req, res) =>
   res.status(ok ? 200 : 400).json(ok ? { ok: true } : { error: 'arquivo inválido' });
 });
 motionRouter.post('/motion/references/learn', requireAuth, async (req, res) => {
-  const cfg = llmConfig({});
-  if (!cfg.anthropicKey) return res.status(501).json({ error: 'aprender com as referências precisa da chave do Claude (ANTHROPIC_API_KEY): o Claude olha os quadros' });
+  const cfg = visionCfg(req);
+  if (!cfg) return res.status(501).json({ error: 'aprender com as referências precisa do Claude (o Claude olha os quadros): entre na sua conta ou coloque a chave ANTHROPIC_API_KEY' });
   try {
     const guide = await learnGuide(req.user?.id, cfg);
     res.json({ guide });

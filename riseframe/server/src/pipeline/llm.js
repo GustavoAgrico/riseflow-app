@@ -4,9 +4,23 @@ import { jobAccountToken, fetchWaking } from '../account.js';
 
 const log = makeLogger('llm');
 
+// Chaves do Claude que a Anthropic recusou (401): o app deixa de usá-las até reabrir e cai
+// para a IA da conta do site (ou a Groq) — antes, uma chave velha no chaves.env travava tudo.
+const rejectedKeys = new Set();
+/** Tira espaços, aspas e caracteres invisíveis que vêm junto quando se cola a chave. Puro. */
+export const cleanKey = (k) => String(k || '').replace(/[\s"'\u200b-\u200f\u2060\ufeff]/g, '');
+export const keyRejected = (k) => rejectedKeys.has(cleanKey(k));
+/** A Anthropic recusou a chave? (401 / authentication_error) Puro. */
+export function isAuthError(err) {
+  const s = Number(err?.status ?? err?.statusCode);
+  return s === 401 || /authentication_error|invalid x-api-key/i.test(String(err?.message || ''));
+}
+export const BAD_KEY_MSG = 'a chave do Claude (ANTHROPIC_API_KEY) do arquivo de chaves foi recusada pela Anthropic — chave errada ou revogada. Corrija em Arquivo → Configurar chaves, ou apague essa linha para usar a IA da sua conta';
+
 /** Chaves/modelos de IA disponíveis (Claude do usuário ou do servidor; senão Llama na Groq). */
 export function llmConfig(options = {}) {
-  const anthropicKey = options.anthropicKey || config.analyze.anthropicKey;
+  const raw = cleanKey(options.anthropicKey || config.analyze.anthropicKey);
+  const anthropicKey = raw && !rejectedKeys.has(raw) ? raw : '';
   return {
     anthropicKey,
     anthropicWorkspaceId: config.analyze.anthropicWorkspaceId,
@@ -26,11 +40,13 @@ export function remoteLlm(jobId) {
 }
 
 /** Pergunta à IA do SITE (só o texto vai); devolve o texto da resposta. */
+// `user` pode ser texto ou a lista de blocos do Claude (texto + imagens: o Claude do site vê).
 export async function askRemoteText(system, user, cfg, { maxTokens = 3000, json = true, task = 'chat', timeoutMs = 300_000 } = {}) {
+  const body = Array.isArray(user) ? { system, content: user, maxTokens, json, task } : { system, user, maxTokens, json, task };
   const res = await fetchWaking(`${cfg.remoteServer}/api/remote/llm`, {
     method: 'POST',
     headers: { authorization: `Bearer ${cfg.remoteToken}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ system, user, maxTokens, json, task }),
+    body: JSON.stringify(body),
     timeoutMs,
   });
   const data = await res.json().catch(() => ({}));
@@ -94,7 +110,28 @@ export function claudeParams({ model, system, content, maxTokens = 16000, task =
  * Pergunta ao Claude e devolve o texto da resposta. `content` pode ter imagens (revisão
  * visual do motion). Streaming sempre (o Opus pensa antes de responder).
  */
-export async function askClaude(system, content, cfg, { maxTokens = 16000, task = 'chat', effort, timeoutMs = 300_000 } = {}) {
+export async function askClaude(system, content, cfg, opts = {}) {
+  const key = cleanKey(cfg?.anthropicKey);
+  const remote = () => (cfg?.remoteServer && cfg?.remoteToken ? cfg : remoteLlm());
+  // chave já recusada nesta sessão: vai direto para a IA da conta
+  if (!key || rejectedKeys.has(key)) {
+    const r = remote();
+    if (r.remoteServer && r.remoteToken) return askRemoteText(system, content, r, { maxTokens: opts.maxTokens || 16000, task: opts.task || 'chat', timeoutMs: Math.max(opts.timeoutMs || 0, 300_000) });
+    throw new Error(key ? BAD_KEY_MSG : 'sem chave do Claude');
+  }
+  try {
+    return await askClaudeDirect(system, content, { ...cfg, anthropicKey: key }, opts);
+  } catch (err) {
+    if (!isAuthError(err)) throw err;
+    rejectedKeys.add(key);
+    const r = remote();
+    log.warn(`a Anthropic recusou a chave do Claude (401)${r.remoteToken ? ' — usando a IA da conta do site' : ''}`);
+    if (r.remoteServer && r.remoteToken) return askRemoteText(system, content, r, { maxTokens: opts.maxTokens || 16000, task: opts.task || 'chat', timeoutMs: Math.max(opts.timeoutMs || 0, 300_000) });
+    throw new Error(BAD_KEY_MSG);
+  }
+}
+
+async function askClaudeDirect(system, content, cfg, { maxTokens = 16000, task = 'chat', effort, timeoutMs = 300_000 } = {}) {
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
   const client = new Anthropic({
     apiKey: cfg.anthropicKey,
@@ -114,10 +151,15 @@ export async function askClaude(system, content, cfg, { maxTokens = 16000, task 
 }
 
 export async function askText(system, user, cfg, { maxTokens = 3000, json = true, timeoutMs = 90_000, task = 'chat', effort } = {}) {
-  if (cfg.anthropicKey) {
+  if (cfg.anthropicKey && !keyRejected(cfg.anthropicKey)) {
     // o Opus pensa antes de responder: o teto inclui o pensamento (nunca baixo demais)
-    const text = await askClaude(system, user, cfg, { maxTokens: Math.max(16000, maxTokens), task, effort, timeoutMs: Math.max(timeoutMs, 300_000) });
-    return { text, provider: 'claude' };
+    try {
+      const text = await askClaude(system, user, cfg, { maxTokens: Math.max(16000, maxTokens), task, effort, timeoutMs: Math.max(timeoutMs, 300_000) });
+      return { text, provider: 'claude' };
+    } catch (err) {
+      // chave recusada e sem a conta do site: ainda dá para tentar a Groq
+      if (!(keyRejected(cfg.anthropicKey) && cfg.groqKey)) throw err;
+    }
   }
   if (cfg.groqKey) {
     for (let attempt = 1; ; attempt++) {

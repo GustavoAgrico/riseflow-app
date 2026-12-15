@@ -76,7 +76,7 @@ export default function MotionRefsPanel() {
         {desktop && <button type="button" style={btn(false)} onClick={openFolder}>Abrir a pasta</button>}
         <button type="button" style={btn(false)} onClick={load} disabled={Boolean(busy)}>Atualizar</button>
         <button type="button" style={btn(true)} disabled={Boolean(busy) || !data?.files?.length || data?.canLearn === false} onClick={learn}
-          title={data?.canLearn === false ? 'Precisa da chave do Claude (ANTHROPIC_API_KEY)' : ''}>
+          title={data?.canLearn === false ? 'Entre na sua conta (ou coloque a chave do Claude)' : ''}>
           {busy === 'learn' ? 'Aprendendo…' : g ? 'Aprender de novo' : 'Aprender o estilo'}
         </button>
         <input ref={inputRef} type="file" multiple accept="image/*,video/*" style={{ display: 'none' }} onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
@@ -93,7 +93,7 @@ export default function MotionRefsPanel() {
         </div>
       )}
       {data && !data.files?.length && <span style={{ fontSize: 10.5, color: C.faint }}>Pasta vazia{desktop ? ' — use "Abrir a pasta" ou "Adicionar"' : ''}.</span>}
-      {data?.canLearn === false && <span style={{ fontSize: 10.5, color: '#FCD34D' }}>Aprender o estilo precisa da chave do Claude (ANTHROPIC_API_KEY) neste servidor.</span>}
+      {data?.canLearn === false && <span style={{ fontSize: 10.5, color: '#FCD34D' }}>Aprender o estilo precisa do Claude: entre na sua conta (ou coloque a chave ANTHROPIC_API_KEY).</span>}
       {g && (
         <div style={{ display: 'grid', gap: 4, padding: 7, borderRadius: 8, background: 'rgba(255,255,255,0.04)' }}>
           <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>

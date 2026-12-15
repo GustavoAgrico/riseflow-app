@@ -837,7 +837,9 @@ export async function runPipeline(job, onUpdate = () => {}) {
     }
     if (!done) {
       const style = Object.hasOwn(SOUNDTRACK_STYLES, options.soundtrack) ? options.soundtrack : 'pulso';
-      const stPlan = soundtrackPlan({ dur: meta.duration, style, hits: soundHits, seed: 11 });
+      // cada vídeo ganha a sua melodia (semente pela pasta do job), sempre a mesma no mesmo job
+      const seed = [...String(work)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 999983 + 1;
+      const stPlan = soundtrackPlan({ dur: meta.duration, style, hits: soundHits, seed });
       const file = path.join(work, 'trilha.wav');
       fs.writeFileSync(file, wavBytes(renderSoundtrack(stPlan)));
       options.userMedia = [...(options.userMedia || []), { kind: 'audio', file, start: 0, duration: +Math.min(meta.duration, stPlan.total).toFixed(3), volume: 0.28, fadeIn: 0, fadeOut: 0, offset: 0 }];
