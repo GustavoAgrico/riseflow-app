@@ -150,7 +150,7 @@ function run(args, timeoutMs = 60000) {
 /**
  * Imagens para o Claude olhar: cada imagem (até 640 px) e, de cada vídeo, 3 tiras com 3
  * quadros seguidos (0,12 s entre eles) — dá para ver o MOVIMENTO, não só o visual parado.
- * @returns {Promise<Array<{label:string, data:string}>>} PNG em base64
+ * @returns {Promise<Array<{label:string, data:string}>>} JPEG em base64 (leve: vai até a conta do site)
  */
 export async function referenceFrames(dir, files, tmp, maxImages = 18) {
   await fs.mkdir(tmp, { recursive: true });
@@ -160,15 +160,15 @@ export async function referenceFrames(dir, files, tmp, maxImages = 18) {
     const src = path.join(dir, f.name);
     try {
       if (f.kind === 'image') {
-        const dst = path.join(tmp, `${out.length}.png`);
-        await run(['-v', 'error', '-y', '-i', src, '-frames:v', '1', '-vf', "scale='min(640,iw)':-2", dst]);
+        const dst = path.join(tmp, `${out.length}.jpg`);
+        await run(['-v', 'error', '-y', '-i', src, '-frames:v', '1', '-vf', "scale='min(640,iw)':-2", '-q:v', '3', dst]);
         out.push({ label: `Imagem "${f.name}"`, data: (await fs.readFile(dst)).toString('base64') });
       } else {
         const dur = Number((await probe(src).catch(() => null))?.format?.duration) || 6;
         for (const at of [0.18, 0.5, 0.8]) {
           if (out.length >= maxImages) break;
-          const dst = path.join(tmp, `${out.length}.png`);
-          await run(['-v', 'error', '-y', '-ss', (dur * at).toFixed(2), '-i', src, '-vf', 'fps=8,scale=300:-2,tile=3x1', '-frames:v', '1', dst]);
+          const dst = path.join(tmp, `${out.length}.jpg`);
+          await run(['-v', 'error', '-y', '-ss', (dur * at).toFixed(2), '-i', src, '-vf', 'fps=8,scale=300:-2,tile=3x1', '-frames:v', '1', '-q:v', '3', dst]);
           out.push({ label: `Vídeo "${f.name}" em ${(dur * at).toFixed(1)} s (3 quadros seguidos, 0,12 s entre eles, da esquerda para a direita)`, data: (await fs.readFile(dst)).toString('base64') });
         }
       }
@@ -206,7 +206,7 @@ export async function learnGuide(userId, cfg, ask = askClaude) {
     const frames = await referenceFrames(dir, files.slice(0, 12), tmp);
     if (!frames.length) throw new Error('nenhuma referência pôde ser lida (formato não suportado?)');
     const content = [
-      ...frames.flatMap((f) => [{ type: 'text', text: f.label }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: f.data } }]),
+      ...frames.flatMap((f) => [{ type: 'text', text: f.label }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: f.data } }]),
       { type: 'text', text: 'Escreva o guia de estilo (só o JSON).' },
     ];
     const text = await ask(refsSystem(), content, cfg, { maxTokens: 16000, task: 'review' });

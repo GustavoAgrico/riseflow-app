@@ -538,11 +538,33 @@ function lerpColor(a, b, t) {
   return `rgb(${A.map((v, i) => Math.round(lerp(v, B[i], t))).join(',')})`;
 }
 
+/**
+ * Largura que o texto pode ocupar sem sair do quadro: desconta o maior zoom da câmera (e a
+ * paralaxe do elemento) e, fora do centro, o espaço até a borda mais próxima. Puro.
+ */
+export function safeWidth(spec, el) {
+  const k = 1 + (el.depth || 0) * 0.8;
+  const zMax = el.fixed ? 1 : Math.max(1, ...(spec.camera || []).map((c) => 1 + ((Number(c.zoom) || 1) - 1) * k));
+  const x = Number.isFinite(el.x) ? el.x : 0.5;
+  const room = el.align === 'left' ? (1 - x) * 0.94 : el.align === 'right' ? x * 0.94 : 2 * Math.min(x, 1 - x) * 0.94;
+  return Math.max(0.2, Math.min(el.maxWidth || 0.84, room) / zMax);
+}
+
+/** Desenha de novo sem a sombra/brilho por cima: o brilho fica em volta, a letra nítida. */
+function crisp(ctx, glyph, x, y) {
+  if (!ctx.shadowBlur) return;
+  ctx.save();
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
+  ctx.fillText(glyph, x, y);
+  ctx.restore();
+}
+
 function drawText(ctx, spec, el, life, W, H) {
   let size = el.size * H;
   const fam = fontOf(spec, el);
   const text = el.upper ? el.text.toUpperCase() : el.text;
-  const maxW = el.maxWidth * W;
+  const maxW = safeWidth(spec, el) * W;
   ctx.font = `${size}px "${fam}"`;
   // palavra maior que a largura: diminui a fonte
   const longest = Math.max(...text.split(/\s+/).map((w) => ctx.measureText(w).width));
@@ -637,8 +659,10 @@ function drawText(ctx, spec, el, life, W, H) {
               if (fx === 'wave') ctx.translate(0, (1 - ease('out', p)) * size * 0.55 + Math.sin(life.lt * 7 - ci * 0.55) * size * 0.05 * (1 - clamp(p - 1)));
             }
             ctx.fillStyle = col;
+            if (el.glow && w.hi) ctx.shadowColor = el.highlightColor;
             if (el.stroke) { ctx.lineWidth = size * 0.06; ctx.strokeStyle = el.stroke; ctx.strokeText(glyph, lx, y); }
             ctx.fillText(glyph, lx, y);
+            crisp(ctx, glyph, lx, y);
             ctx.restore();
           }
           lx += cw;
@@ -672,8 +696,10 @@ function drawText(ctx, spec, el, life, W, H) {
         if (r() > 0.25) ctx.fillText(w.t, x + j * (r() - 0.5), y);
       } else {
         ctx.fillStyle = fill;
+        if (el.glow && w.hi) ctx.shadowColor = el.highlightColor;
         if (el.stroke) { ctx.lineWidth = size * 0.06; ctx.strokeStyle = el.stroke; ctx.lineJoin = 'round'; ctx.strokeText(w.t, x, y); }
         ctx.fillText(w.t, x, y);
+        crisp(ctx, w.t, x, y);
       }
       ctx.restore();
       x += ww + space;
@@ -1547,8 +1573,9 @@ export function fallbackPromptSpec(prompt, form = {}) {
     const vals = nums.slice(0, 6).map((x) => x.n);
     const labels = [...text.matchAll(/\b([a-zç]{3})\b\s*\d/gi)].map((m) => m[1]).slice(0, vals.length);
     els.push({ type: 'text', text: quoted[0] || 'Resultado', at: t(0.1), y: 0.24, size: 0.055, in: { fx: 'words', dur: 0.5 } });
-    els.push({ type: 'bars', values: vals, labels, at: t(0.5), y: 0.55, w: 0.76, h: 0.28, in: { fx: 'rise', dur: 0.7, ease: 'back' }, prefix: nums[0].money ? 'R$ ' : '' });
-    els.push({ type: 'arrow', from: [0.18, 0.72], to: [0.84, 0.36], curve: -0.25, at: t(1.6), color: pal.accent, in: { fx: 'draw', dur: 0.8 } });
+    // a seta vai ATRÁS das barras (os números ficam por cima) e termina acima da última
+    els.push({ type: 'arrow', from: [0.1, 0.55], to: [0.86, 0.31], curve: -0.25, at: t(1.6), color: pal.accent, in: { fx: 'draw', dur: 0.8 } });
+    els.push({ type: 'bars', values: vals, labels, at: t(0.5), y: 0.56, w: 0.72, h: 0.26, in: { fx: 'rise', dur: 0.7, ease: 'back' }, prefix: nums[0].money ? 'R$ ' : '' });
   } else if (goal === 'numeros' && nums.length) {
     const big = nums.reduce((a, b) => (b.n > a.n ? b : a));
     const from = /\bde\s+0\b/i.test(text) ? 0 : 0;
@@ -1595,7 +1622,8 @@ export function fallbackPromptSpec(prompt, form = {}) {
     const ws = (quoted.length ? quoted : text.match(/\b[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{3,}\b/g) || text.split(/[,:—–]/).map((s) => s.trim()).filter(Boolean)).slice(0, 5);
     const step = (dur - 0.4) / Math.max(1, ws.length);
     const fx = ['zoom', 'letters', 'slide-left', 'blur', 'pop'];
-    ws.forEach((w, i) => els.push({ type: 'text', text: w, upper: true, at: +(0.1 + i * step).toFixed(2), ...(i < ws.length - 1 ? { dur: +(step - 0.05).toFixed(2) } : {}), y: 0.48, size: 0.11, in: { fx: fx[i % fx.length], dur: 0.35 }, out: i < ws.length - 1 ? { fx: 'zoom', dur: 0.15 } : 'none', color: i % 2 ? pal.accent : pal.text }));
+    // a próxima palavra entra no instante em que a anterior termina de sair (sem quadro vazio)
+    ws.forEach((w, i) => els.push({ type: 'text', text: w, upper: true, at: +(0.1 + i * step).toFixed(2), ...(i < ws.length - 1 ? { dur: +(step + 0.08).toFixed(2) } : {}), y: 0.48, size: 0.11, maxWidth: 0.86, in: { fx: fx[i % fx.length] === 'letters' ? 'pop' : fx[i % fx.length], dur: 0.3 }, out: i < ws.length - 1 ? { fx: 'zoom', dur: 0.12 } : 'none', color: i % 2 ? pal.accent : pal.text }));
     return sanitizePromptSpec({ title, duration: dur, font: 'display', palette: pal, bg, shake: 0.4, camera: [{ at: 0, dur, zoom: 1.12, ease: 'linear' }], elements: els });
   } else if (goal === 'cta') {
     const main = quoted[0] || text.split(/[—–]/)[0].trim().slice(0, 50);
