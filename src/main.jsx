@@ -18,7 +18,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
 // Remove o splash após o React montar, com mínimo de 1.4s para a animação ser vista
 const splash = document.getElementById('rf-splash')
 if (splash) {
-  const _t0 = window._rfSplashStart || Date.now()
+  const _t0 = performance.timeOrigin || Date.now() // início do carregamento
   const elapsed = Date.now() - _t0
   const delay = Math.max(0, 2700 - elapsed)
   setTimeout(() => {

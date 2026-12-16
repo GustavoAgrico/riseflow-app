@@ -10,6 +10,7 @@
 //             actionApplyTag | actionTransfer | actionWebhook | actionSendEmail |
 //             actionCreateTask | actionMoveStage (ver crmActions.js)
 const axios = require('axios')
+const { assertPublicUrl, publicAxios } = require('./security/publicUrl')
 const { supabase, isConfigured } = require('./supabaseClient')
 const { baileys } = require('./baileysClient')
 const { sendMailForUser } = require('./emailClient')
@@ -226,6 +227,7 @@ async function sendMedia(ctx, data = {}) {
     console.warn('[flowEngine] actionSendFile sem URL pública — nó ignorado.')
     return
   }
+  try { assertPublicUrl(media) } catch (e) { console.warn('[flowEngine] arquivo bloqueado:', e.message); return }
   const number = jidToNumber(ctx.jid)
   const ft = String(data.fileType || '')
   if (ft.startsWith('image')) {
@@ -296,22 +298,13 @@ async function sendEmailAction(ctx, data = {}, vars = {}) {
   }
 }
 
-// Bloqueia requisições para IPs internos/privados (SSRF).
-function isPrivateUrl(urlStr) {
-  try {
-    const { hostname, protocol } = new URL(urlStr)
-    if (!['http:', 'https:'].includes(protocol)) return true
-    return /^(localhost$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.)/.test(hostname) || hostname === '::1'
-  } catch { return true }
-}
-
 async function callWebhook(data = {}, vars = {}, ctx = {}) {
   if (!data.url) return undefined
-  if (isPrivateUrl(data.url)) {
-    console.warn('[flowEngine] callWebhook bloqueado: URL interna/privada:', data.url)
+  try { assertPublicUrl(data.url) } catch (e) {
+    console.warn('[flowEngine] callWebhook bloqueado:', e.message)
     return undefined
   }
-  const method = String(data.method || 'POST').toUpperCase()
+  const method = String(data.method || 'POST').toUpperCase() === 'GET' ? 'GET' : 'POST'
   const headers = {}
   for (const h of data.headers || []) {
     if (h?.key) headers[h.key] = applyVars(h.value, vars, ctx)
@@ -322,7 +315,7 @@ async function callWebhook(data = {}, vars = {}, ctx = {}) {
     try { body = JSON.parse(raw) } catch { body = raw }
   }
   try {
-    const resp = await axios({ url: data.url, method, headers, data: body, timeout: 10_000 })
+    const resp = await axios({ ...publicAxios(), url: data.url, method, headers, data: body, timeout: 10_000 })
     return resp.data
   } catch (e) {
     console.warn('[flowEngine] callWebhook falhou:', e?.message ?? e)

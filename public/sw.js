@@ -1,4 +1,4 @@
-const CACHE = 'riseflow-v2'
+const CACHE = 'riseflow-v3'
 const PRECACHE = ['/', '/dashboard', '/chat', '/crm', '/flow-builder']
 
 self.addEventListener('install', e => {
@@ -18,6 +18,9 @@ self.addEventListener('fetch', e => {
 
   // Ignore non-http(s) requests (chrome-extension, data:, etc.)
   if (!url.startsWith('http')) return
+
+  // Só arquivos do próprio site: imagem, fonte e API de fora seguem direto para a rede.
+  if (new URL(url).origin !== self.location.origin) return
 
   // Never intercept auth, API, or Supabase requests — always go to network
   if (

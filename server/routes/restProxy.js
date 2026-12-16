@@ -4,9 +4,11 @@
 // user_id do JWT do proxy (req.user.sub).
 const { Router } = require('express')
 const { supabase, isConfigured } = require('../supabaseClient')
-const { emitSalesUpdate, emitConversationNote } = require('../realtime')
+const { emitSalesUpdate, emitConversationNote, recheckMembers } = require('../realtime')
 const senderName = require('../team/senderName')
 const origin = require('../crm/origin')
+const { encryptSecret } = require('../secretCrypto')
+const teamSession = require('../team/session')
 
 const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env
 const router = Router()
@@ -21,18 +23,49 @@ const USER_TABLES = new Set([
 // Plano/limite só mudam pelo servidor (webhook de pagamento). Chaves de IA só pela
 // rota /api/ai-keys (gravadas cifradas; o navegador nunca recebe o valor).
 const AI_KEY_FIELDS = ['anthropic_key', 'openai_key', 'groq_key', 'gemini_key']
-const PROTECTED_FIELDS = { usage: ['plan', 'messages_limit'], settings: AI_KEY_FIELDS }
-const HIDDEN_ON_READ = { settings: AI_KEY_FIELDS }
+const PROTECTED_FIELDS = {
+  usage: ['plan', 'messages_limit', 'messages_sent', 'created_at', 'trial_started_at'],
+  settings: [...AI_KEY_FIELDS, 'calendar_token'],
+}
+const HIDDEN_ON_READ = { settings: [...AI_KEY_FIELDS, 'wa_access_token', 'calendar_token'] }
+// Segredos dentro de integrations.config (token do bot, da página, senha do e-mail, OAuth do Google…).
+const SECRET_KEY = /(token|secret|pass|senha|api_?key|private_?key|credential)/i
+const SECRET_COLUMNS = { ...HIDDEN_ON_READ, integrations: ['config'] }
+
+const redact = (v) => {
+  if (Array.isArray(v)) return v.map(redact)
+  if (!v || typeof v !== 'object') return v
+  return Object.fromEntries(Object.entries(v).filter(([k]) => !SECRET_KEY.test(k)).map(([k, x]) => [k, redact(x)]))
+}
+
+const SCREEN_INTEGRATIONS = ['email', 'whatsapp', 'ai']
+
+// Renomear a coluna no select (a:groq_key, t:config->>page_token) ou filtrar por ela
+// contornaria o corte feito na resposta: recusa.
+function touchesSecret(table, params) {
+  const cols = SECRET_COLUMNS[table]
+  if (!cols) return false
+  const name = new RegExp(`(^|[^a-z_])(${cols.join('|')})([^a-z_]|$)`, 'i')
+  for (const [k, v] of params) {
+    if (k === 'select') {
+      for (const item of v.split(',')) if (name.test(item) && item.trim().replace(/"/g, '') !== item.trim().match(/[a-z_]+/i)?.[0]) return true
+    } else if (k !== 'columns' && (name.test(k) || (/^(not\.)?(or|and)$/i.test(k) && name.test(v)) || (k === 'order' && name.test(v)))) return true
+  }
+  return false
+}
 
 // Remove campos que o navegador não pode ver (ex.: chaves de IA) da resposta.
 function hideFields(table, text) {
-  const hidden = HIDDEN_ON_READ[table]
+  const hidden = SECRET_COLUMNS[table]
   if (!hidden || !text) return text
   try {
     const data = JSON.parse(text)
-    const strip = (r) => { if (r && typeof r === 'object') for (const f of hidden) delete r[f]; return r }
+    const strip = (r) => {
+      if (r && typeof r === 'object') for (const f of hidden) { if (table === 'integrations') { if (f in r) r[f] = redact(r[f]) } else delete r[f] }
+      return r
+    }
     return JSON.stringify(Array.isArray(data) ? data.map(strip) : strip(data))
-  } catch { return text }
+  } catch { return 'null' } // formato inesperado: melhor não devolver nada do que vazar
 }
 
 const FORWARD_REQ_HEADERS = ['accept', 'prefer', 'range', 'range-unit', 'accept-profile', 'content-profile']
@@ -42,6 +75,10 @@ function sanitizeRow(table, row, userId) {
   const out = { ...row, user_id: userId }
   delete out.organization_id // o banco deriva do user_id (gatilho rf_set_org)
   for (const f of PROTECTED_FIELDS[table] || []) delete out[f]
+  // Senha do e-mail (SMTP) chega da tela em texto: grava cifrada.
+  if (table === 'integrations' && out.config && typeof out.config === 'object' && typeof out.config.pass === 'string' && !out.config.pass.startsWith('enc:')) {
+    out.config = { ...out.config, pass: encryptSecret(out.config.pass) }
+  }
   return out
 }
 
@@ -76,7 +113,7 @@ function embeddedResources(select) {
     const colon = head.search(/(?<!:):(?!:)/)
     const alias = colon >= 0 ? head.slice(0, colon).trim() : ''
     const target = (colon >= 0 ? head.slice(colon + 1) : head).split('!')[0].trim()
-    if (!USER_TABLES.has(target)) return { error: `Relacionamento com '${target}' não permitido` }
+    if (!USER_TABLES.has(target) || SECRET_COLUMNS[target]) return { error: `Relacionamento com '${target}' não permitido` }
     out.push(alias || target)
   }
   return { names: out }
@@ -88,6 +125,19 @@ function scopeRequest({ table, method, params, body, headers, userId, campaignId
   // PUT no PostgREST é upsert pela chave primária, sem filtro de dono: trocaria a
   // linha de outra conta. O supabase-js não usa PUT (upsert vai por POST).
   if (method === 'PUT') return { status: 405, message: 'Método não permitido' }
+  // Uso do plano: quem conta é o servidor (server/usage.js). Pela tela só dá para ler e criar a linha inicial.
+  if (table === 'usage' && (method === 'PATCH' || method === 'DELETE')) return { status: 403, message: 'O uso do plano é contado pelo servidor.' }
+  if (touchesSecret(table, params)) return { status: 403, message: 'Campo protegido.' }
+  // Canais com token (Meta, Telegram, WhatsApp oficial, Google) só são gravados pelas rotas
+  // /connect, que conferem o token. Gravar o id da página de outra conta aqui desviaria as
+  // mensagens dela. Pela tela entram só estes tipos; nos outros, apenas desconectar (config vazia).
+  if (table === 'integrations' && body) {
+    const rows = Array.isArray(body) ? body : [body]
+    const filled = (c) => c != null && (typeof c !== 'object' || Object.keys(c).length > 0)
+    if (rows.some(r => (method === 'PATCH' ? ('config' in r || 'type' in r) : filled(r?.config) && !SCREEN_INTEGRATIONS.includes(r?.type)))) {
+      return { status: 403, message: 'Conecte este canal pela tela de Integrações.' }
+    }
+  }
 
   const select = params.get('select')
   if (select && select.includes('(')) {
@@ -112,7 +162,7 @@ function scopeRequest({ table, method, params, body, headers, userId, campaignId
     // Upsert cujo conflito não é por user_id poderia sobrescrever linha de outro tenant.
     const prefer = headers.prefer || ''
     const onConflict = params.get('on_conflict') || ''
-    if (method === 'POST' && prefer.includes('resolution=merge-duplicates') && !onConflict.split(',').map(s => s.trim()).includes('user_id')) {
+    if (method === 'POST' && prefer.includes('resolution=merge-duplicates') && (table === 'usage' || !onConflict.split(',').map(s => s.trim()).includes('user_id'))) {
       headers.prefer = prefer.replace('resolution=merge-duplicates', 'resolution=ignore-duplicates')
     }
   } else if (table === 'profiles') {
@@ -152,6 +202,8 @@ router.all('/:table', async (req, res) => {
   }
   for (const h of FORWARD_REQ_HEADERS) if (req.headers[h]) rawHeaders[h] = req.headers[h]
   if (rawBody !== undefined) rawHeaders['content-type'] = 'application/json'
+  // Só JSON: em CSV/texto o corte dos campos secretos não funcionaria.
+  if (rawHeaders.accept && !/json/i.test(rawHeaders.accept)) rawHeaders.accept = 'application/json'
 
   const campaignIds = table === 'campaign_messages' ? await campaignIdsOf(userId) : []
   const scoped = scopeRequest({ table, method, params: rawParams, body: rawBody, headers: rawHeaders, userId, campaignIds })
@@ -184,6 +236,7 @@ router.all('/:table', async (req, res) => {
     if (upstream.status >= 400) console.warn(`[rest-proxy] ${method} ${table} → ${upstream.status}: ${text.slice(0, 200)}`)
     else if (!isRead) {
       emitSalesUpdate(userId, table)
+      if (table === 'team_members') { teamSession.forget(); recheckMembers(userId).catch(() => {}) }
       if (table === 'conversation_notes' && method === 'POST') {
         // Com Prefer: return=representation a resposta traz as linhas (com id).
         let rows = body
@@ -194,12 +247,14 @@ router.all('/:table', async (req, res) => {
     res.send(text)
   } catch (e) {
     console.error(`[rest-proxy] ${method} ${table}:`, e.message)
-    res.status(502).json({ message: e.message })
+    res.status(502).json({ message: 'Banco de dados indisponível agora. Tente de novo.' })
   }
 })
 
 module.exports = router
 module.exports.scopeRequest = scopeRequest
 module.exports.hideFields = hideFields
+module.exports.touchesSecret = touchesSecret
+module.exports.sanitizeRow = sanitizeRow
 module.exports.embeddedResources = embeddedResources
 module.exports.USER_TABLES = USER_TABLES

@@ -56,8 +56,8 @@ webhookRouter.get('/', (req, res) => {
 // req.rawBody é capturado pelo express.json({ verify }) no index.js.
 function validSignature(req) {
   if (!META_APP_SECRET) {
-    console.warn('[meta] META_APP_SECRET ausente — assinatura do webhook NÃO validada (só aceitável em dev)')
-    return true
+    console.warn('[meta] META_APP_SECRET ausente — assinatura do webhook NÃO validada (só aceito em dev)')
+    return process.env.NODE_ENV !== 'production'
   }
   const header = String(req.headers['x-hub-signature-256'] || '')
   if (!header.startsWith('sha256=') || !req.rawBody) return false
@@ -94,13 +94,15 @@ oauthRouter.get('/callback', async (req, res) => {
   const corsOrigin = (process.env.CORS_ORIGIN || 'http://localhost:3000').split(',')[0].trim()
   let safeOrigin = corsOrigin
 
+  // JSON dentro de <script>: um '</script>' no texto do erro fecharia a tag e rodaria o que viesse depois.
+  const js = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
   const respond = (payload) => {
     const display = payload.error ? 'Falha na conexão: ' + escHtml(String(payload.error)) : 'Conectado! Voltando ao RiseFlow…'
     return res.send(`<!doctype html><html><body style="font-family:sans-serif;background:#0F172A;color:#F8FAFC">
 <p style="padding:24px">${display}</p>
 <script>
   if (window.opener) {
-    window.opener.postMessage(${JSON.stringify({ type: 'meta_oauth', ...payload })}, ${JSON.stringify(safeOrigin)})
+    window.opener.postMessage(${js({ type: 'meta_oauth', ...payload })}, ${js(safeOrigin)})
     setTimeout(() => window.close(), ${payload.error ? 4000 : 800})
   }
 </script></body></html>`)
@@ -156,7 +158,9 @@ router.get('/oauth/url', (req, res) => {
   }
   const userId = req.user?.sub || (process.env.NODE_ENV !== 'production' ? req.query.userId : null) || ''
   // Armazena a origin do app no state para o callback usar no postMessage (evita wildcard '*')
-  const origin = req.headers.origin || (process.env.CORS_ORIGIN || 'http://localhost:3000').split(',')[0].trim()
+  // Só origens da nossa lista: o retorno leva os tokens das páginas.
+  const allowed = (process.env.CORS_ORIGIN || 'http://localhost:3000').split(',').map(o => o.trim())
+  const origin = allowed.includes(req.headers.origin) ? req.headers.origin : allowed[0]
   const state = jwt.sign({ u: userId, origin }, JWT_SECRET, { expiresIn: '10m' })
   const redirectUri = `${req.protocol}://${req.get('host')}/api/meta/oauth/callback`
   // Facebook Login for Business: com config_id a Meta força a seleção de
@@ -185,7 +189,9 @@ router.post('/connect', async (req, res) => {
     // Valida o token de verdade na Graph (e resolve id/nome da página).
     const token = String(pageToken).trim()
     const page = await meta.verifyPageToken(token)
-    const finalPageId = String(pageId || page.id)
+    // A página é a do TOKEN. Aceitar outro id deixaria uma conta receber as mensagens da página de outra.
+    if (pageId && page.id && String(pageId) !== String(page.id)) throw new Error('O token não é desta Página. Conecte de novo e escolha a Página na lista.')
+    const finalPageId = String(page.id || '')
     const finalName = pageName || page.name
     if (!finalPageId) throw new Error('Não foi possível identificar a Página deste token.')
 

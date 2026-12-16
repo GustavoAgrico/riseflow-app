@@ -7,7 +7,11 @@ const telegram = require('../telegramClient')
 const meta = require('../metaClient')
 const waCloud = require('../whatsappCloudClient')
 
+const usage = require('../usage')
+const { assertPublicUrl } = require('../security/publicUrl')
+
 const router = Router()
+const fail = (res, err) => res.status(err.status || 400).json({ error: err.message, ...(err.code === 'PLAN_LIMIT' ? { code: err.code } : {}) })
 
 // GET /api/messages → histórico de TODAS as mensagens (usado na sincronização/stats).
 // O Baileys (multi-file auth) NÃO persiste histórico: as mensagens recebidas/enviadas
@@ -39,18 +43,18 @@ router.post('/send', async (req, res, next) => {
     // Telegram: contato "tg<chatId>" → envia pelo bot conectado.
     if (telegram.isTelegramNumber(number)) {
       try {
-        return res.json(await telegram.sendTextTo(number, text, req.user.sub))
+        return res.json(await usage.metered(req.user.sub, () => telegram.sendTextTo(number, text, req.user.sub)))
       } catch (err) {
-        return res.status(400).json({ error: err.message })
+        return fail(res, err)
       }
     }
 
     // Meta: contato "fb<PSID>"/"ig<IGSID>" → envia pela página conectada.
     if (meta.isMetaNumber(number)) {
       try {
-        return res.json(await meta.sendTextTo(number, text, req.user.sub))
+        return res.json(await usage.metered(req.user.sub, () => meta.sendTextTo(number, text, req.user.sub)))
       } catch (err) {
-        return res.status(400).json({ error: err.message })
+        return fail(res, err)
       }
     }
 
@@ -58,16 +62,17 @@ router.post('/send', async (req, res, next) => {
     // em vez do Baileys (mesmo número/contato, provider diferente).
     if (waCloud.isActiveFor(req.user?.sub)) {
       try {
-        return res.json(await waCloud.sendTextTo(number, text, req.user.sub))
+        return res.json(await usage.metered(req.user.sub, () => waCloud.sendTextTo(number, text, req.user.sub)))
       } catch (err) {
-        return res.status(400).json({ error: err.message })
+        return fail(res, err)
       }
     }
 
     // Baileys server (multi-sessão): { userId, number, text } → { success, key }
-    const { data } = await baileys.post('/send/text', { userId: req.user?.sub, number, text })
+    const { data } = await usage.metered(req.user.sub, () => baileys.post('/send/text', { userId: req.user.sub, number, text }))
     res.json(data)
   } catch (err) {
+    if (err.code === 'PLAN_LIMIT') return fail(res, err)
     next(err)
   }
 })
@@ -83,9 +88,14 @@ router.post('/send-audio', async (req, res, next) => {
         .json({ error: 'Campos obrigatórios: "number" e "audio".' })
     }
 
-    const { data } = await baileys.post('/send/audio', { userId: req.user?.sub, number, audio })
+    // Áudio por link: só endereço público (o servidor do WhatsApp é quem baixa).
+    if (/^\s*[a-z][a-z0-9+.-]*:/i.test(String(audio).slice(0, 40)) && !/^\s*data:/i.test(String(audio))) {
+      try { assertPublicUrl(audio) } catch (e) { return res.status(400).json({ error: e.message }) }
+    }
+    const { data } = await usage.metered(req.user.sub, () => baileys.post('/send/audio', { userId: req.user.sub, number, audio: String(audio) }))
     res.json(data)
   } catch (err) {
+    if (err.code === 'PLAN_LIMIT') return fail(res, err)
     next(err)
   }
 })

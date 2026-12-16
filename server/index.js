@@ -65,6 +65,8 @@ const campaignEngine = require('./campaignEngine')
 const membership = require('./team/membership')
 const { createPresence } = require('./team/presence')
 const scheduleEngine = require('./scheduleEngine')
+const teamSession = require('./team/session')
+const { rateLimit, byUser } = require('./security/rateLimit')
 
 const {
   PORT = 3333,
@@ -102,6 +104,7 @@ const server = http.createServer(app)
 // Sem isso, req.protocol retorna 'http' mesmo em produção HTTPS, quebrando
 // o redirect_uri do OAuth da Meta.
 app.set('trust proxy', 1)
+app.disable('x-powered-by')
 
 // Compressão gzip de TODAS as respostas. Sem isto, o bundle principal (~817 KB)
 // e os chunks (charts/reactflow) trafegam crus; no instance free do Render
@@ -119,6 +122,7 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('X-XSS-Protection', '1; mode=block')
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  if (IS_PROD) res.setHeader('Strict-Transport-Security', 'max-age=31536000')
   next()
 })
 
@@ -138,15 +142,16 @@ io.on('connection', (socket) => {
   // (MVP: não conta múltiplas abas — última desconexão = offline.)
   const presence = createPresence((userId, change) => io.to(userRoom(userId)).emit('team_status', change))
 
-  // Autentica o socket com o JWT do proxy e põe na sala da conta. Eventos com conteúdo
-  // (agentes, transferências) vão só para a sala; o broadcast global fica para quem
-  // ainda não se autenticou (compatível com abas abertas antes da atualização).
-  socket.on('authenticate', ({ token } = {}) => {
+  // Autentica o socket com o JWT do proxy e põe na sala da conta. Todo evento vai só para
+  // a sala; membro que saiu da equipe não entra mais.
+  socket.on('authenticate', async ({ token } = {}) => {
     try {
-      const payload = jwt.verify(String(token || ''), JWT_SECRET, { clockTolerance: 30 })
+      const payload = jwt.verify(String(token || ''), JWT_SECRET, { clockTolerance: 30, algorithms: ['HS256'] })
       if (!payload?.sub) throw new Error('token sem conta')
+      if (payload.member_id && !(await teamSession.memberOf(payload))) throw new Error('fora da equipe')
       if (socket.data.userId && socket.data.userId !== payload.sub) socket.leave(userRoom(socket.data.userId))
       socket.data.userId = payload.sub
+      socket.data.auth = { sub: payload.sub, member_id: payload.member_id || null, uid: payload.uid || null }
       socket.join(userRoom(payload.sub))
       socket.emit('authenticated', { ok: true })
       // Quem estava esperando na fila pode ir para quem acabou de entrar.
@@ -154,6 +159,9 @@ io.on('connection', (socket) => {
         if (online) require('./team/routing').drain(payload.sub).catch(() => {})
       })
     } catch {
+      if (socket.data.userId) socket.leave(userRoom(socket.data.userId))
+      socket.data.userId = null
+      socket.data.auth = null
       socket.emit('authenticated', { ok: false })
     }
   })
@@ -175,7 +183,7 @@ io.on('connection', (socket) => {
     io.to(userRoom(socket.data.userId)).emit('transfer_notification', {
       ...data,
       source: 'manual',
-      timestamp: data.timestamp || new Date().toISOString(),
+      timestamp: data?.timestamp || new Date().toISOString(),
     })
   })
 })
@@ -212,7 +220,7 @@ app.get('/health', (req, res) => res.json({ ok: true, ts: Date.now() }))
 //
 // O caminho legado por e-mail (sem senha, sem validação) só continua ativo FORA
 // de produção, como conveniência de dev. Em produção ele é recusado.
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', rateLimit({ max: 30 }), async (req, res) => {
   const { token: supabaseToken, email } = req.body || {}
 
   // Caminho seguro: valida o token do Supabase e deriva o usuário dele.
@@ -239,7 +247,7 @@ app.post('/api/auth/login', async (req, res) => {
         const memberRow = await membership.activeMembership(data.user)
         if (memberRow) {
           sub = memberRow.user_id
-          extraClaims = { member_id: memberRow.id, member_email: data.user.email }
+          extraClaims = { member_id: memberRow.id, member_email: data.user.email, uid: data.user.id }
         }
       }
 
@@ -251,7 +259,7 @@ app.post('/api/auth/login', async (req, res) => {
       const proxyToken = jwt.sign(
         { sub, email: data.user.email, ...extraClaims },
         JWT_SECRET,
-        { expiresIn: '7d' }
+        { expiresIn: '12h' } // o site renova sozinho com a sessão do Supabase
       )
       return res.json({ token: proxyToken })
     } catch (err) {
@@ -269,8 +277,8 @@ app.post('/api/auth/login', async (req, res) => {
   return res.json({ token: proxyToken })
 })
 
-// Webhook da AbacatePay — PÚBLICO (AbacatePay não envia JWT).
-app.use('/api/billing/webhook', billingRoutes)
+// Webhook da AbacatePay — PÚBLICO, com segredo (ver routes/billing.js). Só o aviso, não o router todo.
+app.use('/api/billing/webhook', billingRoutes.webhookRouter)
 
 // Webhook da Meta (Messenger/Instagram) — PÚBLICO, mas ANTES do webhook da
 // Evolution: o router da Evolution captura POST /:event e engoliria /meta.
@@ -295,7 +303,7 @@ app.use('/api/meta/oauth', metaRoutes.oauthRouter)
 app.use('/api/calendar', calendarRoutes.feedRouter)
 
 // Aprovar/recusar solicitação de plano — PÚBLICO, autenticado pelo token do link.
-app.use('/api/access-requests', accessRequestsRoutes.publicRouter)
+app.use('/api/access-requests', rateLimit({ max: 60 }), accessRequestsRoutes.publicRouter)
 
 // Escritório virtual (Habblaud): pareamento da ponte é público; os eventos usam a chave da ponte (ver routes/office.js).
 app.use('/api/office', require('./routes/office'))
@@ -313,12 +321,16 @@ whatsappCloud.init({ socketIo: io, incomingHandler })
 require('./metaLeads').setIo(io)
 
 // Rotas protegidas — auth valida o JWT; dados já são isolados por req.user.sub.
+// Freios: um geral por IP (folgado: telas abertas consultam bastante) e menores onde há custo.
+app.use('/api', rateLimit({ max: 1500 }))
+const perUser = (max) => rateLimit({ max, key: byUser })
+const sendLimit = perUser(90), mailLimit = perUser(30), costLimit = perUser(120)
 app.use('/api/campaigns', auth, require('./routes/campaigns'))
 app.use('/api/chats', auth, chatsRoutes)
-app.use('/api/messages', auth, messagesRoutes)
+app.use('/api/messages', auth, (req, res, next) => (req.method === 'POST' ? sendLimit(req, res, next) : next()), messagesRoutes)
 app.use('/api/contacts', auth, contactsRoutes)
 app.use('/api/instance', auth, instanceRoutes)
-app.use('/api/email', auth, emailRoutes)
+app.use('/api/email', auth, mailLimit, emailRoutes)
 app.use('/api/telegram', auth, telegramRoutes)
 app.use('/api/meta', auth, metaRoutes)
 app.use('/api/whatsapp-cloud', auth, whatsappCloudRoutes)
@@ -336,7 +348,7 @@ app.use('/api/proposals', auth, proposalsRoutes)
 app.use('/api/meetings', auth, meetingsRoutes)
 app.use('/api/google', auth, require('./routes/googleCalendar'))
 app.use('/api/ai-calls', auth, aiCallsRoutes)
-app.use('/api/prospecting', auth, prospectingRoutes)
+app.use('/api/prospecting', auth, costLimit, prospectingRoutes)
 app.use('/api/ai-call-settings', auth, aiCallSettingsRoutes)
 app.use('/api/agents', auth, agentsRoutes)
 app.use('/api/approvals', auth, approvalsRoutes)

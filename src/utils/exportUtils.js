@@ -1,5 +1,13 @@
 // Utilitários de exportação — sem dependências (Blob para CSV, window.print para PDF).
 
+// Nome de contato vem de fora: começando com = + - @ o Excel executaria como fórmula.
+// Números e telefones (+55…) passam sem mudança.
+export const csvCell = (val) => {
+  if (typeof val !== 'string') return val
+  const safe = /^[=@\t\r]|^[+-](?![\d\s().,-]*$)/.test(val) ? "'" + val : val
+  return /[",\n\r;]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe
+}
+
 /* Exporta um array de objetos como CSV (UTF-8 com BOM para acentos no Excel). */
 export function exportCSV(data, filename) {
   if (!data || data.length === 0) return alert('Nenhum dado para exportar')
@@ -8,9 +16,7 @@ export function exportCSV(data, filename) {
     headers.join(','),
     ...data.map(row => headers.map(h => {
       const val = row[h] ?? ''
-      return typeof val === 'string' && (val.includes(',') || val.includes('"'))
-        ? '"' + val.replace(/"/g, '""') + '"'
-        : val
+      return csvCell(val)
     }).join(',')),
   ].join('\n')
   const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' })
@@ -52,6 +58,9 @@ const PDF_STYLES = `
   @page { margin:14mm; }
 `
 
+// Todo texto do relatório passa por aqui: um lead chamado "<img onerror=…>" rodaria na tela.
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+
 const fullDate = () => new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })
 
 const headerBlock = (sub) => `
@@ -64,11 +73,11 @@ const footerBlock = () => `<div class="footer"><span>RiseFlow · Automação de 
 
 const tableBlock = (t) => `
   <section>
-    <h2>${t.title}</h2>
+    <h2>${esc(t.title)}</h2>
     <table>
-      <thead><tr>${t.columns.map(c => `<th>${c}</th>`).join('')}</tr></thead>
+      <thead><tr>${t.columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead>
       <tbody>${(t.rows && t.rows.length)
-        ? t.rows.map(r => `<tr>${r.map(c => `<td>${c ?? ''}</td>`).join('')}</tr>`).join('')
+        ? t.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')
         : `<tr><td class="empty" colspan="${t.columns.length}">Sem dados neste período</td></tr>`}
       </tbody>
     </table>
@@ -77,17 +86,17 @@ const tableBlock = (t) => `
 const openPrint = (filename, bodyHtml) => {
   const w = window.open('', '_blank')
   if (!w) return alert('Permita pop-ups para exportar o PDF.')
-  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${filename}</title><style>${PDF_STYLES}</style></head><body><div class="page">${bodyHtml}</div></body></html>`)
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(filename)}</title><style>${PDF_STYLES}</style></head><body><div class="page">${bodyHtml}</div></body></html>`)
   w.document.close()
   setTimeout(() => { w.print(); w.close() }, 700)
 }
 
 /* Relatório premium genérico: { filename, title, subtitle, kpis:[{label,value}], tables:[{title,columns,rows}] } */
 export function exportPremiumPDF({ filename, title, subtitle = '', kpis = [], tables = [] }) {
-  const kpiCards = kpis.map(k => `<div class="kpi"><div class="kpi-label">${k.label}</div><div class="kpi-value">${k.value}</div></div>`).join('')
+  const kpiCards = kpis.map(k => `<div class="kpi"><div class="kpi-label">${esc(k.label)}</div><div class="kpi-value">${esc(k.value)}</div></div>`).join('')
   const body = headerBlock('Relatório de Performance')
-    + `<h1>${title}</h1>`
-    + (subtitle ? `<p class="subtitle">${subtitle}</p>` : '')
+    + `<h1>${esc(title)}</h1>`
+    + (subtitle ? `<p class="subtitle">${esc(subtitle)}</p>` : '')
     + (kpis.length ? `<div class="kpis">${kpiCards}</div>` : '')
     + tables.map(tableBlock).join('')
     + footerBlock()

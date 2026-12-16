@@ -21,7 +21,7 @@ const handle = (fn) => async (req, res) => {
 }
 
 router.get('/', handle(async (req) => ({ invites: await membership.pendingInvites(req.supaUser) })))
-router.post('/leave', handle((req) => membership.leave(req.supaUser)))
+router.post('/leave', handle(async (req) => { const r = await membership.leave(req.supaUser); require('../team/session').forget(); return r }))
 router.post('/:id/accept', handle((req) => membership.accept(req.supaUser, req.params.id)))
 router.post('/:id/decline', handle((req) => membership.decline(req.supaUser, req.params.id)))
 

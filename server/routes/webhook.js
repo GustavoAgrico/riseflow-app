@@ -6,6 +6,7 @@ const { handleIncomingMessage } = require('../flowEngine')
 const { aiRespond } = require('../aiAttendant')
 const { saveIncomingMessage } = require('../inbox')
 const { emitToUser } = require('../realtime')
+const safeEqual = require('../security/safeEqual')
 
 const { WEBHOOK_TOKEN } = process.env
 
@@ -51,7 +52,7 @@ module.exports = function createWebhookRouter(io) {
   // a Evolution acrescenta o nome do evento no path, ex.: /api/webhook/messages-upsert).
   router.post(['/', '/:event'], (req, res) => {
     // Checagem opcional de token compartilhado.
-    if (WEBHOOK_TOKEN && req.query.token !== WEBHOOK_TOKEN) {
+    if (WEBHOOK_TOKEN && !safeEqual(req.query.token || req.headers['x-webhook-token'], WEBHOOK_TOKEN)) {
       return res.status(401).json({ error: 'webhook token inválido' })
     }
 

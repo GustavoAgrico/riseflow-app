@@ -13,6 +13,15 @@ const TOKEN_UID_KEY = 'riseflow_proxy_uid'
 const REST_PREFIX = url ? `${url}/rest/v1/` : null
 const nativeFetch = (...args) => window.fetch(...args)
 
+const claimsOf = (token) => {
+  try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) } catch { return null }
+}
+// O token dura horas: perto de vencer, troca antes de usar (o tempo real não tem nova tentativa).
+const stillValid = (token) => {
+  const exp = claimsOf(token)?.exp
+  return !exp || exp * 1000 > Date.now() + 60_000
+}
+
 let inFlight = null
 
 export const clearProxyToken = () => {
@@ -27,7 +36,7 @@ export const getProxyToken = async ({ force = false } = {}) => {
   const uid = session?.user?.id ?? 'anon'
   if (!force && localStorage.getItem(TOKEN_UID_KEY) === uid) {
     const cached = localStorage.getItem(TOKEN_KEY)
-    if (cached) return cached
+    if (cached && stillValid(cached)) return cached
   }
   if (!inFlight) {
     inFlight = (async () => {
@@ -47,8 +56,12 @@ export const getProxyToken = async ({ force = false } = {}) => {
         throw new Error(`login do proxy falhou (${res.status})`)
       }
       const { token } = await res.json()
+      // Saiu (ou foi removido) da equipe: a conta mudou, recarrega para não misturar telas e dados.
+      const before = localStorage.getItem(TOKEN_UID_KEY) === uid ? claimsOf(localStorage.getItem(TOKEN_KEY) || '') : null
+      const teamChanged = Boolean(before?.member_id) && before.member_id !== claimsOf(token)?.member_id
       localStorage.setItem(TOKEN_KEY, token)
       localStorage.setItem(TOKEN_UID_KEY, uid)
+      if (teamChanged) { window.location.assign('/dashboard'); return new Promise(() => {}) }
       return token
     })().finally(() => { inFlight = null })
   }

@@ -225,7 +225,7 @@ async function summary(userId) {
   return { settings, counts, recent: log || [] }
 }
 
-const csvCell = (v) => { const s = v == null ? '' : String(v); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
+const csvCell = (v) => { const raw = v == null ? '' : String(v); const s = /^[=@\t\r]|^[+-](?![\d\s().,-]*$)/.test(raw) ? `'${raw}` : raw; return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
 async function exportLogCsv(userId) {
   const { data, error } = await supabase.from('contact_consent_log').select('created_at, kind, contact_key, status, basis, source, evidence, actor')
     .eq('user_id', userId).order('created_at', { ascending: false }).limit(50000)

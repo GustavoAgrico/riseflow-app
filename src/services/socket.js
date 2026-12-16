@@ -34,6 +34,8 @@ socket.on('connect', () => { console.log('[socket] conectado:', socket.id); auth
 try {
   sb.supabase?.auth?.onAuthStateChange?.((event) => { if (event === 'SIGNED_IN') authenticateSocket() })
 } catch { /* módulo simulado em teste */ }
+// Removido da equipe com a tela aberta: pede um token novo (que já vem sem a equipe) e recarrega.
+socket.on('team_ended', () => { sb.getProxyToken({ force: true }).catch(() => {}) })
 socket.on('disconnect', (reason) => console.log('[socket] desconectado:', reason))
 socket.on('connect_error', (err) => console.warn('[socket] erro de conexão:', err.message))
 socket.onAny((event, ...args) => console.log('[socket:recv]', event, JSON.stringify(args).slice(0, 120)))

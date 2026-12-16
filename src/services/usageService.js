@@ -45,12 +45,12 @@ export const usageService = {
     return usage.messages_limit === -1 || usage.messages_sent < usage.messages_limit
   },
 
+  // Quem soma é o servidor, a cada envio (server/usage.js); aqui só relê o total.
   increment: async (userId) => {
     const usage = await usageService.getUsage(userId)
+    if (userId !== DEMO_ID) return usage.messages_sent
     const sent = usage.messages_sent + 1
-    if (userId === DEMO_ID) { writeDemo({ ...usage, messages_sent: sent }); return sent }
-    const { error } = await supabase.from('usage').update({ messages_sent: sent }).eq('user_id', userId)
-    if (error) throw error
+    writeDemo({ ...usage, messages_sent: sent })
     return sent
   },
 
