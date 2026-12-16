@@ -27,7 +27,7 @@ const PROTECTED_FIELDS = {
   usage: ['plan', 'messages_limit', 'messages_sent', 'created_at', 'trial_started_at'],
   settings: [...AI_KEY_FIELDS, 'calendar_token'],
 }
-const HIDDEN_ON_READ = { settings: [...AI_KEY_FIELDS, 'wa_access_token', 'calendar_token'] }
+const HIDDEN_ON_READ = { settings: [...AI_KEY_FIELDS, 'wa_access_token', 'wa_verify_token', 'evolution_key', 'calendar_token'] }
 // Segredos dentro de integrations.config (token do bot, da página, senha do e-mail, OAuth do Google…).
 const SECRET_KEY = /(token|secret|pass|senha|api_?key|private_?key|credential)/i
 const SECRET_COLUMNS = { ...HIDDEN_ON_READ, integrations: ['config'] }
