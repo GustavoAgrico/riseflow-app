@@ -5,6 +5,7 @@ import { AppProvider, useApp } from '@context/AppContext'
 import { AuthProvider, useAuth } from '@context/AuthContext'
 import { ProfileProvider, useProfile } from '@context/ProfileContext'
 import { MfaGate } from '@components/Auth/MfaGate'
+import { TeamInvitePrompt } from '@components/Auth/TeamInvitePrompt'
 import { NotificationToast } from '@components/NotificationToast'
 import { InstallPrompt } from '@components/InstallPrompt'
 import { PrivateRoute } from '@components/PrivateRoute'
@@ -148,7 +149,7 @@ function FloatingAgents() {
 function GlobalCommands() {
   const { user, loading, isDemoMode } = useAuth()
   if (loading || (!user && !isDemoMode)) return null
-  return <><CommandCenter /><TeamNudgeListener /><FloatingAgents /></>
+  return <><CommandCenter /><TeamNudgeListener /><FloatingAgents /><TeamInvitePrompt /></>
 }
 
 // Raiz: vai para a página inicial escolhida no perfil (se o cargo abre), senão o Dashboard; ou /login.

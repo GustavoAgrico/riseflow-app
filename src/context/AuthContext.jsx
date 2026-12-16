@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { supabase } from '@/lib/supabase'
-import { socket } from '@services/socket'
+import { supabase, getProxyToken } from '@/lib/supabase'
 import { logger } from '@services/activityLogger'
 import { normalizeRole, canAccessPath, canManage as roleCanManage } from '@constants/access'
 
@@ -12,18 +11,22 @@ const DEMO_USER = {
   user_metadata: { full_name: 'Usuário Demo' },
 }
 
+// Quem diz se a pessoa é membro (e de qual conta) é o servidor, no token do proxy —
+// só depois que ela aceitou o convite (ver server/team/membership.js).
+const memberIdOf = (token) => {
+  try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).member_id ?? null } catch { return null }
+}
+
 async function resolveMember(user) {
   if (!user?.email) return null
   try {
     const timeout = new Promise(res => setTimeout(() => res(null), 5000))
-    const query = supabase
-      .from('team_members')
-      .select('id, user_id, name, email, role')
-      .eq('email', user.email)
-      .neq('user_id', user.id)
-      .maybeSingle()
-      .then(({ data }) => data ?? null)
-      .catch(() => null)
+    const query = (async () => {
+      const id = memberIdOf(await getProxyToken())
+      if (!id) return null
+      const { data } = await supabase.from('team_members').select('id, user_id, name, email, role').eq('id', id).maybeSingle()
+      return data ?? null
+    })().catch(() => null)
     return await Promise.race([query, timeout])
   } catch {
     return null
@@ -39,15 +42,8 @@ export const AuthProvider = ({ children }) => {
   // Ref lets the onAuthStateChange closure see the live value without re-subscribing
   const isDemoRef = useRef(false)
 
-  // Presença automática: quando um MEMBRO da equipe está logado, anuncia 'online'
-  // no socket (e re-anuncia ao reconectar). O servidor marca 'offline' ao cair.
-  useEffect(() => {
-    if (!member?.id) return
-    const announce = () => socket.emit('presence_online', { memberId: member.id })
-    announce()
-    socket.on('connect', announce)
-    return () => socket.off('connect', announce)
-  }, [member])
+  // Presença (online/offline): o servidor marca sozinho quando o socket se autentica
+  // (services/socket.js) — ele sabe pelo login quem é o membro.
 
   useEffect(() => {
     let mounted = true

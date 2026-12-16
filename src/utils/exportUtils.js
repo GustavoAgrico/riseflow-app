@@ -93,23 +93,3 @@ export function exportPremiumPDF({ filename, title, subtitle = '', kpis = [], ta
     + footerBlock()
   openPrint(filename, body)
 }
-
-/* PDF premium de uma fatura individual. */
-export function downloadInvoicePDF(fatura) {
-  const body = headerBlock('Fatura')
-    + `<h1>Fatura ${fatura.id ?? ''}</h1>`
-    + `<p class="subtitle">Documento gerado automaticamente pelo RiseFlow.</p>`
-    + tableBlock({
-        title: 'Detalhes da fatura',
-        columns: ['Campo', 'Valor'],
-        rows: [
-          ['Número', fatura.id ?? '—'],
-          ['Data', fatura.date ?? '—'],
-          ['Descrição', fatura.description ?? 'Assinatura RiseFlow'],
-          ['Valor', fatura.amount ?? '—'],
-          ['Status', fatura.status ?? '—'],
-        ],
-      })
-    + footerBlock()
-  openPrint(`Fatura ${fatura.id ?? ''}`, body)
-}

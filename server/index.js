@@ -62,6 +62,8 @@ const whatsappCloudRoutes = require('./routes/whatsappCloud')
 const { handleIncomingMessage, setIo: setFlowEngineIo } = require('./flowEngine')
 const { aiRespond } = require('./aiAttendant')
 const campaignEngine = require('./campaignEngine')
+const membership = require('./team/membership')
+const { createPresence } = require('./team/presence')
 const scheduleEngine = require('./scheduleEngine')
 
 const {
@@ -131,7 +133,10 @@ setFlowEngineIo(io)
 require('./realtime').setIo(io)
 io.on('connection', (socket) => {
   console.log(`[socket] cliente conectado: ${socket.id}`)
-  let presenceMemberId = null
+  // Presença: quem está online sai do login (JWT verificado), nunca de um id mandado
+  // pelo navegador. Ao cair a conexão volta a 'offline' e o dono recebe 'team_status'.
+  // (MVP: não conta múltiplas abas — última desconexão = offline.)
+  const presence = createPresence((userId, change) => io.to(userRoom(userId)).emit('team_status', change))
 
   // Autentica o socket com o JWT do proxy e põe na sala da conta. Eventos com conteúdo
   // (agentes, transferências) vão só para a sala; o broadcast global fica para quem
@@ -144,36 +149,18 @@ io.on('connection', (socket) => {
       socket.data.userId = payload.sub
       socket.join(userRoom(payload.sub))
       socket.emit('authenticated', { ok: true })
+      // Quem estava esperando na fila pode ir para quem acabou de entrar.
+      presence.identify(payload).then((online) => {
+        if (online) require('./team/routing').drain(payload.sub).catch(() => {})
+      })
     } catch {
       socket.emit('authenticated', { ok: false })
     }
   })
-  const emitScoped = (event, payload) => (
-    socket.data.userId ? io.to(userRoom(socket.data.userId)).emit(event, payload) : io.emit(event, payload)
-  )
-
-  // Presença automática: um MEMBRO da equipe anuncia 'online' ao conectar; ao
-  // cair a conexão, volta a 'offline'. O dono (tela Equipe) recebe 'team_status'
-  // em tempo real. (MVP: não conta múltiplas abas — última desconexão = offline.)
-  socket.on('presence_online', async ({ memberId } = {}) => {
-    if (!memberId || !isConfigured) return
-    presenceMemberId = memberId
-    try {
-      await supabase.from('team_members').update({ status: 'online' }).eq('id', memberId)
-      emitScoped('team_status', { memberId, status: 'online' })
-      // Quem estava esperando na fila pode ir para quem acabou de entrar.
-      if (socket.data.userId) require('./team/routing').drain(socket.data.userId).catch(() => {})
-    } catch (e) { console.warn('[presence] online falhou:', e?.message ?? e) }
-  })
 
   socket.on('disconnect', async () => {
     console.log(`[socket] cliente saiu: ${socket.id}`)
-    if (presenceMemberId && isConfigured) {
-      try {
-        await supabase.from('team_members').update({ status: 'offline' }).eq('id', presenceMemberId)
-        emitScoped('team_status', { memberId: presenceMemberId, status: 'offline' })
-      } catch (e) { console.warn('[presence] offline falhou:', e?.message ?? e) }
-    }
+    await presence.leave()
   })
 
   // Teste do agente de ligação pelo microfone do navegador (voiceAgent/browserTest.js).
@@ -185,7 +172,7 @@ io.on('connection', (socket) => {
   socket.on('transfer_request', (data) => {
     console.log('[socket] transfer_request recebido de', socket.id, '→', data?.agentName)
     if (!socket.data.userId) return
-    emitScoped('transfer_notification', {
+    io.to(userRoom(socket.data.userId)).emit('transfer_notification', {
       ...data,
       source: 'manual',
       timestamp: data.timestamp || new Date().toISOString(),
@@ -242,18 +229,14 @@ app.post('/api/auth/login', async (req, res) => {
         return res.status(401).json({ error: 'Verificação em duas etapas necessária.', mfa_required: true })
       }
 
-      // Verifica se o usuário é membro de equipe (não o dono da conta).
+      // Verifica se o usuário é membro de equipe (não o dono da conta) e se ele
+      // ACEITOU o convite: só ter o e-mail cadastrado por outra conta não basta.
       // Se for, o JWT carrega sub = user_id do dono para que todas as rotas
       // continuem funcionando com o mesmo escopo de dados.
       let sub = data.user.id
       let extraClaims = {}
       if (isConfigured) {
-        const { data: memberRow } = await supabase
-          .from('team_members')
-          .select('id, user_id')
-          .eq('email', data.user.email)
-          .neq('user_id', data.user.id)
-          .maybeSingle()
+        const memberRow = await membership.activeMembership(data.user)
         if (memberRow) {
           sub = memberRow.user_id
           extraClaims = { member_id: memberRow.id, member_email: data.user.email }
@@ -329,25 +312,8 @@ whatsappCloud.init({ socketIo: io, incomingHandler })
 // Injeta o Socket.io no motor de Lead Ads (emite 'new_lead' para o CRM ao vivo).
 require('./metaLeads').setIo(io)
 
-// Rotas de campanhas (pause server-side)
-app.post('/api/campaigns/:id/pause', auth, async (req, res) => {
-  try {
-    await campaignEngine.pauseCampaign(req.params.id)
-    res.json({ ok: true })
-  } catch (e) { res.status(500).json({ error: e.message }) }
-})
-
-app.post('/api/campaigns/:id/send', auth, async (req, res) => {
-  try {
-    if (!isConfigured) return res.status(503).json({ error: 'Supabase não configurado' })
-    const { data: camp } = await supabase.from('campaigns').select('*').eq('id', req.params.id).eq('user_id', req.user.sub).single()
-    if (!camp) return res.status(404).json({ error: 'Campanha não encontrada' })
-    campaignEngine.runCampaign(camp).catch(() => {})
-    res.json({ ok: true, message: 'Campanha iniciada no servidor' })
-  } catch (e) { res.status(500).json({ error: e.message }) }
-})
-
 // Rotas protegidas — auth valida o JWT; dados já são isolados por req.user.sub.
+app.use('/api/campaigns', auth, require('./routes/campaigns'))
 app.use('/api/chats', auth, chatsRoutes)
 app.use('/api/messages', auth, messagesRoutes)
 app.use('/api/contacts', auth, contactsRoutes)
@@ -388,6 +354,7 @@ app.use('/api/org', auth, orgRoutes)
 app.use('/api/ai-keys', auth, aiKeysRoutes)
 app.use('/api/memory', auth, memoryRoutes)
 app.use('/api/me', auth, require('./routes/me'))
+app.use('/api/team-invites', require('./routes/teamInvites')) // convites: também pelo token do Supabase
 app.use('/api/mfa', mfaRoutes) // autentica pelo token do Supabase (ver routes/mfa.js)
 app.use('/api/access-requests', auth, accessRequestsRoutes)
 

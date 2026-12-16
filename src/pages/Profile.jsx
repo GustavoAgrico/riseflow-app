@@ -7,7 +7,7 @@ import {
   Camera, Trash2, Star, ArrowUp, ArrowDown, X, Save, Loader2, ShieldCheck, Mail, Home, Check, AlertTriangle,
   LayoutDashboard, GitBranch, Users, ContactRound, Plug, Zap, MessageSquare, BarChart3, PieChart, Settings, Filter, Megaphone,
   Calendar, CalendarCheck, UserCog, FileText, ClipboardList, Crown, Bot, Sparkles, Receipt, PhoneCall, Activity, TrendingUp, Target,
-  Search, FolderKanban, Building2, MessageCircleHeart,
+  Search, FolderKanban, Building2, MessageCircleHeart, LogOut,
 } from 'lucide-react'
 import { Layout } from '@components/Layout/Layout'
 import { useAuth } from '@context/AuthContext'
@@ -16,6 +16,7 @@ import { NAV_ITEMS } from '@constants/config'
 import { favIcon, favKey, FAV_HINT, FAV_MAX } from '@lib/favorites'
 import { resizeAvatar } from '@lib/avatar'
 import { supabase } from '@/lib/supabase'
+import { teamInvites } from '@services/teamInvites'
 
 const ICONS = {
   LayoutDashboard, GitBranch, Users, ContactRound, Plug, Zap, MessageSquare, BarChart3, PieChart, Settings, Filter, Megaphone,
@@ -42,7 +43,7 @@ function Section({ title, hint, children, i = 0 }) {
 
 export function Profile() {
   const navigate = useNavigate()
-  const { user, isDemoMode, role, canAccess } = useAuth()
+  const { user, isDemoMode, isMember, role, canAccess } = useAuth()
   const { profile, favorites, missing, ready, displayName, avatar, saveProfile, toggleFavorite, moveFavorite } = useProfile()
   const fileRef = useRef(null)
   const meta = user?.user_metadata || {}
@@ -93,6 +94,11 @@ export function Profile() {
     if (r.ok) setPhoto(undefined)
   }
 
+  const leaveTeam = async () => {
+    if (!window.confirm('Sair desta equipe? Você volta para a sua própria conta e perde o acesso aos dados da equipe. Para voltar, será preciso um novo convite.')) return
+    try { await teamInvites.leave() } catch (e) { setMsg({ tone: 'bad', text: e.message }) }
+  }
+
   const name = form.display_name || displayName || 'Usuário'
 
   return (
@@ -128,6 +134,7 @@ export function Profile() {
                 <span className="rf-chip"><Star size={12} /> {favorites.length} favorito{favorites.length === 1 ? '' : 's'}</span>
               </div>
             </div>
+            {isMember && <button type="button" onClick={leaveTeam} style={ghost}><LogOut size={14} /> Sair da equipe</button>}
             {shownAvatar && (
               <button type="button" onClick={() => setPhoto(null)} style={ghost}><Trash2 size={14} /> Remover foto</button>
             )}

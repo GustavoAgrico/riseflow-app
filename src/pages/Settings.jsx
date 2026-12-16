@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { Layout } from '@components/Layout/Layout'
-import { User, Lock, Bell, CreditCard, Key, Shield, ChevronRight, Crown, Check, Loader2, CheckCircle, Eye, EyeOff, ExternalLink, Camera, Monitor, Smartphone, LogOut, Download, X, Bot, Brain, Sparkles, Zap, PhoneCall, Database } from 'lucide-react'
+import { User, Lock, Bell, CreditCard, Key, Shield, ChevronRight, Crown, Check, Loader2, CheckCircle, Eye, EyeOff, ExternalLink, Camera, X, Bot, Brain, Sparkles, Zap, PhoneCall, Database } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@context/AuthContext'
@@ -11,8 +11,8 @@ import { OrganizationCard } from '@components/Settings/OrganizationCard'
 import { TwoFactorSettings } from '@components/Settings/TwoFactorSettings'
 import { AiKeysSettings } from '@components/Settings/AiKeysSettings'
 import { DataExport } from '@components/Settings/DataExport'
+import { ActiveSessions } from '@components/Settings/ActiveSessions'
 import { usePlan } from '@hooks/usePlan'
-import { downloadInvoicePDF } from '@utils/exportUtils'
 import { logger } from '@services/activityLogger'
 import clsx from 'clsx'
 
@@ -39,12 +39,6 @@ const languages = [
   { value: 'pt-BR', label: 'Português (BR)' },
   { value: 'en', label: 'Inglês' },
   { value: 'es', label: 'Espanhol' },
-]
-
-const mockSessions = [
-  { id: 1, browser: 'Chrome', os: 'Windows', ip: '189.45.123.10', date: '31 mai 2026, 14:22', current: true },
-  { id: 2, browser: 'Safari', os: 'iPhone', ip: '177.92.88.4', date: '30 mai 2026, 09:15', current: false },
-  { id: 3, browser: 'Firefox', os: 'Linux', ip: '201.17.55.231', date: '28 mai 2026, 21:48', current: false },
 ]
 
 // ── Notification preferences ──
@@ -111,12 +105,6 @@ const billingPlans = [
       { label: 'Suporte prioritário',    ok: true },
     ],
   },
-]
-
-const mockInvoices = [
-  { id: 'inv-2026-05', date: '01 mai 2026', amount: 'R$ 197,00', status: 'Pago' },
-  { id: 'inv-2026-04', date: '01 abr 2026', amount: 'R$ 197,00', status: 'Pago' },
-  { id: 'inv-2026-03', date: '01 mar 2026', amount: 'R$ 197,00', status: 'Pago' },
 ]
 
 const getInitials = (name = '') =>
@@ -238,7 +226,6 @@ export const Settings = () => {
   const [showConf, setShowConf]     = useState(false)
   const [pwdMsg, setPwdMsg]         = useState({ type: '', text: '' })
   const [pwdSaving, setPwdSaving]   = useState(false)
-  const [sessions, setSessions]     = useState(mockSessions)
 
 
   const [webhookUrl, setWebhookUrl]       = useState('')
@@ -402,9 +389,6 @@ export const Settings = () => {
       setPwdSaving(false)
     }
   }
-
-  const endSession = (id) => setSessions(s => s.filter(x => x.id !== id))
-  const endAllOthers = () => setSessions(s => s.filter(x => x.current))
 
   const avatarInitials = getInitials(name || (user?.email?.split('@')[0] ?? 'U'))
   // Plano vigente vem do uso real (usage / localStorage demo); cai para o default se for 'free'.
@@ -621,55 +605,7 @@ export const Settings = () => {
               <div style={cardStyle}>
                 <h3 style={{ fontSize: 15, fontWeight: 600, color: C.text, marginBottom: 16 }}>Sessões ativas</h3>
 
-                <div style={{ display: 'grid', gap: 10 }}>
-                  {sessions.map(s => {
-                    const DeviceIcon = s.os === 'iPhone' ? Smartphone : Monitor
-                    return (
-                      <div key={s.id} style={{
-                        display: 'flex', alignItems: 'center', gap: 14,
-                        padding: '12px 14px', background: C.bg, border: `1px solid ${C.border}`,
-                        borderRadius: 10,
-                      }}>
-                        <div style={{ width: 38, height: 38, borderRadius: 10, background: C.card,
-                          display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                          <DeviceIcon size={18} color={C.muted} />
-                        </div>
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <p style={{ fontSize: 13, fontWeight: 600, color: C.text }}>
-                            {s.browser} · {s.os}
-                            {s.current && (
-                              <span style={{ marginLeft: 8, fontSize: 10, fontWeight: 600, color: C.green,
-                                background: 'rgba(34,197,94,0.12)', padding: '2px 8px', borderRadius: 6 }}>
-                                ATUAL
-                              </span>
-                            )}
-                          </p>
-                          <p style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>
-                            IP {s.ip} · {s.date}
-                          </p>
-                        </div>
-                        {!s.current && (
-                          <button onClick={() => endSession(s.id)}
-                            style={{ background: 'none', border: `1px solid ${C.border}`, borderRadius: 8,
-                              color: C.muted, fontSize: 12, fontFamily: FONT, padding: '6px 12px', cursor: 'pointer' }}>
-                            Encerrar sessão
-                          </button>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-
-                {sessions.some(s => !s.current) && (
-                  <button onClick={endAllOthers}
-                    style={{
-                      marginTop: 16, padding: '10px 18px', background: C.red, border: 'none',
-                      borderRadius: 10, color: '#fff', fontSize: 13, fontWeight: 600, fontFamily: FONT,
-                      cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8,
-                    }}>
-                    <LogOut size={14} /> Encerrar todas as outras sessões
-                  </button>
-                )}
+                <ActiveSessions lastSignIn={user?.last_sign_in_at} disabled={isDemoMode} />
               </div>
             </div>
           )}
@@ -761,52 +697,10 @@ export const Settings = () => {
               <div style={{ ...cardStyle, marginBottom: 20 }}>
                 <h3 style={{ fontSize: 15, fontWeight: 600, color: C.text, marginBottom: 16 }}>Faturamento</h3>
                 <div style={{ display: 'grid', gap: 10 }}>
-                  {mockInvoices.map(inv => (
-                    <div key={inv.id} style={{
-                      display: 'flex', alignItems: 'center', gap: 14,
-                      padding: '12px 14px', background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10,
-                    }}>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <p style={{ fontSize: 13, fontWeight: 600, color: C.text }}>{inv.date}</p>
-                        <p style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{inv.amount}</p>
-                      </div>
-                      <span style={{
-                        fontSize: 11, fontWeight: 600, color: C.green,
-                        background: 'rgba(34,197,94,0.12)', padding: '4px 10px', borderRadius: 6,
-                      }}>{inv.status}</span>
-                      <button onClick={() => { logger.log(user?.id, 'export_pdf', { category: 'system', description: 'Baixou fatura em PDF' }); downloadInvoicePDF(inv) }} style={{
-                        display: 'inline-flex', alignItems: 'center', gap: 6,
-                        background: 'none', border: `1px solid ${C.border}`, borderRadius: 8,
-                        color: C.text, fontSize: 12, fontFamily: FONT, padding: '6px 12px', cursor: 'pointer',
-                      }}>
-                        <Download size={13} /> Download PDF
-                      </button>
-                    </div>
-                  ))}
+                  <p style={{ fontSize: 13, color: C.muted }}>Nenhuma fatura por aqui. Elas aparecem quando houver uma assinatura paga.</p>
                 </div>
               </div>
 
-              {/* Método de pagamento */}
-              <div style={cardStyle}>
-                <h3 style={{ fontSize: 15, fontWeight: 600, color: C.text, marginBottom: 16 }}>Método de pagamento</h3>
-                <div style={{
-                  display: 'flex', alignItems: 'center', gap: 14,
-                  padding: '14px 16px', background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10,
-                }}>
-                  <div style={{
-                    width: 44, height: 44, borderRadius: 10, background: C.card, flexShrink: 0,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  }}><CreditCard size={22} color={C.purple} /></div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <p style={{ fontSize: 14, fontWeight: 600, color: C.text, letterSpacing: 1 }}>•••• •••• •••• 4242</p>
-                    <p style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Validade 08/2028</p>
-                  </div>
-                  <button style={{
-                    background: 'none', border: `1px solid ${C.border}`, borderRadius: 8,
-                    color: C.text, fontSize: 12, fontWeight: 600, fontFamily: FONT, padding: '8px 16px', cursor: 'pointer',
-                  }}>Alterar</button>
-                </div>
-              </div>
             </div>
             )
           })()}
