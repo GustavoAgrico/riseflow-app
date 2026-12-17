@@ -1,9 +1,11 @@
 // Sons reais nos efeitos sonoros (Buscar no Openverse → Encaixar no pico → Escutar).
 // As contas ficam em shared/realSfx.js; aqui o servidor busca, baixa, decodifica, confere e
 // corta cada gravação, e troca os sons sintetizados dos eventos pelos reais.
-// Opcional: com EARSHOT_BIN (CLI do Earshot, github.com/Leonxlnx/earshot, MIT) o servidor
-// também gera sons pelo Earshot quando o Openverse não dá nada (sem internet, limite de buscas).
+// Opcional: com o Earshot instalado (CLI, github.com/Leonxlnx/earshot, MIT) o servidor também
+// gera sons por ele quando o Openverse não dá nada (sem internet, limite de buscas).
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -17,10 +19,10 @@ const SR = 22050;
 const realDir = (cacheDir) => path.join(cacheDir, 'sfx-real');
 
 /** Decodifica um som para PCM mono float (para medir). → Float32Array */
-export async function decodePcm(file, dir, sr = SR) {
+export async function decodePcm(file, dir, sr = SR, maxSec = 30) {
   const raw = path.join(dir, `pcm-${crypto.randomBytes(5).toString('hex')}.f32`);
   try {
-    await runFfmpeg(['-y', '-i', file, '-t', '30', '-vn', '-ac', '1', '-ar', String(sr), '-f', 'f32le', raw], { quiet: true });
+    await runFfmpeg(['-y', '-i', file, '-t', String(maxSec), '-vn', '-ac', '1', '-ar', String(sr), '-f', 'f32le', raw], { quiet: true });
     const buf = await fs.readFile(raw);
     return new Float32Array(buf.buffer, buf.byteOffset, Math.floor(buf.length / 4));
   } finally {
@@ -42,27 +44,65 @@ async function cutFitted(src, out, win, peakDb) {
   await runFfmpeg(['-y', '-ss', String(win.from), '-t', len.toFixed(3), '-i', src, '-vn', '-af', af.join(','), out], { quiet: true });
 }
 
-// Earshot (opcional): ids do banco de sons por tipo. EARSHOT_IDS='{"whoosh":"..."}' troca.
-const EARSHOT_DEFAULT = { whoosh: 'whoosh_fast', swipe: 'whoosh_crisp', impact: 'impact_cinematic', thud: 'thump_low', pop: 'pop', click: 'click', ding: 'ding', riser: 'riser_tension', sparkle: 'sparkle' };
-export const earshotBin = () => process.env.EARSHOT_BIN || '';
+// Earshot (opcional, github.com/Leonxlnx/earshot, MIT): quando o Openverse não dá nada (sem
+// internet, limite de buscas), o Earshot faz o som a partir de um pedido em palavras. Achado
+// sozinho no PATH ou em ~/.local/bin (onde o `uv tool install` põe); EARSHOT_BIN aponta outro
+// executável e EARSHOT_BIN=off desliga. EARSHOT_IDS='{"whoosh":"whoosh_fast/crisp"}' usa um som
+// do banco pelo id em vez do pedido.
+export const EARSHOT_WANT = {
+  whoosh: 'a fast whoosh transition', swipe: 'a quick swipe whoosh', impact: 'a punchy cinematic impact hit',
+  thud: 'a soft low thump', pop: 'a soft pop', click: 'a mouse click', ding: 'a soft notification ding',
+  riser: 'a tension riser, 2 seconds', sparkle: 'a magic sparkle shimmer',
+};
+let earshotFound;
+export function earshotBin(env = process.env) {
+  const v = String(env.EARSHOT_BIN || '').trim();
+  if (v.toLowerCase() === 'off') return '';
+  if (v) return v;
+  if (earshotFound !== undefined && env === process.env) return earshotFound;
+  const names = process.platform === 'win32' ? ['earshot.exe', 'earshot.cmd', 'earshot'] : ['earshot'];
+  const dirs = [...String(env.PATH || '').split(path.delimiter), path.join(os.homedir(), '.local', 'bin')].filter(Boolean);
+  let hit = '';
+  for (const d of dirs) {
+    for (const n of names) {
+      const f = path.join(d, n);
+      try { if (fsSync.statSync(f).isFile()) { hit = f; break; } } catch { /* não está aqui */ }
+    }
+    if (hit) break;
+  }
+  if (env === process.env) earshotFound = hit;
+  return hit;
+}
 function earshotId(kind) {
   try {
     const custom = JSON.parse(process.env.EARSHOT_IDS || '{}');
     if (typeof custom[kind] === 'string') return custom[kind];
-  } catch { /* JSON inválido: usa o padrão */ }
-  return EARSHOT_DEFAULT[kind];
+  } catch { /* JSON inválido: usa o pedido em palavras */ }
+  return null;
 }
 
-/** Gera um som pelo Earshot (se EARSHOT_BIN existir) com o pico no ponto pedido. */
+/** Linha de comando do Earshot para um tipo: o som do banco (EARSHOT_IDS) ou o pedido em palavras. */
+export function earshotArgs(kind, out) {
+  const k = REAL_KINDS[kind];
+  if (!k) return null;
+  const id = earshotId(kind);
+  if (id) {
+    const dur = Math.min(4, Math.max(0.3, k.pre + k.post));
+    const apex = Math.min(dur - 0.05, k.pre);
+    return ['sfx', 'render', id, '-o', out, '--dur', dur.toFixed(2), '--apex', (apex / dur).toFixed(2)];
+  }
+  const want = EARSHOT_WANT[kind];
+  return want ? ['make', want, '-o', out] : null;
+}
+
+/** Gera um som pelo Earshot (se ele estiver instalado). → arquivo ou null */
 async function earshotRender(kind, out) {
   const bin = earshotBin();
-  const id = earshotId(kind);
-  if (!bin || !id) return null;
-  const k = REAL_KINDS[kind];
-  const dur = Math.min(4, Math.max(0.3, k.pre + k.post));
-  const apex = Math.min(dur - 0.05, k.pre);
+  const args = earshotArgs(kind, out);
+  if (!bin || !args) return null;
   await new Promise((resolve, reject) => {
-    execFile(bin, ['sfx', 'render', id, '-o', out, '--dur', dur.toFixed(2), '--apex', (apex / dur).toFixed(2)], { timeout: 60_000 }, (err) => (err ? reject(err) : resolve()));
+    // a 1ª chamada compila as rotinas de síntese (numba) uma vez: pode levar mais
+    execFile(bin, args, { timeout: 180_000, windowsHide: true }, (err) => (err ? reject(err) : resolve()));
   });
   return out;
 }
@@ -128,7 +168,7 @@ export async function realPool(kind, cacheDir, deps = {}) {
       const out = path.join(dir, `${kind}-earshot.wav`);
       if (await earshotRender(kind, out)) {
         const feat = analyzeClip(await decode(out), SR);
-        if (listenCheck(feat, kind).ok || feat.peakDb > -35) pool.push({ file: out, lead: feat.apex, dur: feat.dur, name: `Earshot ${earshotId(kind)}`, credit: 'Earshot (MIT)', src: 'earshot', score: 0.7 });
+        if (listenCheck(feat, kind).ok || feat.peakDb > -35) pool.push({ file: out, lead: feat.apex, dur: feat.dur, name: `Earshot ${earshotId(kind) || EARSHOT_WANT[kind]}`, credit: '', src: 'earshot', score: 0.7 });
       }
     } catch (err) {
       log.warn(`earshot ${kind}: ${err.message}`);
@@ -164,7 +204,7 @@ export async function realizeSfxEvents(events, library, cacheDir, deps = {}) {
     if (!pool.length) { missing.add(kind); out.push(e); continue; }
     const n = turn[kind] = (turn[kind] || 0) + 1;
     const pick = pool[(n - 1) % pool.length];
-    out.push({ ...e, file: pick.file, lead: pick.lead, base, real: kind });
+    out.push({ ...e, file: pick.file, lead: pick.lead, base, real: kind, src: pick.src || 'openverse', ...(pick.credit ? { credit: pick.credit } : {}) });
     byKind[kind] = (byKind[kind] || 0) + 1;
     if (pick.credit) credits.set(pick.name, pick.credit);
   }

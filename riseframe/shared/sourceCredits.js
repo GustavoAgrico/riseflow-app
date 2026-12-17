@@ -31,7 +31,8 @@ export function creditsOf(report = {}) {
   if (broll.length) sections.push({ title: 'Imagens de apoio', lines: broll });
   const music = clean(report?.soundtrack?.credit);
   if (music) sections.push({ title: 'Música', lines: [music] });
-  const sfx = (report?.sfx?.real?.credits || []).map(clean).filter(Boolean);
+  // gravações reais (Openverse) e sons da biblioteca online com crédito (sound design v1.146)
+  const sfx = [...(report?.sfx?.real?.credits || []), ...(report?.sfx?.design?.credits || [])].map(clean).filter(Boolean);
   if (sfx.length) sections.push({ title: 'Sons', lines: [...new Set(sfx)] });
   const text = sections.map((s) => `${s.title}:\n${s.lines.map((l) => `• ${l}`).join('\n')}`).join('\n\n');
   return { text, sections };

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { C, GRAD, glass, fmtBytes, fmtDuration } from '../theme.js';
 import { GhostButton } from './ui.jsx';
 import Icon from './Icon.jsx';
-import { previewUrl, downloadUrl, coverDownloadUrl, captionsDownloadUrl } from '../api.js';
+import { previewUrl, downloadUrl, coverDownloadUrl, captionsDownloadUrl, sfxTrackDownloadUrl } from '../api.js';
 import { takeExportTarget, saveToTarget } from '../exportTarget.js';
 import { creditsOf } from '../../../shared/sourceCredits.js';
 
@@ -151,6 +151,12 @@ export default function Result({ job, onReset, onEditTimeline }) {
               ))}
             </div>
           )}
+          {r.output?.sfxTrack && (
+            <a href={sfxTrackDownloadUrl(job.id)} data-sfx-track title="Só os efeitos sonoros, do tamanho do vídeo e no volume da mistura — para mixar por fora (Premiere, DaVinci, CapCut)" style={{ width: '100%', boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9, textDecoration: 'none', background: 'transparent', border: `1px solid ${C.borderStrong || C.border}`, color: C.text, borderRadius: 14, padding: '13px', fontSize: 14, fontWeight: 700 }}>
+              <Icon name="volume" size={17} strokeWidth={2} /> Baixar só os efeitos (WAV)
+            </a>
+          )}
+          {r.sfx?.design && <SoundDesignCard d={r.sfx.design} />}
           {onEditTimeline && (
             <button onClick={onEditTimeline} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9, background: 'transparent', border: `1px solid ${C.borderStrong || C.border}`, color: C.text, borderRadius: 14, padding: '13px', fontSize: 14, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
               <Icon name="edit" size={17} strokeWidth={2} /> Ajustar na timeline
@@ -312,3 +318,37 @@ export default function Result({ job, onReset, onEditTimeline }) {
 }
 
 const chip = { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, color: C.text, background: 'rgba(255,255,255,0.06)', border: `1px solid ${C.border}`, borderRadius: 999, padding: '5px 10px' };
+
+/** Resumo do sound design: sincronia por quadro, voz/música originais e licenças dos efeitos. */
+function SoundDesignCard({ d }) {
+  const [open, setOpen] = useState(false);
+  const pct = d.original?.corr != null ? `${(d.original.corr * 100).toFixed(2)}%` : null;
+  return (
+    <div data-sound-design style={{ border: `1px solid ${C.border}`, borderRadius: 14, padding: '11px 13px', display: 'grid', gap: 6, fontSize: 12.5, color: C.muted, lineHeight: 1.45 }}>
+      <b style={{ color: C.text, fontSize: 13 }}>Sound design: {d.rows?.length || 0} efeito(s)</b>
+      <span>{d.onFrame ? 'Cada efeito começa no quadro exato' : 'Efeitos encaixados'} ({d.fps} fps){d.worstFrames != null ? ` · medido no áudio: no máximo ${d.worstFrames.toFixed(2)} quadro de diferença` : ''}{d.sceneCuts ? ` · ${d.sceneCuts} corte(s) de cena ganharam som` : ''}.</span>
+      {pct && <span>Voz, diálogos e música originais intactos: {pct} iguais ao original{d.voiceSafe ? ' (os efeitos abaixam quando alguém fala)' : ''}.</span>}
+      {d.stemSkipped && <span style={{ color: '#FCD34D' }}>WAV dos efeitos não saiu: {d.stemSkipped}.</span>}
+      <button type="button" onClick={() => setOpen((v) => !v)} style={{ justifySelf: 'start', background: 'transparent', border: 'none', color: C.orange, cursor: 'pointer', padding: 0, fontFamily: 'inherit', fontSize: 12.5, fontWeight: 700 }}>{open ? 'Esconder relatório' : 'Ver relatório de sincronia e licenças'}</button>
+      {open && (
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ borderCollapse: 'collapse', fontSize: 11.5, width: '100%' }}>
+            <thead><tr>{['Quadro', 'Tempo', 'Medido', 'Efeito', 'Origem', 'Licença'].map((h) => <th key={h} style={{ textAlign: 'left', padding: '3px 6px', color: C.faint, fontWeight: 600 }}>{h}</th>)}</tr></thead>
+            <tbody>
+              {d.rows.map((x, i) => (
+                <tr key={i} style={{ borderTop: `1px solid ${C.border}` }}>
+                  <td style={{ padding: '3px 6px' }}>{x.frame}</td>
+                  <td style={{ padding: '3px 6px' }}>{x.t.toFixed(2)} s</td>
+                  <td style={{ padding: '3px 6px' }}>{x.errMs == null ? '—' : `${x.errMs > 0 ? '+' : ''}${x.errMs} ms${x.together ? ' (junto)' : ''}`}</td>
+                  <td style={{ padding: '3px 6px' }}>{x.type}{x.why ? ` · ${x.why}` : ''}</td>
+                  <td style={{ padding: '3px 6px' }}>{x.source}</td>
+                  <td style={{ padding: '3px 6px' }}>{x.license}{x.credit ? ` — ${x.credit}` : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

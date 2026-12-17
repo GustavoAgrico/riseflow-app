@@ -3642,7 +3642,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         // legendas adicionadas à mão (tempo original; o servidor leva para o vídeo cortado)
         extraCaptions: visXcaps.filter((c) => c.text.trim()).map((c) => ({ text: c.text, start: +c.start.toFixed(2), end: +c.end.toFixed(2) })),
         // Efeitos sonoros colocados à mão (tempo original; o servidor remapeia após os cortes).
-        sfxMoments: sfxMoments.map((m) => ({ t: +m.t.toFixed(2), type: m.type, ...(m.type === 'online' ? { url: m.url } : {}), ...(m.volume != null && m.volume !== 1 ? { volume: +Number(m.volume).toFixed(2) } : {}), ...(m.pitch && m.pitch !== 1 ? { pitch: +Number(m.pitch).toFixed(3) } : {}) })),
+        sfxMoments: sfxMoments.map((m) => ({ t: +m.t.toFixed(2), type: m.type, ...(m.type === 'online' ? { url: m.url, ...(m.src ? { src: m.src } : {}), ...(m.credit ? { credit: String(m.credit).slice(0, 160) } : {}) } : {}), ...(m.volume != null && m.volume !== 1 ? { volume: +Number(m.volume).toFixed(2) } : {}), ...(m.pitch && m.pitch !== 1 ? { pitch: +Number(m.pitch).toFixed(3) } : {}) })),
         // B-roll revisado: trava o que entra em cada momento (e liga o B-roll).
         // sem B-roll na timeline, o vídeo final também não busca imagens sozinho (o que sai é o
         // que está na timeline)
@@ -6179,7 +6179,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     }
   }
   useEffect(() => { if (sfxOnline && sfxOn.q == null && !sfxOn.busy) runSfxSearch(''); }, [sfxOnline]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sfxOnItems = sfxOn.list.map((r) => ({ cat: 'som', kind: 'sfx', id: 'online', uid: `online:${r.src || ''}:${r.id}`, label: r.name || 'Som', scat: 'online', sdur: r.dur || 1, premium: Boolean(r.premium), sync: Number(r.sync) || 0, online: { url: r.preview, name: r.name || 'Som', dur: r.dur || 1 } }));
+  const sfxOnItems = sfxOn.list.map((r) => ({ cat: 'som', kind: 'sfx', id: 'online', uid: `online:${r.src || ''}:${r.id}`, label: r.name || 'Som', scat: 'online', sdur: r.dur || 1, premium: Boolean(r.premium), sync: Number(r.sync) || 0, online: { url: r.preview, name: r.name || 'Som', dur: r.dur || 1, ...(r.src ? { src: r.src } : {}), ...(r.credit ? { credit: r.credit } : {}) } }));
   function pickSfxSrc(src) {
     if (src === 'soundza' && !sfxPremium) {
       setSfxOn((o) => ({ ...o, err: 'Os sons Premium (Soundza) são liberados com um plano mensal ativo. Assine em Planos para usar.' }));

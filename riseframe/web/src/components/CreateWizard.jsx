@@ -133,7 +133,12 @@ function SfxSourcePick({ options, set }) {
         <button type="button" data-sfx-real="off" onClick={() => set({ sfxReal: false })} style={pickChip(!real)}>Sons do app</button>
         <button type="button" data-sfx-real="on" onClick={() => set({ sfxReal: true })} style={pickChip(real)}>Gravações reais</button>
       </div>
-      <div style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>{real ? 'Busca gravações livres no Openverse, encaixa o pico de cada uma no instante do efeito e descarta o que não soa certo (o que não achar fica com o som do app).' : 'Sons criados pelo app, sempre iguais e sem internet.'}</div>
+      <div style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>{real ? 'Busca gravações livres no Openverse, encaixa o pico de cada uma no instante do efeito e descarta o que não soa certo (o que não achar fica com o som do app — ou com o Earshot, se ele estiver instalado no computador).' : 'Sons criados pelo app, sempre iguais e sem internet.'}</div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        <button type="button" data-sfx-scene-cuts onClick={() => set({ sfxSceneCuts: options.sfxSceneCuts !== true })} style={pickChip(options.sfxSceneCuts === true)}>Som nos cortes de cena</button>
+        <button type="button" data-sfx-voice-safe onClick={() => set({ sfxVoiceSafe: options.sfxVoiceSafe === false })} style={pickChip(options.sfxVoiceSafe !== false)}>Abaixar quando falam</button>
+      </div>
+      <div style={{ fontSize: 10.5, color: C.faint, lineHeight: 1.4 }}>Cada efeito cai no quadro exato da ação. A voz, os diálogos e a música originais nunca mudam: os efeitos é que abaixam quando alguém fala. Junto do vídeo sai um WAV só com os efeitos e o relatório de sincronia e licenças.</div>
     </div>
   );
 }
