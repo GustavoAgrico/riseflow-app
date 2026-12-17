@@ -1,12 +1,35 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
+import fs from 'fs'
 import { fileURLToPath } from 'url'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 
+// A política de conteúdo (public/_headers) precisa do endereço da API: entra no build, a partir
+// do VITE_API_URL, para trocar de domínio sem quebrar o site.
+const cspApi = () => {
+  let env = {}
+  return {
+    name: 'rf-csp-api',
+    apply: 'build',
+    configResolved(c) { env = { ...loadEnv(c.mode, c.root, 'VITE_'), ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('VITE_'))) } },
+    closeBundle() {
+      const file = path.resolve(__dirname, 'dist/_headers')
+      if (!fs.existsSync(file)) return
+      const origins = new Set()
+      for (const url of [env.VITE_API_URL, env.VITE_SOCKET_URL, env.VITE_SUPABASE_URL]) {
+        if (!url) continue
+        const { origin } = new URL(url)
+        origins.add(origin).add(origin.replace(/^http/, 'ws'))
+      }
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('__API__', [...origins].join(' ')))
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), cspApi()],
   build: {
     rollupOptions: {
       output: {

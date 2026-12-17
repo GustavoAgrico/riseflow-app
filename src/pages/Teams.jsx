@@ -130,7 +130,7 @@ export const Teams = () => {
         logger.log(user.id, 'member_added', { category: 'team', description: 'Membro adicionado: ' + payload.name })
         const { sent, rateLimited, waitSecs } = await sendInvites([{ name: payload.name, email: payload.email }])
         setNotice(sent
-          ? { type: 'ok', text: `Convite enviado para ${payload.email}.` }
+          ? { type: 'ok', text: `Convite enviado para ${payload.email}. A pessoa entra na equipe depois de aceitar.` }
           : rateLimited
             ? { type: 'warn', text: `Membro adicionado. ${rateText(waitSecs)}` }
             : { type: 'warn', text: `Membro adicionado, mas o convite falhou. Verifique em Supabase → Auth se o e-mail (provedor Email) está habilitado.` })
@@ -248,7 +248,7 @@ export const Teams = () => {
   }
 
   const inviteNotice = (count, sent, failed, rateLimited, waitSecs) => {
-    if (sent > 0 && failed === 0) return { type: 'ok', text: `${count} membro(s) adicionado(s) e convite(s) enviado(s) por e-mail.` }
+    if (sent > 0 && failed === 0) return { type: 'ok', text: `${count} membro(s) adicionado(s) e convite(s) enviado(s) por e-mail. Cada pessoa entra na equipe depois de aceitar.` }
     if (rateLimited && sent === 0) return { type: 'warn', text: `${count} membro(s) adicionado(s). ${rateText(waitSecs)}` }
     if (sent > 0) return { type: 'warn', text: `${count} adicionado(s); ${sent} convite(s) enviado(s), ${failed} falharam.${rateLimited ? ' ' + rateText(waitSecs) : ''}` }
     return { type: 'warn', text: `${count} membro(s) adicionado(s), mas o convite falhou. Verifique em Supabase → Auth se o e-mail (provedor Email) está habilitado.` }

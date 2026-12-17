@@ -103,7 +103,7 @@ describe('isolamento por conta — escrita', () => {
 
   it('plano e limite não mudam pelo navegador', () => {
     const r = run('usage', 'PATCH', '', { plan: 'enterprise', messages_limit: 999999, messages_used: 1 })
-    expect(r.body).toEqual({ messages_used: 1 })
+    expect(r.status).toBe(403) // a linha de uso inteira é do servidor
   })
 
   it('campaign_messages: só campanhas da conta logada', () => {
@@ -193,5 +193,36 @@ describe('rota /api/rest/v1 ponta a ponta (fetch interceptado)', () => {
     expect((await call('/clients?id=eq.1', { token: signA, method: 'PUT', body: { id: 1 } })).status).toBe(405)
     expect((await call('/agents', { token: signA })).status).toBe(403)
     expect(calls).toHaveLength(0)
+  })
+})
+
+describe('campos secretos e contadores', () => {
+  const { hideFields } = require('./restProxy')
+  it('tokens e senhas dos canais não chegam ao navegador', () => {
+    const out = JSON.parse(hideFields('integrations', JSON.stringify([{ type: 'instagram', config: { page_token: 'enc:v1:x', page_name: 'Loja', ig: { access_token: 'y', id: 1 } } }])))
+    expect(out).toEqual([{ type: 'instagram', config: { page_name: 'Loja', ig: { id: 1 } } }])
+    expect(hideFields('settings', 'groq_key\nabc')).toBe('null') // CSV não escapa do corte
+  })
+  it('apelido, caminho JSON e filtro não contornam o corte', () => {
+    expect(run('settings', 'GET', 'select=a:groq_key').status).toBe(403)
+    expect(run('integrations', 'GET', 'select=t:config->>page_token').status).toBe(403)
+    expect(run('integrations', 'GET', 'select=type&config->>page_token=like.a*').status).toBe(403)
+    expect(run('integrations', 'GET', 'select=type&or=(config->>pass.like.a*,type.eq.x)').status).toBe(403)
+    expect(run('conversations', 'GET', 'select=*,integrations(config)').status).toBe(403)
+    for (const s of ['select=*', 'select=config', 'select=type,status,connected_at']) expect(run('integrations', 'GET', s).status, s).toBeUndefined()
+    expect(run('settings', 'GET', 'select=*').status).toBeUndefined()
+  })
+  it('não dá para gravar a página de outra conta como se fosse minha', () => {
+    expect(run('integrations', 'POST', 'on_conflict=user_id,type', { type: 'facebook', config: { page_id: 'da-vitima' } }).status).toBe(403)
+    expect(run('integrations', 'PATCH', 'type=eq.facebook', { config: { page_id: 'da-vitima' } }).status).toBe(403)
+    expect(run('integrations', 'POST', 'on_conflict=user_id,type', { type: 'facebook', status: 'disconnected', config: {} }).status).toBeUndefined()
+    expect(run('integrations', 'POST', 'on_conflict=user_id,type', { type: 'whatsapp', config: { number: '1' } }).status).toBeUndefined()
+  })
+  it('uso do plano: só leitura e criação da linha inicial', () => {
+    expect(run('usage', 'PATCH', '', { messages_sent: 0 }).status).toBe(403)
+    expect(run('usage', 'DELETE').status).toBe(403)
+    const r = run('usage', 'POST', 'on_conflict=user_id', { messages_sent: 0, plan: 'enterprise', created_at: '2099-01-01' }, { prefer: 'resolution=merge-duplicates' })
+    expect(r.body).toEqual({ user_id: A })
+    expect(r.headers.prefer).toContain('ignore-duplicates')
   })
 })

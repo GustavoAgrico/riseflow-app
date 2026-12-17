@@ -39,8 +39,8 @@ webhookRouter.get('/', (req, res) => {
 // req.rawBody é capturado pelo express.json({ verify }) no index.js.
 function validSignature(req) {
   if (!APP_SECRET) {
-    console.warn('[wa-cloud] APP_SECRET ausente — assinatura do webhook NÃO validada (só aceitável em dev)')
-    return true
+    console.warn('[wa-cloud] APP_SECRET ausente — assinatura do webhook NÃO validada (só aceito em dev)')
+    return process.env.NODE_ENV !== 'production'
   }
   const header = String(req.headers['x-hub-signature-256'] || '')
   if (!header.startsWith('sha256=') || !req.rawBody) return false

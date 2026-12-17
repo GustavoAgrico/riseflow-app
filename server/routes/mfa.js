@@ -9,7 +9,7 @@
 //   POST /totp/remove       { factorId } → remove o app autenticador (sessão verificada; serve
 //                                          para quem perdeu o celular e entrou com recuperação)
 const { Router } = require('express')
-const { supabase, isConfigured } = require('../supabaseClient')
+const supaAuth = require('../middleware/supaAuth')
 const mfa = require('../mfa')
 
 const router = Router()
@@ -22,22 +22,6 @@ function limited(userId, max = 20) {
   list.push(now)
   hits.set(userId, list)
   return list.length > max
-}
-
-async function supaAuth(req, res, next) {
-  if (!isConfigured) return res.status(503).json({ error: 'Supabase não configurado' })
-  const [scheme, token] = String(req.headers.authorization || '').split(' ')
-  if (scheme !== 'Bearer' || !token) return res.status(401).json({ error: 'Sessão ausente.' })
-  try {
-    const { data, error } = await supabase.auth.getUser(token)
-    if (error || !data?.user) return res.status(401).json({ error: 'Sessão inválida ou expirada.' })
-    req.supaUser = data.user
-    req.supaToken = token
-    req.mfaState = await mfa.evaluate(data.user, token)
-    next()
-  } catch (e) {
-    res.status(401).json({ error: 'Falha ao validar a sessão.' })
-  }
 }
 
 const send = (res, e, fallback) => {

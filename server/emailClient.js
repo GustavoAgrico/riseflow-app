@@ -8,14 +8,22 @@
 // Prioridade em sendMailForUser: API HTTP → SMTP do dono → SMTP do sistema.
 const nodemailer = require('nodemailer')
 const { supabase, isConfigured } = require('./supabaseClient')
+const { decryptSecret } = require('./secretCrypto')
+const { resolvePublicHost } = require('./security/publicUrl')
 
 // ── SMTP (nodemailer) ───────────────────────────────────────────────────────
 // Timeouts curtos para FALHAR RÁPIDO quando a porta está bloqueada (Render),
 // em vez de pendurar até o timeout do SO. 465 = SSL; 587/25 = STARTTLS.
-function makeTransport({ host, port, secure, user, pass }) {
+// O nodemailer aceita { path: '/arquivo' } ou { href } no lugar do texto e anexa o conteúdo:
+// com isso dava para receber por e-mail os arquivos do servidor. Fica desligado aqui, e
+// sendMailForUser só aceita texto.
+function makeTransport({ host, port, secure, user, pass, servername }) {
   const p = Number(port) || 587
   return nodemailer.createTransport({
+    disableFileAccess: true,
+    disableUrlAccess: true,
     host,
+    ...(servername ? { tls: { servername } } : {}),
     port: p,
     secure: typeof secure === 'boolean' ? secure : p === 465,
     auth: { user, pass },
@@ -26,7 +34,18 @@ function makeTransport({ host, port, secure, user, pass }) {
 }
 
 // Valida credenciais SMTP (verify, sem enviar). Lança em caso de falha.
-const verifySmtp = (creds) => makeTransport(creds).verify()
+const verifySmtp = async (creds) => (await userTransport(creds)).verify()
+
+// SMTP informado pelo usuário: só servidor público, nas portas de e-mail (senão viraria um
+// jeito de sondar os serviços internos da máquina). Conecta no IP conferido.
+const MAIL_PORTS = [25, 465, 587, 2525]
+async function userTransport({ host, port, secure, user, pass }) {
+  const p = Number(port) || 587
+  if (!MAIL_PORTS.includes(p)) throw new Error('Use uma porta de e-mail: 465, 587, 2525 ou 25.')
+  const name = String(host || '').trim()
+  const ip = await resolvePublicHost(name).catch((e) => { throw new Error(e.code === 'EPRIVATE' ? 'Servidor SMTP não permitido.' : 'Servidor SMTP não encontrado.') })
+  return makeTransport({ host: ip, servername: name, port: p, secure: typeof secure === 'boolean' ? secure : undefined, user: String(user), pass: String(pass) })
+}
 
 // ── API HTTP (Brevo / Resend / SendGrid) ────────────────────────────────────
 // Parseia "Nome <email>" ou "email".
@@ -112,7 +131,7 @@ async function getUserEmailConfig(userId) {
     .eq('type', 'email')
     .maybeSingle()
   if (!data || data.status !== 'connected' || !data.config || !data.config.pass) return null
-  return data.config
+  return { ...data.config, pass: decryptSecret(data.config.pass) }
 }
 
 // SMTP da PLATAFORMA por env (SMTP_HOST/SMTP_USER/SMTP_PASS + opc.). null se ausente.
@@ -134,15 +153,21 @@ function getSystemEmailConfig() {
 
 // ── Envio ────────────────────────────────────────────────────────────────────
 // Prioridade: API HTTP (Render-friendly) → SMTP do dono → SMTP do sistema.
-async function sendMailForUser(userId, { to, subject, text, html, from }) {
+const line = (v) => (v == null || typeof v === 'object' ? '' : String(v).replace(/[\r\n]+/g, ' ').trim())
+const textOnly = (v) => (typeof v === 'string' ? v : undefined)
+
+async function sendMailForUser(userId, msg) {
+  const to = line(msg.to), subject = line(msg.subject), from = line(msg.from) || undefined
+  const text = textOnly(msg.text), html = textOnly(msg.html)
+  if (!to || !subject || (!text && !html)) throw new Error('Informe destinatário, assunto e texto do e-mail.')
   const http = httpProvider()
-  if (http) return http({ to, subject, text, html, from })
+  if (http) return http({ to, subject, text, html }) // remetente do sistema: ninguém escolhe outro
 
   const c = await getUserEmailConfig(userId)
   if (c) {
-    return makeTransport({
+    return (await userTransport({
       host: c.host, port: c.port, secure: c.secure, user: c.email || c.user, pass: c.pass,
-    }).sendMail({
+    })).sendMail({
       from: from || c.from || c.email || c.user,
       to, subject, text: text || undefined, html: html || undefined,
     })
@@ -153,7 +178,7 @@ async function sendMailForUser(userId, { to, subject, text, html, from }) {
     return makeTransport({
       host: sys.host, port: sys.port, secure: sys.secure, user: sys.user, pass: sys.pass,
     }).sendMail({
-      from: from || sys.from,
+      from: sys.from,
       to, subject, text: text || undefined, html: html || undefined,
     })
   }

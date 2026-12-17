@@ -149,6 +149,9 @@ function parseAmi(block) {
   return out
 }
 
+// Um campo por linha: quebra de linha no valor criaria outro campo (ex.: Application: System).
+const amiBody = (fields) => Object.entries(fields).map(([k, v]) => `${k}: ${String(v ?? '').replace(/[\r\n\0]+/g, ' ')}`).join('\r\n') + '\r\n\r\n'
+
 let ami = null
 function amiClient() {
   if (ami) return ami
@@ -201,7 +204,7 @@ function amiClient() {
   function send(fields, timeoutMs = 10_000) {
     return new Promise((resolve, reject) => {
       const id = `rf${++seq}`
-      const body = Object.entries({ ...fields, ActionID: id }).map(([k, v]) => `${k}: ${v}`).join('\r\n') + '\r\n\r\n'
+      const body = amiBody({ ...fields, ActionID: id })
       const timer = setTimeout(() => { waiting.delete(id); reject(new Error('Asterisk não respondeu.')) }, timeoutMs)
       waiting.set(id, { resolve, reject, timer })
       sock.write(body)
@@ -235,9 +238,9 @@ function pjsipConfig(rows, { publicIp = '', phones = [], phonePort = FONE_PORT }
   }
   for (const r of rows) {
     const id = endpointOf(r.user_id)
-    const host = r.sip_host
-    const port = r.sip_port || 5060
     const clean = (s) => String(s).replace(/[\r\n;]/g, '')
+    const host = String(r.sip_host).replace(/[^a-z0-9.-]/gi, '')
+    const port = Number(r.sip_port) || 5060
     if (isTwilio(host)) {
       lines.push(
         `[${id}_auth]`, 'type=auth', 'auth_type=userpass', `username=${clean(r.sip_user)}`, `password=${clean(r.sip_pass)}`, '',
@@ -361,7 +364,7 @@ async function placeCall({ userId, purpose, target, source = 'manual' }) {
   return dial({
     userId, row, purpose, target, source,
     channel: `PJSIP/${twilio ? '+' : ''}${number}@${endpointOf(userId)}`,
-    callerId: `"${cfg.business_name.replace(/"/g, '')}" <${twilio ? '+' : ''}${cfg.sip_caller_id}>`,
+    callerId: `"${cfg.business_name.replace(/["<>\r\n]/g, '')}" <${twilio ? '+' : ''}${cfg.sip_caller_id}>`,
   })
 }
 
@@ -431,6 +434,6 @@ function start() {
 
 module.exports = {
   hasContact,
-  enabled, endpointOf, isTwilio, phoneLogin, phoneStatus, placeTestCall, FONE_PORT, frame, frameReader, uuidOf, socketTransport, parseAmi, pjsipConfig, dialNumber,
+  enabled, endpointOf, isTwilio, phoneLogin, phoneStatus, placeTestCall, FONE_PORT, frame, frameReader, uuidOf, socketTransport, parseAmi, amiBody, pjsipConfig, dialNumber,
   sync, status, placeCall, activeCount, start, KIND, _pending: pending,
 }

@@ -6,7 +6,7 @@ const { supabase, isConfigured } = require('../supabaseClient')
 const router = Router()
 
 const WA_SERVER = process.env.BAILEYS_URL || process.env.WA_SERVER_URL || 'http://localhost:3334'
-const WA_KEY    = process.env.BAILEYS_KEY || process.env.API_KEY || 'riseflow-server-2024'
+const WA_KEY    = process.env.BAILEYS_KEY || process.env.API_KEY || ''
 
 // Multi-sessão: os contatos são da sessão DESTE usuário → userId é obrigatório.
 async function fetchWAContacts(userId) {

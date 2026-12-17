@@ -9,7 +9,11 @@ const { Router } = require('express')
 const axios = require('axios')
 const { supabase, isConfigured } = require('../supabaseClient')
 
+const safeEqual = require('../security/safeEqual')
+
 const router = Router()
+// Só o aviso de pagamento é público. Antes o router inteiro era montado sem login.
+const webhookRouter = Router()
 
 const ABACATE_BASE = 'https://api.abacatepay.com/v1'
 const API_KEY = process.env.ABACATE_PAY_API_KEY
@@ -56,9 +60,14 @@ async function downgradeFree(userId) {
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
-   POST /api/billing/webhook  — PÚBLICO
+   POST /api/billing/webhook?webhookSecret=…  — PÚBLICO, com segredo
+   A AbacatePay devolve na URL o segredo cadastrado no painel dela. Sem
+   ABACATE_WEBHOOK_SECRET configurado a rota fica FECHADA: ela ativa planos.
 ───────────────────────────────────────────────────────────────────────── */
-router.post('/webhook', async (req, res) => {
+webhookRouter.post(['/', '/webhook'], async (req, res) => {
+  const secret = process.env.ABACATE_WEBHOOK_SECRET
+  if (!secret) return res.status(503).json({ error: 'Avisos de pagamento desativados.' })
+  if (!safeEqual(req.query.webhookSecret, secret)) return res.status(401).json({ error: 'Segredo inválido.' })
   try {
     const event = req.body
     console.log('[Billing] Webhook recebido:', event?.event, '|', event?.data?.id)
@@ -110,7 +119,8 @@ router.post('/checkout', async (req, res) => {
       return res.json({ url: successUrl, admin: true })
     }
 
-    // Dev mode: sem API key, ativa direto (demo)
+    // Dev mode: sem API key, ativa direto (demo). Em produção, nunca de graça.
+    if (!abacate && process.env.NODE_ENV === 'production') return res.status(503).json({ error: 'Pagamento indisponível no momento. Peça o acesso pela tela de planos.' })
     if (!abacate) {
       console.log('[Billing] Dev mode — ativando plano direto:', planId)
       await activatePlan(userId, planId)
@@ -170,7 +180,7 @@ router.post('/checkout', async (req, res) => {
     res.json({ url: billing.url })
   } catch (err) {
     console.error('[Billing] Erro inesperado checkout:', err.message)
-    res.status(500).json({ error: err.message || 'Erro interno no checkout.' })
+    res.status(500).json({ error: 'Erro interno no checkout.' })
   }
 })
 
@@ -215,6 +225,7 @@ router.get('/status', async (req, res) => {
 })
 
 module.exports = router
+module.exports.webhookRouter = webhookRouter
 module.exports.PLANS = PLANS
 module.exports.activatePlan = activatePlan
 module.exports.ADMIN_EMAILS = ADMIN_EMAILS

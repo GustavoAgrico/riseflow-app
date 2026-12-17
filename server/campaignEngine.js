@@ -187,10 +187,16 @@ async function tick() {
 }
 
 // Para uma campanha em execução (chamado pela rota pause)
-async function pauseCampaign(campaignId) {
+// Só pausa campanha da própria conta. Devolve false se não existe (ou é de outra).
+async function pauseCampaign(campaignId, userId) {
+  if (!campaignId || !userId) return false
+  const { data, error } = await supabase.from('campaigns').update({ status: 'paused' })
+    .eq('id', campaignId).eq('user_id', userId).select('id')
+  if (error) throw error
+  if (!data?.length) return false
   const id = _running.get(campaignId)
   if (id) { clearInterval(id); _running.delete(campaignId) }
-  await supabase.from('campaigns').update({ status: 'paused' }).eq('id', campaignId)
+  return true
 }
 
 // Inicia o motor — chamado uma vez no startup do Express

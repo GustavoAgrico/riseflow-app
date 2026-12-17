@@ -26,7 +26,7 @@ const DEFAULT_USER_ID = Deno.env.get('DEFAULT_USER_ID') ?? ''
 // Fallbacks do servidor WhatsApp interno (Baileys) — usados só se a linha em
 // settings não tiver config própria. Aceita BAILEYS_* ou, por retrocompat, EVOLUTION_*.
 const WA_URL_FALLBACK = Deno.env.get('BAILEYS_URL') ?? Deno.env.get('EVOLUTION_URL') ?? ''
-const WA_KEY_FALLBACK = Deno.env.get('BAILEYS_KEY') ?? Deno.env.get('EVOLUTION_KEY') ?? 'riseflow-server-2024'
+const WA_KEY_FALLBACK = Deno.env.get('BAILEYS_KEY') ?? Deno.env.get('EVOLUTION_KEY') ?? ''
 
 const MODEL_MAP: Record<string, string> = {
   'OpenAI GPT-4o-mini': 'gpt-4o-mini',

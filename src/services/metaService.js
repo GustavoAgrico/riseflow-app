@@ -28,10 +28,13 @@ export const metaErrorMessage = (err) =>
 export const getMetaFollowers = (userId, channel) =>
   api.get('/meta/followers', { params: { userId, channel } }).then((r) => r.data)
 
-// Puxa o histórico do Direct/Messenger para conversations/messages.
-// Retorna { ok, conversations, messages }.
+// Importa o histórico do Direct/Messenger. Roda em segundo plano no servidor: o POST começa
+// e o GET mostra o andamento → { state: idle|running|waiting|done|error, conversations, messages, error, nextAt }.
 export const syncMetaConversations = (userId, channel) =>
   api.post('/meta/sync-conversations', { userId, channel }).then((r) => r.data)
+
+export const getMetaSyncStatus = (userId, channel) =>
+  api.get('/meta/sync-conversations', { params: { userId, channel } }).then((r) => r.data)
 
 /* Abre o popup de login da Meta e resolve com { pages } (via postMessage do
    callback) ou rejeita com o erro retornado.
@@ -69,3 +72,6 @@ export const runMetaOauth = async (userId) => {
     }, 700)
   })
 }
+
+// { state: 'ok' | 'blocked' | 'unknown', message }: a Meta já liberou o app para ler Directs de clientes?
+export const getDirectAccess = () => api.get('/meta/direct-access', { timeout: 60_000 }).then(r => r.data)
