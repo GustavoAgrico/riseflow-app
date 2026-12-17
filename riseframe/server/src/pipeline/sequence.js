@@ -96,7 +96,7 @@ export function sequenceParts(clips, { W, H, fps = 30, music = null, musicIdx = 
     const vol = Math.max(0, Math.min(2, Number(music.volume ?? 0.35)));
     parts.push(
       `[${musicIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=duration=${f3(total)},volume=${vol.toFixed(3)},asetpts=PTS-STARTPTS[mus]`,
-      `[aseq][mus]amix=inputs=2:normalize=0:duration=first:dropout_transition=0,alimiter=limit=0.95[aout]`,
+      `[aseq][mus]amix=inputs=2:normalize=0:duration=first:dropout_transition=0,alimiter=limit=0.95:latency=1[aout]`,
     );
   }
   return { parts, total };

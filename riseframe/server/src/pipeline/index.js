@@ -35,6 +35,8 @@ import { translateTranscript } from './translate.js';
 import { mergeExtraCaptions } from '../../../shared/extraCaptions.js';
 import { captionCues, toSrt, toVtt, toTxt } from '../../../shared/captionExport.js';
 import { applySoundEffects, SFX_LIBRARY } from './sfx.js';
+import { detectSceneCuts, measureSfxPeaks, measurePreservation } from './sfxReport.js';
+import { snapEvents, speechWindows, sceneCutEvents, syncReport, sfxCreditLines } from '../../../shared/sfxSync.js';
 import { kineticPlan } from '../../../shared/kinetic.js';
 import { elementFile } from './elements.js';
 import { explainerPlan, MOTION_STYLES } from '../../../shared/motionEngine.js';
@@ -207,7 +209,7 @@ function buildPlan(mode, options) {
       { key: 'elements', label: 'Animando os elementos', weight: 8, enabled: (Array.isArray(options.userMedia) && options.userMedia.some((m) => m?.above === true)) || ((options.kinetic === true || options.vsl === true) && mode !== 'render') },
       { key: 'headline', label: 'Colocando o título (headline)', weight: 6, enabled: Boolean(options.headline?.text) },
       { key: 'watermark', label: 'Aplicando o seu logo', weight: 6, enabled: Boolean(options.watermark?.file) },
-      { key: 'sfx', label: 'Adicionando efeitos sonoros', weight: 8, enabled: options.soundEffects === true || (Array.isArray(options.sfxMoments) && options.sfxMoments.length > 0) || ((options.kinetic === true || options.vsl === true) && mode !== 'render') },
+      { key: 'sfx', label: 'Adicionando efeitos sonoros', weight: 8, enabled: options.soundEffects === true || options.sfxSceneCuts === true || (Array.isArray(options.sfxMoments) && options.sfxMoments.length > 0) || ((options.kinetic === true || options.vsl === true) && mode !== 'render') },
       { key: 'audiogram', label: 'Desenhando a onda do áudio', weight: 6, enabled: Boolean(cleanAudiogram(options.audiogram)) },
       { key: 'color', label: 'Analisando as cores', weight: 3, enabled: (options.colorLook || 'teal-orange') !== 'none' || hasColorAdjust(options.colorAdjust) },
       { key: 'render', label: 'Renderização final', weight: 18, enabled: true },
@@ -307,6 +309,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
   // após o corte de timeline (mesma geometria/timeline do vídeo final).
   let trackInput = input;
   const report = { mode, stages: [], provider: {}, options };
+  let sfxStemFile = null; // WAV só com os efeitos (vai para a pasta de saída no fim)
   const stageByKey = Object.fromEntries(plan.map((s) => [s.key, s]));
   const emit = (patch) => onUpdate(patch);
   const has = (key) => Boolean(stageByKey[key]);
@@ -1300,7 +1303,15 @@ export async function runPipeline(job, onUpdate = () => {}) {
         file = await onlineSfxFile(m.url, config.paths.cache).catch((err) => { log.warn(`som online: ${err.message}`); return null; });
         if (!file) continue;
       }
-      events.push({ t: m.t, type: m.type, ...(file ? { file } : {}), ...(m.volume != null ? { volume: m.volume } : {}), ...(m.pitch ? { pitch: m.pitch } : {}) });
+      events.push({ t: m.t, type: m.type, ...(file ? { file, online: m.src || 'online', ...(m.credit ? { credit: m.credit } : {}) } : {}), ...(m.volume != null ? { volume: m.volume } : {}), ...(m.pitch ? { pitch: m.pitch } : {}) });
+    }
+    // Cortes de cena da própria imagem (não só os da remoção de silêncio) que ficaram sem som
+    let sceneAdded = 0;
+    if (options.sfxSceneCuts === true) {
+      const cuts = await detectSceneCuts(input).catch(() => []);
+      const add = sceneCutEvents(cuts, events, { type: SFX_LIBRARY[options.sfxCutType] ? options.sfxCutType : 'whoosh', dur: meta.duration });
+      events.push(...add);
+      sceneAdded = add.length;
     }
     // Sons reais (Openverse): busca gravações livres, escuta e encaixa o pico de cada uma no
     // instante do evento; o que não achar fica com o som do catálogo.
@@ -1314,9 +1325,31 @@ export async function runPipeline(job, onUpdate = () => {}) {
         log.warn(`sons reais: ${err.message}`);
       }
     }
-    const r = await applySoundEffects(input, work, meta, events, options, st.onProgress);
+    // cada efeito no início de um quadro; a fala (palavras que ficaram) diz onde os efeitos abaixam
+    const snapped = snapEvents(events, meta.fps);
+    events.length = 0;
+    events.push(...snapped);
+    const duckWindows = options.sfxVoiceSafe === false ? [] : speechWindows(transcript?.segments);
+    const before = input;
+    const r = await applySoundEffects(input, work, meta, events, { ...options, sfxDuckWindows: duckWindows }, st.onProgress);
     if (r.applied) input = r.output;
     report.sfx = { count: r.count, byType: r.byType || {}, ...(real ? { real: { used: real.used, byKind: real.byKind, credits: real.credits, missing: real.missing } } : {}) };
+    // conferência: onde cada efeito bateu de verdade e se o original passou intacto
+    if (r.applied && r.stem) {
+      sfxStemFile = r.stem;
+      try {
+        const placed = (r.events || []).filter((e) => e.type !== 'tick');
+        const sync = syncReport(placed, await measureSfxPeaks(r.stem, placed, work), meta.fps);
+        const keep = await measurePreservation(before, r.output, r.stem, work).catch(() => null);
+        report.sfx.design = {
+          onFrame: sync.onFrame, worstFrames: sync.worstFrames, measuredSolo: sync.measuredSolo, fps: sync.fps,
+          rows: sync.rows.slice(0, 80), credits: sfxCreditLines(sync.rows), sceneCuts: sceneAdded,
+          voiceSafe: duckWindows.length > 0, speechWindows: duckWindows.length, ...(keep ? { original: keep } : {}),
+        };
+      } catch (err) {
+        log.warn(`relatório dos efeitos: ${err.message}`);
+      }
+    }
     st.record(report.sfx);
     st.onProgress(1);
   }
@@ -1393,6 +1426,11 @@ export async function runPipeline(job, onUpdate = () => {}) {
         if (loud.before) report.loudness = { target: loud.target.I, before: loud.before.I, peakBefore: loud.before.TP, applied: loud.applied };
       } catch (err) { log.warn(`não deu para ajustar o volume final: ${err.message}`); }
     }
+    // WAV só com os efeitos, ao lado do MP4 (mesma duração, mesmo ganho do volume final)
+    const sfxTrack = sfxStemFile
+      ? await exportSfxStem(sfxStemFile, job, options, meta, report.loudness).catch((err) => { log.warn(`WAV dos efeitos: ${err.message}`); return null; })
+      : null;
+    if (sfxTrack?.skipped && report.sfx?.design) report.sfx.design.stemSkipped = sfxTrack.skipped;
     // Exportar só o vídeo (sem som) ou só o áudio (MP3), como no Premiere
     const streamsOut = await exportStreams(r.output, job, options.streams, meta)
       .catch((err) => { log.warn(`não deu para separar vídeo/áudio: ${err.message}`); return null; });
@@ -1401,7 +1439,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
     // Legenda em arquivo (.srt/.vtt/.txt), no tempo do vídeo final (com a velocidade)
     const captionFiles = await writeCaptionFiles(job, cueSegments || withExtraCaptions(visibleCaptions(transcript), options.extraCaptions)?.segments, options, meta)
       .catch((err) => { log.warn(`não deu para gerar a legenda em arquivo: ${err.message}`); return null; });
-    report.output = { ...(captionFiles ? { captionFiles } : {}), ...(streamsOut?.audioFile ? { audioFile: streamsOut.audioFile, audioBytes: streamsOut.sizeBytes } : {}), ...(options.streams === 'video' && streamsOut ? { streams: 'video' } : {}), file: `${job.id}.mp4`, aspect: r.aspect, sizeBytes: r.sizeBytes, reframe: r.reframe, width: outMeta.width || null, height: outMeta.height || null, speed: options.speed && options.speed !== 1 ? options.speed : undefined, duration: outMeta.duration || null };
+    report.output = { ...(captionFiles ? { captionFiles } : {}), ...(sfxTrack?.file ? { sfxTrack: sfxTrack.file, sfxTrackBytes: sfxTrack.sizeBytes } : {}), ...(streamsOut?.audioFile ? { audioFile: streamsOut.audioFile, audioBytes: streamsOut.sizeBytes } : {}), ...(options.streams === 'video' && streamsOut ? { streams: 'video' } : {}), file: `${job.id}.mp4`, aspect: r.aspect, sizeBytes: r.sizeBytes, reframe: r.reframe, width: outMeta.width || null, height: outMeta.height || null, speed: options.speed && options.speed !== 1 ? options.speed : undefined, duration: outMeta.duration || null };
     st.record({ aspect: r.aspect });
     st.onProgress(1);
   }
@@ -1417,6 +1455,27 @@ export async function runPipeline(job, onUpdate = () => {}) {
   emit({ progress: 100, stage: 'done', stageLabel: 'Concluído' });
   log.ok(`pipeline (${mode}) concluído para job ${job.id}`);
   return report;
+}
+
+/**
+ * O WAV só com os efeitos na pasta de saída, alinhado com o MP4 final: a mesma velocidade geral
+ * e o mesmo ganho do volume final. Com velocidade por trecho ou congelar quadro o tempo deixa de
+ * bater, então não sai (e o relatório diz). → { file, sizeBytes } | { skipped } | null
+ */
+async function exportSfxStem(stem, job, options, meta, loudness) {
+  const speed = speedFilters(options.speed, meta.fps);
+  if (retimePieces(options.speedRanges, options.freezes, meta.duration, speed ? speed.k : 1)) {
+    return { skipped: 'velocidade por trecho ou congelar quadro: o WAV dos efeitos não acompanharia o vídeo' };
+  }
+  const af = [];
+  if (speed?.af) af.push(speed.af);
+  if (loudness?.applied && Number.isFinite(loudness.target) && Number.isFinite(loudness.before)) {
+    af.push(`volume=${Math.max(-30, Math.min(30, loudness.target - loudness.before)).toFixed(2)}dB`);
+  }
+  const file = `${job.id}_efeitos.wav`;
+  const out = path.join(job.outputsDir, file);
+  await runFfmpeg(['-i', stem, ...(af.length ? ['-af', af.join(',')] : []), '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', '-y', out], { label: 'WAV dos efeitos' });
+  return { file, sizeBytes: (await fs.promises.stat(out)).size };
 }
 
 /**

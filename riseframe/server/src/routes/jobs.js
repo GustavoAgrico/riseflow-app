@@ -691,6 +691,11 @@ export function parseOptions(raw) {
     stabilize: cleanStabilize(o.stabilize),
     // sons reais (gravações livres do Openverse, encaixadas no pico) no lugar dos sintetizados
     sfxReal: o.sfxReal === true,
+    // Sound design (v1.146): efeitos abaixam quando alguém fala (padrão), som nos cortes de cena
+    // da imagem e o WAV só com os efeitos ao lado do MP4 (padrão)
+    sfxVoiceSafe: o.sfxVoiceSafe !== false,
+    sfxSceneCuts: o.sfxSceneCuts === true,
+    sfxStem: o.sfxStem !== false,
     captions: o.captions !== false,
     captionTemplate: CAPTION_TEMPLATE_IDS.includes(o.captionTemplate) ? o.captionTemplate : 'clean',
     // cor da paleta ou livre ("#RRGGBB")
@@ -892,7 +897,7 @@ export function parseOptions(raw) {
       ? o.sfxMoments
           .filter((m) => m && Number.isFinite(Number(m.t)) && Number(m.t) >= 0 && (Object.hasOwn(SFX_LIBRARY, m.type) || (m.type === 'online' && okSfxUrl(m.url))))
           .slice(0, 150)
-          .map((m) => ({ t: Number(m.t), type: m.type, ...(m.type === 'online' ? { url: m.url } : {}), ...(m.volume != null && Number.isFinite(Number(m.volume)) && Number(m.volume) !== 1 ? { volume: Math.max(0, Math.min(2, Number(m.volume))) } : {}), ...(Number(m.pitch) > 0 && Number(m.pitch) !== 1 ? { pitch: +Math.max(0.5, Math.min(2, Number(m.pitch))).toFixed(3) } : {}) }))
+          .map((m) => ({ t: Number(m.t), type: m.type, ...(m.type === 'online' ? { url: m.url, ...(['openverse', 'freesound', 'soundza'].includes(m.src) ? { src: m.src } : {}), ...(typeof m.credit === 'string' && m.credit.trim() ? { credit: m.credit.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 160) } : {}) } : {}), ...(m.volume != null && Number.isFinite(Number(m.volume)) && Number(m.volume) !== 1 ? { volume: Math.max(0, Math.min(2, Number(m.volume))) } : {}), ...(Number(m.pitch) > 0 && Number(m.pitch) !== 1 ? { pitch: +Math.max(0.5, Math.min(2, Number(m.pitch))).toFixed(3) } : {}) }))
       : [],
     // Transições (flash/esmaecer/brilho/blur) nos cortes e/ou nas entradas de B-roll.
     transition: Object.hasOwn(TRANSITIONS, o.transition) ? o.transition : 'none',
@@ -2354,6 +2359,17 @@ jobsRouter.get('/jobs/:id/captions.:fmt', (req, res) => {
   if (!file || !fs.existsSync(file)) return res.status(404).json({ error: 'legenda em arquivo não disponível para este vídeo' });
   const base = path.parse(job.filename || 'video').name.replace(/[^\w.-]+/g, '_');
   res.download(file, `riseframe_${base}.${fmt}`);
+});
+
+// GET /api/jobs/:id/sfx-track.wav → só os efeitos sonoros do vídeo final (mesma duração e
+// volume da mistura), para mixar por fora (Premiere, DaVinci, CapCut)
+jobsRouter.get('/jobs/:id/sfx-track.wav', (req, res) => {
+  const job = queue.get(req.params.id);
+  const name = job?.report?.output?.sfxTrack;
+  const file = name && path.join(config.paths.outputs, path.basename(name));
+  if (!file || !fs.existsSync(file)) return res.status(404).json({ error: 'WAV dos efeitos não disponível para este vídeo' });
+  const base = path.parse(job.filename || 'video').name.replace(/[^\w.-]+/g, '_');
+  res.download(file, `riseframe_${base}_efeitos.wav`);
 });
 
 // GET /api/jobs/:id/cover.jpg → a capa gerada junto com o vídeo (render pronto)

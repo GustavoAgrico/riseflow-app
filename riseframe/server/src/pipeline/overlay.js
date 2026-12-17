@@ -43,7 +43,7 @@ export function keyVf(key) {
 }
 
 export function musicMixParts(musLabels, { hasAudio, dur, ducking = 'medio' }) {
-  const tail = `alimiter=limit=0.95,atrim=0:${dur.toFixed(3)}[aout]`;
+  const tail = `alimiter=limit=0.95:latency=1,atrim=0:${dur.toFixed(3)}[aout]`;
   const mixAll = (labels, n) => `${labels}amix=inputs=${n}:normalize=0:dropout_transition=0`;
   if (!hasAudio) {
     if (musLabels.length === 1) return [`${musLabels[0]}atrim=0:${dur.toFixed(3)}[aout]`];
@@ -377,7 +377,7 @@ export function layerAdjustVf(m = {}) {
  * → partes do filtro terminando em [aout].
  */
 export function videoSoundParts(vidLabels, { mixed, dur }) {
-  const tail = `alimiter=limit=0.95,atrim=0:${dur.toFixed(3)}[aout]`;
+  const tail = `alimiter=limit=0.95:latency=1,atrim=0:${dur.toFixed(3)}[aout]`;
   const all = [mixed, ...vidLabels].filter(Boolean);
   if (all.length === 1) return [`${all[0]}atrim=0:${dur.toFixed(3)}[aout]`];
   return [`${all.join('')}amix=inputs=${all.length}:normalize=0:dropout_transition=0,${tail}`];

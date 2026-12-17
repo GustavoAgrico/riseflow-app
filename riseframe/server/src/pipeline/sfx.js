@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { runFfmpeg, probe } from './ffmpeg.js';
+import { duckFilter } from '../../../shared/sfxSync.js';
 import { makeLogger } from '../logger.js';
 
 const log = makeLogger('sfx');
@@ -740,9 +741,20 @@ export function buildSfxMix(events, opts = {}) {
     labels.push('[ticks]');
     order.push('ticks');
   }
-  // normalize=0 mantém o áudio original no volume; SFX somam por cima; limiter evita clip.
-  parts.push(`[0:a]${labels.join('')}amix=inputs=${labels.length + 1}:normalize=0:dropout_transition=0,alimiter=limit=0.95[aout]`);
-  return { filter: parts.join(';'), order };
+  const duck = duckFilter(opts.duckWindows, opts.duckDb ?? -8);
+  const stemDur = Number(opts.stemDuration) > 0 ? Number(opts.stemDuration) : 0;
+  if (!duck && !stemDur) {
+    // normalize=0 mantém o áudio original no volume; SFX somam por cima; limiter evita clip.
+    parts.push(`[0:a]${labels.join('')}amix=inputs=${labels.length + 1}:normalize=0:dropout_transition=0,alimiter=limit=0.95:latency=1[aout]`);
+    return { filter: parts.join(';'), order, events: list };
+  }
+  // Barramento dos efeitos: soma os efeitos, abaixa onde alguém fala (o original nunca muda) e
+  // sai em duas cópias — uma vai para a mistura, a outra vira o WAV só com os efeitos.
+  const bus = labels.length > 1 ? `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,` : labels[0];
+  parts.push(`${bus}aformat=channel_layouts=stereo${duck ? `,${duck}` : ''},asplit=2[sfxa][sfxw]`);
+  parts.push(`[0:a][sfxa]amix=inputs=2:normalize=0:dropout_transition=0,alimiter=limit=0.95:latency=1[aout]`);
+  parts.push(stemDur ? `[sfxw]apad=whole_dur=${stemDur.toFixed(3)},atrim=0:${stemDur.toFixed(3)}[sfxout]` : '[sfxw]anullsink');
+  return { filter: parts.join(';'), order, events: list, stem: Boolean(stemDur) };
 }
 
 /**
@@ -762,7 +774,11 @@ export async function applySoundEffects(input, work, meta, events, options, onPr
     const samples = await loadKeySamples();
     await fs.writeFile(tickPath, tickTrackWav(ticks, meta.duration || Math.max(...ticks) + 1, samples.length ? { samples, gain: 0.6 } : {}));
   }
-  const mix = buildSfxMix(events, { intensity: options.sfxIntensity, tickTrack: !!tickPath });
+  const stemDuration = options.sfxStem === false ? 0 : Number(meta.duration) || 0;
+  const mix = buildSfxMix(events, {
+    intensity: options.sfxIntensity, tickTrack: !!tickPath, stemDuration,
+    duckWindows: options.sfxVoiceSafe === false ? null : options.sfxDuckWindows,
+  });
   if (!mix) return { output: input, applied: false, count: 0 };
 
   const files = await synthSfx(work, mix.order);
@@ -774,6 +790,9 @@ export async function applySoundEffects(input, work, meta, events, options, onPr
     '-map', '0:v', '-map', '[aout]',
     '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-y', output,
   );
+  // o WAV só com os efeitos (exatamente como entraram na mistura, do tamanho do vídeo)
+  const stem = mix.stem ? path.join(work, 'sfx_efeitos.wav') : null;
+  if (stem) args.push('-map', '[sfxout]', '-c:a', 'pcm_s16le', '-ar', '48000', '-y', stem);
 
   await runFfmpeg(args, { label: 'sfx', totalDuration: meta.duration, onProgress });
   const count = mix.order.filter((t) => t !== 'ticks').length + ticks.length;
@@ -781,5 +800,7 @@ export async function applySoundEffects(input, work, meta, events, options, onPr
   for (const t of mix.order) if (t !== 'ticks') { const k = t.startsWith('file:') ? 'online' : t; byType[k] = (byType[k] || 0) + 1; }
   if (ticks.length) byType.tick = ticks.length;
   log.ok(`efeitos sonoros mixados (${count}: ${Object.entries(byType).map(([t, n]) => `${n} ${t}`).join(', ')})`);
-  return { output, applied: true, count, byType };
+  // de onde vem cada som (para a conferência medir o pico esperado de cada um)
+  const events2 = mix.events.map((e) => ({ ...e, audio: e.file || files[e.type] || null }));
+  return { output, applied: true, count, byType, stem, events: events2 };
 }

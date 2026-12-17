@@ -144,6 +144,44 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
 
+## Sound design no editor (v1.146) — Openverse + Earshot + Real SFX
+
+O que as ferramentas de sound design instaladas no Claude Code (`sound-design/` na raiz do
+repositório) fazem, trazido para dentro do Riseframe:
+
+- **Efeito no quadro exato** (`shared/sfxSync.js` `snapEvents`): todo efeito é encaixado no
+  início de um quadro do vídeo; dois sons iguais no mesmo quadro viram um.
+- **Som nos cortes de cena** (opção "Som nos cortes de cena" no assistente, `sfxSceneCuts`): a
+  detecção de cena do FFmpeg acha os cortes da própria imagem (não só os da remoção de silêncio)
+  e os que ficaram sem som ganham o efeito de corte escolhido (padrão whoosh).
+- **Efeitos abaixam quando alguém fala** ("Abaixar quando falam", padrão ligado, `sfxVoiceSafe`):
+  os efeitos passam por um barramento próprio que desce 8 dB nas janelas de fala (das palavras
+  que ficaram na transcrição). A voz, os diálogos e a música originais nunca mudam.
+- **WAV só com os efeitos** (`sfxStem`, padrão ligado): sai ao lado do MP4, do tamanho do vídeo
+  final, com a mesma velocidade geral e o mesmo ganho do volume final (−14 LUFS). Com velocidade
+  por trecho ou congelar quadro ele não sai (o tempo não bateria) e o relatório diz. Botão
+  "Baixar só os efeitos (WAV)" no resultado; rota `GET /api/jobs/:id/sfx-track.wav`.
+- **Relatório de sincronia e licenças** (card "Sound design" no resultado): por efeito, o
+  quadro, o tempo, o erro MEDIDO no WAV (o pico caiu onde devia: início do som + pico dentro do
+  arquivo, dividido pelo tom — um whoosh que chega antes do corte é o desenho do som, não erro),
+  a origem (Riseframe, Openverse, Earshot, biblioteca online) e a licença/crédito; quanto o
+  original ficou igual (correlação do final menos os efeitos com o áudio de antes). Os créditos
+  que pedem atribuição entram em "Créditos para a descrição do post".
+- **Correção: o limitador atrasava o áudio 5 ms.** O `alimiter` do FFmpeg, por padrão, atrasa a
+  saída pelo tempo de ataque (5 ms) — o áudio do vídeo (voz, música, efeitos) saía 5 ms atrás da
+  imagem em toda mistura de efeitos, trilha/overlay e sequência. Agora `latency=1` compensa (a
+  conferência do original pegou: correlação 0,78–0,83 antes, > 0,99 depois).
+- **Earshot funcionando com a versão atual**: os ids do banco de sons que o app usava
+  (`whoosh_fast`, `impact_cinematic`…) não existem mais no Earshot 1.0 — a reserva nunca
+  funcionava. Agora cada tipo é pedido em palavras (`earshot make "a fast whoosh transition"`),
+  e o Earshot é achado sozinho no PATH ou em `~/.local/bin` (onde o `uv tool install` põe);
+  `EARSHOT_BIN=off` desliga, `EARSHOT_IDS` continua usando um id do banco. Conferido com o
+  Earshot de verdade instalado.
+- Sons da biblioteca online levam a fonte e o crédito até o relatório.
+
+Testes: `server/test/soundDesign.test.js` (contas, mistura, áudio medido, Earshot real quando
+instalado e o pipeline inteiro com cortes de cena, relatório e o WAV para baixar).
+
 ## "Aprender o estilo", trilhas e acabamento do motion (v1.145)
 
 - **Erro 401 no "Aprender o estilo"**: a chave do Claude do `chaves.env` foi recusada pela
