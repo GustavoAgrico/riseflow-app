@@ -29,6 +29,8 @@ export function textWidthEm(text, font, tracking = 0) {
 // com eles voltam para o Estratégia).
 export const KINETIC_THEMES = {
   // o Claude Opus 5.5 cria as cenas sozinho, lendo a fala (e seguindo as referências da pessoa)
+  // um estilo por cena, escolhido pela fala, entre TODOS os estilos tirados das referências
+  'premium-total': '⭐ Premium — todas as referências (automático)',
   'premium-ia': '✨ Premium com IA (Claude)',
   // criador: tipografia limão sobre a pessoa, zoom no rosto com anel, risco, alertas e sons
   criador: '🎬 Criador (limão, câmera e som)',
@@ -48,6 +50,10 @@ export const KINETIC_THEMES = {
   azul: 'Destaque azul (selo e sublinhado)',
   colagem: 'Colagem editorial (objetos 3D)',
   premium: 'Premium (câmera, ícones e contadores)',
+  monocromo: 'Monocromo editorial (holofote, número com foto)',
+  neon: 'Neon escuro (ícones, gráficos e cards)',
+  fantasma: 'Editorial claro (palavra-fantasma e luz)',
+  retro: 'Colagem retrô (retícula vermelha)',
   editorial: 'Editorial P&B',
   bordo: 'Itálico bordô',
   'cinema-escuro': 'Cinema escuro',

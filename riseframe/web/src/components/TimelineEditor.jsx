@@ -36,7 +36,7 @@ import { designPlan } from '../../../shared/designMotion.js';
 import { podcastPlan, applyEmphasis, PODCAST_STYLES } from '../../../shared/podcastCut.js';
 import { gridBeats, snapItems } from '../../../shared/beatSync.js';
 import { VSL_THEMES, VSL_CARD, VSL_SPLIT_SCALE, VSL_SWITCH, vslPlan, vslEditorParts, vslProofMedia, vslSplitPoses, nudgeVslSplit, restyleVslMedia, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
-import { explainerPlan, drawExplainer, EXPLAINER_FONT_FILES, MOTION_STYLES } from '../../../shared/motionEngine.js';
+import { explainerPlan, drawExplainer, EXPLAINER_FONT_FILES, MOTION_STYLES, MIX_STYLE } from '../../../shared/motionEngine.js';
 import PromptMotionStudio from './PromptMotionStudio.jsx';
 import MotionRefsPanel from './MotionRefsPanel.jsx';
 import { promptMotionSfx } from '../../../shared/promptMotion.js';
@@ -6417,7 +6417,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     if (kinTheme === 'premium-ia') { placePremiumIa(); return; }
     if (kinTheme === 'podcast') { placePodcast(); return; }
     const keep = textLayers.filter((l) => !l.smart);
-    if (Object.hasOwn(MOTION_STYLES, kinTheme)) {
+    if (Object.hasOwn(MOTION_STYLES, kinTheme) || kinTheme === MIX_STYLE) {
       // motion desenhado (explicativo / estratégia): cada cena é uma camada (mesmo desenho na prévia e no render)
       const plan = explainerPlan({ segments: smartSegments(), dur, amount: kinAmount, existing: keep.filter((l) => l.end - l.start < dur * 0.8), style: kinTheme });
       const now = Date.now();
@@ -6439,7 +6439,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       setSfxMoments([...keepSfx, ...sfx].sort((a, b) => a.t - b.t));
       const inScene = (w) => plan.scenes.some((sc) => (w.start + w.end) / 2 >= sc.start && (w.start + w.end) / 2 <= sc.end);
       setSegments((prev) => prev.map((sg) => ({ ...sg, words: sg.words.map((w) => (w.khid && !inScene(w) ? { ...w, hidden: false, khid: false } : !w.hidden && inScene(w) ? { ...w, hidden: true, khid: true } : w)) })));
-      sayAuto(plan.scenes.length ? `${plan.scenes.length} cena(s) de motion ${KINETIC_THEMES[kinTheme] || kinTheme} — dê play para ver` : kinTheme === 'reel' ? 'Não achei frases fortes para as telas do Reel editado.' : 'Não achei um trecho com frases suficientes (precisa de 3 ou mais frases seguidas). Tente "Quase o vídeo todo".');
+      sayAuto(plan.scenes.length ? `${plan.scenes.length} cena(s) de motion ${KINETIC_THEMES[kinTheme] || kinTheme}${kinTheme === MIX_STYLE ? ` (${[...new Set(plan.scenes.map((sc) => KINETIC_THEMES[sc.style] || sc.style))].join(' · ')})` : ''} — dê play para ver` : kinTheme === 'reel' ? 'Não achei frases fortes para as telas do Reel editado.' : 'Não achei um trecho com frases suficientes (precisa de 3 ou mais frases seguidas). Tente "Quase o vídeo todo".');
       return;
     }
     const aspect = (FMT_WH[aspectSel]?.[0] || vdim?.w || 1080) / (FMT_WH[aspectSel]?.[1] || vdim?.h || 1920);

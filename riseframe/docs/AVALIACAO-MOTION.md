@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.147)
+# Avaliação de motion e interações do editor (v1.113 → v1.148)
 
 ## O que o editor já tinha
 
@@ -143,6 +143,24 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   travava o FFmpeg em ~1 de cada 6 renders e segurou a publicação. Agora a camada e a máscara
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
+
+## Referências novas e "Premium — todas as referências" (v1.148)
+
+- Análise quadro a quadro dos 15 vídeos novos da pasta do Drive (detalhes em
+  `docs/ANALISE-REFERENCIAS-ANIMACAO.md`, seção v1.148).
+- 4 estilos de motion novos, com 16 cenas (`shared/motionStyles.js`, prévia = render):
+  - **Monocromo editorial:** holofote, número com a foto dentro, caixas de seleção, painéis
+    fatiados, objeto com palavras em volta e linhas de velocidade.
+  - **Neon escuro:** ícone de vidro, rede em órbita, lista de ícones, cartão com gráfico de velas e
+    contador, esfera. A cor segue o sentido da frase: verde no que é bom, vermelho no que é ruim.
+  - **Editorial claro:** palavra-fantasma, luz de janela, objeto e cena escura com anel.
+  - **Colagem retrô:** letreiro e recorte em retícula com etiqueta circulada.
+- **⭐ Premium — todas as referências:** cada trecho ganha o estilo que combina com a fala, entre os
+  13 estilos desenhados. Está no seletor do editor (aba Motion) e no assistente, no cartão
+  **"Estilo premium no vídeo pronto"** (um clique liga o motion já nesse modo, com sons).
+- Testes: `server/test/referenceStyles.test.js`, com as escolhas, os sons, o desenho em todos os
+  instantes, os pixels (verde × vermelho, foto dentro do número, fundo de cada família) e o render
+  real de uma cena.
 
 ## Motion no editor existente (v1.147) — documento "RiseFrame — Implementação de Motion"
 

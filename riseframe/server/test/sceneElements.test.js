@@ -75,8 +75,9 @@ test('cada fundo de cena tem a imagem no app; o seletor só mostra os estilos da
   // todo estilo do seletor é desenhado (vem de uma referência); nada de tema antigo em camadas
   // (o "Premium com IA" é desenhado pelo motor do motion por prompt, cenas criadas pelo Claude;
   // o "Criador" vem da referência do dono e é montado em camadas — shared/creatorMotion.js; o
-  // "Corte de podcast" vem das referências de podcast do dono — shared/podcastCut.js)
-  for (const id of Object.keys(KINETIC_THEMES)) assert.ok(Object.hasOwn(MOTION_STYLES, id) || id === 'premium-ia' || id === 'criador' || id === 'design' || id === 'podcast', id);
+  // "Corte de podcast" vem das referências de podcast do dono — shared/podcastCut.js; o "Premium —
+  // todas as referências" mistura os estilos desenhados, um por cena — shared/motionStyles.js mixStyleFor)
+  for (const id of Object.keys(KINETIC_THEMES)) assert.ok(Object.hasOwn(MOTION_STYLES, id) || id === 'premium-ia' || id === 'criador' || id === 'design' || id === 'podcast' || id === 'premium-total', id);
   for (const gone of ['preto-raios', 'grade-ondulada', 'lampada', 'explicativo', 'auto']) assert.equal(KINETIC_THEMES[gone], undefined, gone);
   for (const old of ['holofote', 'papel', 'grade', 'cinema', 'roxo-ondas', 'preto-linha', 'cinza-rasgado', 'branco-grade']) assert.equal(KINETIC_THEMES[old], undefined, `${old} saiu`);
   const segs = Array.from({ length: 8 }, (_, i) => ({ start: i * 5, end: i * 5 + 3, words: words('o segredo do dinheiro é sempre o tempo', i * 5) }));
