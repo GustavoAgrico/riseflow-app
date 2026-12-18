@@ -1,24 +1,9 @@
 import React, { useState, useEffect } from 'react'
-import { X, Wifi, WifiOff, BarChart2, Settings, Activity, Loader2, Save, MessageCircle, Copy, Check, Send } from 'lucide-react'
-import { getInstanceStatus, getAllMessages, setWebhook } from '@/services/evolutionApi'
+import { X, Wifi, WifiOff, BarChart2, Settings, Activity, Loader2, Save, MessageCircle } from 'lucide-react'
+import { getInstanceStatus, getAllMessages } from '@/services/evolutionApi'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@context/AuthContext'
 import clsx from 'clsx'
-
-/* URL padrão do webhook = Edge Function do próprio projeto Supabase.
-   Extrai o project ref de VITE_SUPABASE_URL (https://<ref>.supabase.co). */
-const SUPA_REF = (() => {
-  try { return import.meta.env.VITE_SUPABASE_URL?.replace('https://', '').split('.')[0] || '' }
-  catch { return '' }
-})()
-const DEFAULT_WEBHOOK = SUPA_REF ? `https://${SUPA_REF}.supabase.co/functions/v1/webhook` : ''
-
-const STATUS = {
-  unset:    { dot: 'bg-slate-500',   text: 'text-slate-400',   label: 'Não configurado' },
-  untested: { dot: 'bg-yellow-400',  text: 'text-yellow-400',  label: 'Não testado' },
-  ok:       { dot: 'bg-brand-green', text: 'text-brand-green', label: 'Conectado' },
-  fail:     { dot: 'bg-red-500',     text: 'text-red-400',     label: 'Desconectado' },
-}
 
 const TABS = [
   { id: 'status', label: 'Status', icon: Activity },
@@ -71,11 +56,6 @@ export const WhatsAppManagePanel = ({ open, onClose, isDemoMode, connectedNumber
   const [startTime, setStartTime] = useState('08:00')
   const [endTime, setEndTime] = useState('18:00')
   const [offMessage, setOffMessage] = useState('')
-  const [webhookUrl, setWebhookUrl] = useState(DEFAULT_WEBHOOK)
-  const [webhookStatus, setWebhookStatus] = useState('untested')
-  const [copied, setCopied] = useState(false)
-  const [testing, setTesting] = useState(false)
-  const [testMsg, setTestMsg] = useState('')
   const [savingConfig, setSavingConfig] = useState(false)
   const [configSaved, setConfigSaved] = useState(false)
   const [stats, setStats] = useState({ sent: 0, received: 0, total: 0 })
@@ -137,8 +117,6 @@ export const WhatsAppManagePanel = ({ open, onClose, isDemoMode, connectedNumber
         setStartTime(data.config.start_time ?? '08:00')
         setEndTime(data.config.end_time ?? '18:00')
         setOffMessage(data.config.off_message ?? '')
-        setWebhookUrl(data.config.webhook_url || DEFAULT_WEBHOOK)
-        setWebhookStatus('untested')
       }
     } catch {
       // row may not exist yet
@@ -185,46 +163,14 @@ export const WhatsAppManagePanel = ({ open, onClose, isDemoMode, connectedNumber
           start_time: startTime,
           end_time: endTime,
           off_message: offMessage,
-          webhook_url: webhookUrl,
         },
       }, { onConflict: 'user_id,type' })
-      if (webhookUrl.trim()) {
-        await setWebhook(webhookUrl.trim()).catch(() => {})
-      }
       setConfigSaved(true)
       setTimeout(() => setConfigSaved(false), 2500)
     } catch {
       // fail silently
     } finally {
       setSavingConfig(false)
-    }
-  }
-
-  const handleCopyWebhook = async () => {
-    try {
-      await navigator.clipboard.writeText(webhookUrl)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch { /* clipboard indisponível */ }
-  }
-
-  const handleTestWebhook = async () => {
-    const url = webhookUrl.trim()
-    if (!url) return
-    setTesting(true); setTestMsg('')
-    try {
-      const r = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ event: 'test', data: { message: 'Teste de conexão RiseFlow', timestamp: new Date().toISOString() } }),
-      })
-      if (r.ok) { setWebhookStatus('ok'); setTestMsg('✅ Webhook funcionando!') }
-      else { setWebhookStatus('fail'); setTestMsg(`❌ Erro: status ${r.status}`) }
-    } catch (e) {
-      setWebhookStatus('fail'); setTestMsg(`❌ Não foi possível conectar: ${e?.message ?? e}`)
-    } finally {
-      setTesting(false)
-      setTimeout(() => setTestMsg(''), 5000)
     }
   }
 
@@ -389,49 +335,6 @@ export const WhatsAppManagePanel = ({ open, onClose, isDemoMode, connectedNumber
                 </div>
               )}
 
-              <div className="mt-4 pt-3 border-t border-white/5">
-                <label className="block text-xs text-slate-400 mb-1.5">Webhook URL</label>
-                <div className="flex gap-2">
-                  <input
-                    type="url"
-                    value={webhookUrl}
-                    onChange={e => setWebhookUrl(e.target.value)}
-                    placeholder="https://seu-projeto.supabase.co/functions/v1/webhook"
-                    className="input-field text-sm flex-1"
-                    disabled={isDemoMode}
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCopyWebhook}
-                    disabled={!webhookUrl.trim()}
-                    title="Copiar URL"
-                    className="btn-secondary px-3 shrink-0 disabled:opacity-50"
-                  >
-                    {copied ? <Check size={14} className="text-brand-green" /> : <Copy size={14} />}
-                  </button>
-                </div>
-
-                {/* Indicador de status */}
-                {(() => {
-                  const st = STATUS[!webhookUrl.trim() ? 'unset' : webhookStatus]
-                  return (
-                    <div className="flex items-center gap-1.5 mt-2">
-                      <span className={clsx('w-1.5 h-1.5 rounded-full', st.dot)} />
-                      <span className={clsx('text-[11px] font-medium', st.text)}>{st.label}</span>
-                      {copied && <span className="text-[11px] text-brand-green ml-2">✅ Copiado!</span>}
-                    </div>
-                  )
-                })()}
-
-                <p className="text-[10px] text-slate-500 mt-2 leading-relaxed">
-                  O servidor WhatsApp (Baileys) já envia os eventos para esta URL automaticamente
-                  (definida em <code>WEBHOOK_URL</code> no .env do servidor). Use o botão "Testar"
-                  para validar a Edge Function do Supabase.
-                </p>
-
-                {testMsg && <p className="text-[11px] mt-2 text-slate-300">{testMsg}</p>}
-              </div>
-
               <div className="mt-4 flex gap-2">
                 <button
                   onClick={handleSaveConfig}
@@ -440,15 +343,6 @@ export const WhatsAppManagePanel = ({ open, onClose, isDemoMode, connectedNumber
                 >
                   {savingConfig ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                   {configSaved ? 'Salvo!' : savingConfig ? 'Salvando...' : 'Salvar configurações'}
-                </button>
-                <button
-                  onClick={handleTestWebhook}
-                  disabled={testing || isDemoMode || !webhookUrl.trim()}
-                  title="Enviar um POST de teste para a URL"
-                  className="btn-secondary flex items-center justify-center gap-2 px-4 shrink-0 disabled:opacity-50"
-                >
-                  {testing ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-                  Testar
                 </button>
               </div>
             </div>
