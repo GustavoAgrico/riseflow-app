@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.148)
+# Avaliação de motion e interações do editor (v1.113 → v1.149)
 
 ## O que o editor já tinha
 
@@ -143,6 +143,40 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   travava o FFmpeg em ~1 de cada 6 renders e segurou a publicação. Agora a camada e a máscara
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
+
+## Sound Design Engine (v1.149) — especificação "RiseFrame Sound Design Engine"
+
+Motor de sound design dentro do editor existente (aba **Áudio → Sound Design**), com a mesma conta,
+o mesmo armazenamento (JSON por conta em `data/sound-design/<conta>/` + cópia no Storage
+`riseframe-data`), a mesma biblioteca de mídias e o mesmo render FFmpeg. **Nada é gerado por IA:**
+só gravações reais dos acervos ou arquivos que a pessoa importou; o processamento é todo com
+bibliotecas abertas (OpenCV, PySceneDetect, librosa, Essentia, FFmpeg).
+
+| Módulo | Como ficou |
+|---|---|
+| **1. Análise do vídeo** | `server/src/sound/sound_worker.py` (OpenCV: diferença de histograma, fluxo óptico Farneback, pan/tilt por correlação de fase, zoom pela divergência, cor, rostos MediaPipe/Haar; PySceneDetect para os cortes; OCR PaddleOCR opcional). Sem Python, cai para o FFmpeg (signalstats + detecção de cena). Junta o que o **editor já sabe** (textos, transições, zooms, cenas de motion) — o editor vence quando os dois marcam o mesmo ponto — mais fala e silêncios longos da transcrição. Cada evento aparece com caixa para desligar. |
+| **2. Plano determinístico** | `shared/soundPlan.js`: regra por tipo de evento → categoria (corte → transição, zoom curto → impacto, zoom longo → subida que termina no auge, logo → assinatura…), efeito mais baixo em cima da fala, distância mínima por trilha, teto por minuto (sutil / normal / intenso), clima da música pelo texto e ritmo de cortes. |
+| **3. Acervos** | Interface `search / getMetadata / getDownloadUrl / validateLicense / getAttribution` (`server/src/sound/providers/`). **Openverse** (API pública documentada; com `OPENVERSE_CLIENT_ID/SECRET` o limite sobe). **Freesound** (API v2 com `FREESOUND_API_KEY`; baixa a prévia HQ, o original pede OAuth2; **uso comercial só com `FREESOUND_COMMERCIAL_APPROVED=1`**, depois da aprovação do Freesound). **Pixabay e Mixkit não têm API de áudio documentada**: entram só por **importação** do arquivo que a pessoa baixou no site, com a página de origem e a confirmação da licença — o app não raspa nenhum site. Downloads só de hosts conhecidos, pelo id (o navegador nunca manda URL). |
+| **4. Análise do som** | Cada som baixado é medido: duração, pico, ataque, LUFS/true peak (ebur128), faixa dinâmica, centróide/rolloff/planicidade, BPM e batidas (Essentia ou librosa). O ranking (`shared/soundRank.js`) filtra pela licença ANTES de pontuar (duração, timbre, qualidade, relevância). |
+| **5. Composição** | `shared/soundCompose.js`: o **pico do efeito cai no instante do evento** (ataque para impacto/clique), música com entrada alinhada às batidas e repetição com crossfade, ambiente nas cenas calmas sem fala, ganho por categoria até o LUFS alvo, colisões resolvidas (mesma trilha não sobrepõe; no máximo 3 efeitos juntos). Trilhas separadas: voz, música, ambiente, whooshes, impactos, foley e logo. **Cada clipe entra na timeline do editor como camada de áudio comum** (trocar, mover, ganho, fades, licença, remover; regerar uma trilha sem mexer nas outras); mexer na timeline volta para o servidor. |
+| **6. Mixagem e render** | `server/src/sound/render.js`: grafo FFmpeg com música/ambiente abaixando na voz (sidechain) e efeitos sem ducking; 2 passos (pré-master → mede → ganho fixo + limitador com 4× de superamostragem, ≤ −1 dBTP), **voz sem compressão**; saem `mix.wav`, stems por trilha e `final.mp4` com o vídeo copiado (sem recodificar). Export comercial é **recusado** se algum som não tiver licença comercial. No **Exportar** normal do editor, os efeitos do sound design vão com `duck: false` (não abaixam na fala) e tempo em milissegundos. |
+| **API** | `POST /sound-design/analyze`, `GET /sound-design/jobs/:id`, `GET /sound-design/analysis/:id`, `POST /sound-design/search`, `POST /sound-design/compose`, `GET/PATCH /sound-design/projects/:id/timeline`, `POST /sound-design/render`, `GET /sound-design/assets/:id/license` (+ status, importação, mixagem, download do render). Jobs gravados no projeto: novas tentativas com espera (respeita o Retry-After do acervo, até 10 min) e **retomada depois de reiniciar o servidor**. Cada conta só vê o que é dela. |
+
+**Testes** (`server/test/soundEngine.test.js`, `soundEngineE2E.test.js`, 19): eventos, licenças,
+ranking, plano, composição, colisões, Openverse/Freesound com respostas no formato documentado
+(sem rede), 429 com Retry-After, fila (tentativas e retomada), autorização das rotas e, de ponta a
+ponta, vídeos de **30 s, 60 s e 5 min**: cortes achados, efeito com pico a ≤ 10 ms do evento no
+arquivo final (também no fim dos 5 min, sem deriva), voz idêntica ao original (correlação 1,000),
+−14 LUFS / −1,3 dBTP, duração igual à do vídeo. Os sons dos testes são sinais de teste do FFmpeg.
+
+**O que ainda não foi testado ao vivo**: o Openverse está com este servidor em limite de pedidos
+(429, ~15 h) e o Freesound precisa da chave — os dois foram testados só com respostas gravadas no
+formato da documentação. OCR (PaddleOCR) e MediaPipe são opcionais (`--build-arg SOUND_OCR=1`) e
+não foram rodados aqui.
+
+**Instalação Python**: `pip install -r server/requirements.txt` e depois
+`pip install --no-deps -r server/requirements-nodeps.txt` (o PySceneDetect pede o OpenCV com
+interface gráfica, que sobrescreveria o headless e quebraria o reframe).
 
 ## Referências novas e "Premium — todas as referências" (v1.148)
 

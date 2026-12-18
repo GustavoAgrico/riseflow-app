@@ -10,3 +10,17 @@ opencv-python-headless==4.10.0.84
 # [default] traz o yt-dlp-ejs (scripts que o yt-dlp roda no motor JavaScript — Deno, que o
 # servidor baixa sozinho — para o YouTube não bloquear o download).
 yt-dlp[default]
+
+# Sound Design (server/src/sound/sound_worker.py): cortes de cena, ataques/batidas dos sons e
+# análise espectral — bibliotecas abertas, nenhuma IA gerativa. Sem elas o motor cai para o
+# FFmpeg (mesma interface, menos detalhe: sem pan/zoom e sem batidas).
+# PySceneDetect fica em requirements-nodeps.txt (instalado com --no-deps): ele pede o
+# opencv-python COM interface gráfica, que brigaria com o headless acima (mesmo módulo cv2) e
+# quebraria o reframe. Aqui vão só as outras dependências dele.
+click>=8.0
+platformdirs>=3.0
+tqdm>=4.0
+librosa==0.11.0
+soundfile==0.14.0
+# Essentia (ritmo/BPM mais preciso) só tem roda pronta para Linux x86_64; nos outros, o librosa faz.
+essentia==2.1b6.dev1389; platform_system == "Linux" and platform_machine == "x86_64"

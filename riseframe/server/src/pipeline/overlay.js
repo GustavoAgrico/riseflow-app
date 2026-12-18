@@ -42,7 +42,17 @@ export function keyVf(key) {
   return `,format=rgba,colorkey=0x${k.color.slice(1)}:${k.similarity}:${k.smooth}${spill}`;
 }
 
-export function musicMixParts(musLabels, { hasAudio, dur, ducking = 'medio' }) {
+export function musicMixParts(musLabels, { hasAudio, dur, ducking = 'medio', dry = [] }) {
+  // `dry`: camadas que não abaixam na fala (efeitos do Sound Design) — entram depois do sidechain
+  if (dry.length) {
+    const tail = `alimiter=limit=0.95:latency=1,atrim=0:${dur.toFixed(3)}[aout]`;
+    const mixAll = (labels, n) => `${labels}amix=inputs=${n}:normalize=0:dropout_transition=0`;
+    if (!musLabels.length) return [hasAudio ? `${mixAll(`[0:a]${dry.join('')}`, dry.length + 1)},${tail}` : dry.length === 1 ? `${dry[0]}atrim=0:${dur.toFixed(3)}[aout]` : `${mixAll(dry.join(''), dry.length)},${tail}`];
+    const wet = musicMixParts(musLabels, { hasAudio, dur, ducking });
+    // sem limitador no meio: um só, no fim da soma
+    wet[wet.length - 1] = wet[wet.length - 1].replace(/,alimiter=[^,]+,atrim=[^[]+\[aout\]$/, '[wetmix]').replace(/\[aout\]$/, '[wetmix]');
+    return [...wet, `${mixAll(`[wetmix]${dry.join('')}`, dry.length + 1)},${tail}`];
+  }
   const tail = `alimiter=limit=0.95:latency=1,atrim=0:${dur.toFixed(3)}[aout]`;
   const mixAll = (labels, n) => `${labels}amix=inputs=${n}:normalize=0:dropout_transition=0`;
   if (!hasAudio) {
@@ -459,6 +469,7 @@ export async function applyUserMedia(input, work, meta, options, onProgress = ()
   // --- Áudio: mistura as músicas por baixo do áudio original ---
   const musParts = [];
   const musLabels = [];
+  const dryLabels = []; // efeitos do Sound Design: não abaixam na fala
   music.forEach((m, i) => {
     const inIdx = inputs.length + 1;
     inputs.push(m);
@@ -478,7 +489,7 @@ export async function applyUserMedia(input, work, meta, options, onProgress = ()
         (ms > 0 ? `,adelay=${ms}|${ms}` : '') +
         `[am${i}]`,
     );
-    musLabels.push(`[am${i}]`);
+    (m.duck === false ? dryLabels : musLabels).push(`[am${i}]`);
   });
 
   // Som dos vídeos adicionados (desligável em cada vídeo): só os que têm faixa de áudio.
@@ -513,7 +524,7 @@ export async function applyUserMedia(input, work, meta, options, onProgress = ()
   const wantAudioRebuild = music.length > 0 || vidLabels.length > 0;
   if (music.length) {
     parts.push(...musParts);
-    const mix = musicMixParts(musLabels, { hasAudio: meta.hasAudio, dur, ducking: options.musicDucking });
+    const mix = musicMixParts(musLabels, { hasAudio: meta.hasAudio, dur, ducking: options.musicDucking, dry: dryLabels });
     // com som de vídeo, a mistura (voz + música) vira uma entrada da mistura final
     if (vidLabels.length) mix[mix.length - 1] = mix[mix.length - 1].replace(/\[aout\]$/, '[amx]');
     parts.push(...mix);

@@ -527,6 +527,8 @@ function sanitizeUserMedia(raw) {
       fadeIn: clampNum(m.fadeIn, 0, 10, 0),
       fadeOut: clampNum(m.fadeOut, 0, 10, 0),
       offset: clampNum(m.offset, 0, 100000, 0),
+      // áudio que NÃO abaixa na fala (efeitos do Sound Design); o padrão é abaixar (música)
+      ...(kind === 'audio' && m.duck === false ? { duck: false } : {}),
       // Vídeo: som ligado/desligado. Imagem/vídeo: brilho, contraste, saturação, espelhar.
       muted: m.muted === true,
       bright: clampNum(m.bright, -0.5, 0.5, 0),

@@ -19,6 +19,7 @@ import { copyAnim, pasteAnim, sharedMediaPatch } from '../../../shared/animClip.
 import { KF_PRESETS, KFP_CATS, KFP_EASES, KFP_DIRS, kfPresetById, kfPresetBlock, kfpKindOf, applyKfPreset, removeKfFx, retuneKfFx, staggerDelays } from '../../../shared/kfPresets.js';
 import { mergeMotionLibrary, libraryFile, parseLibraryFile, importMotionLibrary, cleanTags, libTags, hasTag, sortLibrary, bumpLibUse, renameLibItem, LIB_SORTS, duplicateLibItem, removeLibItem, restoreLibItem, quickSlots, pinQuickKey, swapQuickSlots } from '../../../shared/motionLibrary.js';
 import KeyframeLanes, { layerRows } from './KeyframeLanes.jsx';
+import SoundDesignPanel from './SoundDesignPanel.jsx';
 import { v1PiecesOf, pieceKeys } from '../v1Pieces.js';
 import { loadAutosave, saveAutosave, markAutosaveSubmitted, clearAutosave, packState, unpackState } from '../autosave.js';
 import CaptionGallery, { FontPicker, ColorSwatches, TextStyleBar } from './CaptionGallery.jsx';
@@ -3630,6 +3631,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           ...(m.kind !== 'audio' && m.above ? { above: true } : {}),
           ...(m.kind === 'video' && m.loop ? { loop: true } : {}),
           ...(m.kind === 'audio' ? { fadeIn: +Number(m.fadeIn || 0).toFixed(2), fadeOut: +Number(m.fadeOut || 0).toFixed(2) } : {}),
+          // som do Sound Design: tempo fino (o pico do efeito cai no quadro do evento) e efeitos sem ducking
+          ...(m.sd ? { start: +Number(m.start).toFixed(3), duration: +Number(m.duration).toFixed(3), offset: +Number(m.offset || 0).toFixed(3), volume: +Number(m.volume).toFixed(3) } : {}),
+          ...(m.kind === 'audio' && m.duck === false ? { duck: false } : {}),
         })),
         // Velocidade por trecho e congelar quadro (tempo original; o servidor remapeia).
         speedRanges: speedRanges.map((r) => ({ start: +r.start.toFixed(3), end: +r.end.toFixed(3), speed: r.speed })),
@@ -6877,6 +6881,51 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restored, vslOn]);
   const fmtMin = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '—');
+  // ── Sound Design: o que o editor já sabe do vídeo (textos, transições, zooms, motion) vira
+  // evento para o plano de som; os clipes que ele devolve entram como camadas de áudio comuns
+  // (tempo do vídeo original, como as outras mídias), cada um editável na timeline.
+  const sdEditorEvents = useMemo(() => {
+    const ev = [];
+    for (const l of textLayers) {
+      const t = Number(l.start) || 0;
+      if (l.kind === 'shape') ev.push({ t, type: 'graphic_in', intensity: 0.5, ref: String(l.key) });
+      else ev.push({ t, type: /type|letra|maquina/i.test(String(l.animIn || '')) ? 'typing' : 'text_in', dur: Math.min(4, (Number(l.end) || t) - t), intensity: 0.55, label: String(l.text || '').split('\n')[0], ref: String(l.key) });
+    }
+    for (const tr of transitions) ev.push({ t: Number(tr.t) || 0, type: 'transition', intensity: 0.7, ref: String(tr.key || '') });
+    for (const z of zoomMoments || []) ev.push({ t: Number(z.start) || 0, type: 'zoom_in', dur: (Number(z.end) || 0) - (Number(z.start) || 0), intensity: 0.5, ref: String(z.key || '') });
+    for (const m of media) {
+      if (!m.motionScene) continue;
+      const d = Number(m.start) - (Number(m.motionScene.start) || 0);
+      ev.push({ t: Number(m.start) || 0, type: 'motion', intensity: 0.6, ref: String(m.key) });
+      for (const b of (m.motionScene.beats || []).slice(1)) ev.push({ t: (Number(b.start) || 0) + d, type: 'emphasis', intensity: 0.5, ref: String(m.key) });
+    }
+    return ev.filter((e) => e.t >= 0 && e.t <= dur).slice(0, 400);
+  }, [textLayers, transitions, zoomMoments, media, dur]);
+  const sdMedia = useMemo(() => media.filter((m) => m.sd), [media]);
+  function applySoundDesign(layers) {
+    setMedia((prev) => {
+      const rest = prev.filter((m) => !m.sd);
+      const out = [...rest];
+      // cada trilha numa camada própria (abaixo de tudo o que já existe), na ordem das trilhas
+      const order = [...new Set(layers.map((l) => l.sd?.track))];
+      const base = rest.filter((m) => !m.under).reduce((mx, m) => Math.max(mx, (m.layer || 0) + 1), 0);
+      for (const l of layers) {
+        out.push({
+          key: `sd-${l.sd.clipId}`, mediaId: l.mediaId, kind: 'audio', filename: l.filename || 'som', previewUrl: null,
+          srcDuration: (Number(l.offset) || 0) + (Number(l.duration) || 0), start: l.start, offset: l.offset || 0, duration: l.duration,
+          volume: l.volume, fadeIn: l.fadeIn || 0, fadeOut: l.fadeOut || 0, ...(l.duck === false ? { duck: false } : {}),
+          ...(l.credit ? { credit: l.credit } : {}), sd: l.sd, layer: base + Math.max(0, order.indexOf(l.sd?.track)),
+          mode: 'cover', scale: 0.4, px: 0.62, py: 0.06, opacity: 1, animIn: 'none', animOut: 'none', blend: 'normal',
+        });
+      }
+      return normalizeLayers(out);
+    });
+  }
+  const soundDesignCard = (
+    <div data-sound-design-card style={{ ...autoCardStyle, marginBottom: 0 }}>
+      <SoundDesignPanel projectId={sourceId} dur={dur} cur={cur} segments={segments} editorEvents={sdEditorEvents} sdMedia={sdMedia} onApply={applySoundDesign} onSeek={(t) => seek(t)} />
+    </div>
+  );
   const soundtrackCard = (
     <div data-soundtrack-card style={{ ...autoCardStyle, marginBottom: 0 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
@@ -10362,7 +10411,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           )}
 
           {/* Volume da fala: geral, mudo e trechos com volume próprio */}
-          {tab === 'audio' && <div style={{ marginBottom: 12, display: 'grid', gap: 12 }}>{soundtrackCard}{narrationCard}</div>}
+          {tab === 'audio' && <div style={{ marginBottom: 12, display: 'grid', gap: 12 }}>{soundtrackCard}{soundDesignCard}{narrationCard}</div>}
           {tab === 'audio' && (
             <div style={{ background: 'rgba(0,0,0,0.28)', border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }}>
               <div style={{ paddingBottom: 10, marginBottom: 10, borderBottom: `1px solid ${C.border}`, display: 'grid', gap: 8 }}>

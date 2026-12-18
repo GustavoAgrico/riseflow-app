@@ -839,3 +839,46 @@ export const searchSfxOnline = (q, page = 1, src = 'openverse') => jsonReq('GET'
 export const realSfxApi = (kind) => jsonReq('GET', `${BASE}/sfx-real?kind=${encodeURIComponent(kind)}`).then((d) => d.sounds || []);
 export const realSfxAudioUrl = (kind, i = 0) => `${BASE}/sfx-real/audio?kind=${encodeURIComponent(kind)}&i=${i}`;
 export const sfxOnlineUrl = (u) => `${BASE}/sfx-online/preview?u=${encodeURIComponent(u)}`;
+
+// ── Sound Design (análise do vídeo, acervos de sons reais, composição e mixagem) ──
+export const soundStatusApi = () => jsonReq('GET', `${BASE}/sound-design/status`);
+export const soundAnalyzeApi = (body) => jsonReq('POST', `${BASE}/sound-design/analyze`, body).then((d) => d.job);
+export const soundJobApi = (id) => jsonReq('GET', `${BASE}/sound-design/jobs/${encodeURIComponent(id)}`).then((d) => d.job);
+export const soundAnalysisApi = (id, projectId) => jsonReq('GET', `${BASE}/sound-design/analysis/${encodeURIComponent(id)}?projectId=${encodeURIComponent(projectId)}`).then((d) => d.analysis);
+export const soundSearchApi = (body) => jsonReq('POST', `${BASE}/sound-design/search`, body);
+export const soundComposeApi = (body) => jsonReq('POST', `${BASE}/sound-design/compose`, body).then((d) => d.job);
+export const soundTimelineApi = (projectId) => jsonReq('GET', `${BASE}/sound-design/projects/${encodeURIComponent(projectId)}/timeline`).catch((e) => (e.status === 404 ? null : Promise.reject(e)));
+export const soundPatchApi = (projectId, body) => jsonReq('PATCH', `${BASE}/sound-design/projects/${encodeURIComponent(projectId)}/timeline`, body);
+export const soundMixApi = (projectId, body) => jsonReq('PATCH', `${BASE}/sound-design/projects/${encodeURIComponent(projectId)}/mix`, body);
+/** Render do sound design. Recusado por licença → erro com `problems` (som e motivo). */
+export async function soundRenderApi(body) {
+  const r = await fetch(`${BASE}/sound-design/render`, { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(data.error || `erro ${r.status}`), { status: r.status, problems: data.problems || [] });
+  return data.job;
+}
+export const soundLicenseApi = (assetId) => jsonReq('GET', `${BASE}/sound-design/assets/${encodeURIComponent(assetId)}/license`);
+export const soundAcquireApi = (body) => jsonReq('POST', `${BASE}/sound-design/assets/acquire`, body);
+/** Baixa um arquivo do render (mix, vídeo, stems) com o login (o link exige o dono). */
+export async function soundDownload(path, filename) {
+  const r = await fetch(`${API_ORIGIN || ''}${path}`, { headers: authHeaders({}) });
+  if (!r.ok) throw new Error(`não deu para baixar (${r.status})`);
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+/** Importação autorizada (Pixabay/Mixkit): o arquivo que a pessoa baixou no site + a página de origem. */
+export async function soundIngestApi({ file, provider, sourceUrl, title, creator = '', kind = 'sfx', category = '', confirmed }) {
+  const form = new FormData();
+  form.append('file', file);
+  for (const [k, v] of Object.entries({ provider, sourceUrl, title: title || file.name, creator, kind, category, confirmed: confirmed ? 'true' : 'false' })) form.append(k, v);
+  const r = await fetch(`${BASE}/sound-design/ingest`, { method: 'POST', headers: authHeaders({}), body: form });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `erro ${r.status}`);
+  return data.asset;
+}
