@@ -24,6 +24,7 @@ import { listConversationNotes, getConversationNote, addConversationNote, delete
 import { OWNER_ID, mentionQuery, filterPeople, insertMention, extractMentions } from '@lib/mentions'
 import { CustomerMemory } from '@components/CustomerMemory'
 import api from '@services/api'
+import { cachedMedia, isPrivateMedia, signMedia } from '@lib/media'
 
 const C = { bg: 'var(--bg)', panel: 'var(--card)', border: 'var(--border)', text: 'var(--ink-1)',
   muted: 'var(--ink-3)', dim: 'var(--ink-4)', purple: '#7C3AED', green: '#22C55E', blue: '#53BDEB' }
@@ -131,6 +132,16 @@ export const Chat = () => {
 
   const sel = conversations.find(c => c.id === selectedId)
   const msgs = messages[selectedId] || []
+  // Mídia do WhatsApp fica privada: pede links temporários para as da conversa aberta.
+  const [, setMediaTick] = useState(0)
+  const srcOf = (m) => cachedMedia(m.src)
+  useEffect(() => {
+    const pending = msgs.filter(m => isPrivateMedia(m.src) && cachedMedia(m.src) === undefined)
+    if (!pending.length) return
+    let alive = true
+    Promise.all(pending.map(m => signMedia(m.src))).then(() => { if (alive) setMediaTick(t => t + 1) })
+    return () => { alive = false }
+  }, [msgs])
 
   // Quem sou eu nas notas internas: o membro da equipe ou o dono da conta.
   const meId = isMember && memberRecord ? memberRecord.id : OWNER_ID
@@ -1000,14 +1011,14 @@ export const Chat = () => {
                 <div style={{ maxWidth: '70%', padding: '8px 12px', background: out ? C.purple : C.panel, color: C.text, fontSize: 13.5, lineHeight: 1.45, borderRadius: out ? '16px 16px 0 16px' : '16px 16px 16px 0', boxShadow: '0 1px 1px rgba(0,0,0,.2)' }}>
                   {m.type === 'image' ? (
                     <div>
-                      <a href={m.src || undefined} target="_blank" rel="noopener noreferrer" style={{ display: 'block' }} title="Abrir imagem">
-                        <img src={m.src || 'https://placehold.co/200x150/1E293B/7C3AED?text=Foto'} alt="" style={{ maxWidth: 240, maxHeight: 260, borderRadius: 8, display: 'block', objectFit: 'cover', cursor: 'zoom-in' }} />
+                      <a href={srcOf(m) || undefined} target="_blank" rel="noopener noreferrer" style={{ display: 'block' }} title="Abrir imagem">
+                        <img src={srcOf(m) || 'https://placehold.co/200x150/1E293B/7C3AED?text=Foto'} alt="" style={{ maxWidth: 240, maxHeight: 260, borderRadius: 8, display: 'block', objectFit: 'cover', cursor: 'zoom-in' }} />
                       </a>
                       {m.cap && <p style={{ margin: '5px 0 0', fontSize: 13 }}>{m.cap}</p>}
                     </div>
                   ) : m.type === 'video' ? (
-                    <video src={m.src} controls preload="metadata" style={{ maxWidth: 260, maxHeight: 300, borderRadius: 8, display: 'block', background: '#000' }} />
-                  ) : m.type === 'audio' ? <Audio src={m.src} dur={m.dur} out={out} />
+                    <video src={srcOf(m)} controls preload="metadata" style={{ maxWidth: 260, maxHeight: 300, borderRadius: 8, display: 'block', background: '#000' }} />
+                  ) : m.type === 'audio' ? <Audio src={srcOf(m)} dur={m.dur} out={out} />
                   : m.type === 'document' ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--border)', borderRadius: 8, padding: 10 }}>
                       <FileText size={26} color={out ? '#fff' : '#A78BFA'} style={{ flexShrink: 0 }} />
@@ -1015,7 +1026,7 @@ export const Chat = () => {
                         <p style={{ margin: 0, fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.fn}</p>
                         <p style={{ margin: 0, fontSize: 11, opacity: .6 }}>{m.fs}</p>
                       </div>
-                      <a href={m.src || undefined} download={m.fn} title="Baixar" style={{ color: '#fff', cursor: 'pointer', display: 'flex', flexShrink: 0 }}><Download size={17} /></a>
+                      <a href={srcOf(m) || undefined} download={m.fn} title="Baixar" style={{ color: '#fff', cursor: 'pointer', display: 'flex', flexShrink: 0 }}><Download size={17} /></a>
                     </div>
                   ) : <span style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }} dangerouslySetInnerHTML={{ __html: sanitizeMessage(m.text) }} />}
                   <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 4, marginTop: 3 }}>

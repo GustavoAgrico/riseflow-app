@@ -99,9 +99,15 @@ module.exports = function createWebhookRouter(io) {
             if (userId) require('../handoff').onFromMe({ userId, jid, text }).catch((err) => console.warn('[webhook] humano:', err?.message ?? err))
             continue
           }
+          // A mídia fica em bucket privado: o aviso ao responsável e a transcrição recebem um
+          // link temporário (7 dias, para o responsável conseguir abrir o arquivo depois).
+          const linkMedia = m.mediaUrl
+            ? require('../media').signMedia(m.mediaUrl, userId, 7 * 86400).catch(() => null)
+            : Promise.resolve(null)
           // Passagem para humano primeiro: pedido de pessoa / irritação nem chega à IA.
-          require('../handoff').gate({ userId, jid, text, pushName, mediaUrl: m.mediaUrl || null })
-            .then((held) => (held ? true : require('../schedulingAgent/agent').onIncoming({ jid, text, pushName, fromMe, userId, mediaUrl: m.mediaUrl || null, type: m.messageType || 'text' })))
+          linkMedia
+            .then((mediaUrl) => require('../handoff').gate({ userId, jid, text, pushName, mediaUrl })
+              .then((held) => (held ? true : require('../schedulingAgent/agent').onIncoming({ jid, text, pushName, fromMe, userId, mediaUrl, type: m.messageType || 'text' }))))
             .then((booked) => (booked ? true : aiRespond({ jid, text, pushName, fromMe, userId })))
             .then((handled) => (handled ? null : handleIncomingMessage({ jid, text, pushName, fromMe, userId })))
             .catch((err) => console.error('[webhook] IA/flowEngine:', err?.message ?? err))
