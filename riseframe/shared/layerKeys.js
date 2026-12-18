@@ -31,7 +31,8 @@ export function withInterp(k, id) {
 }
 
 export const LAYER_KF_PROPS = ['pos', 'scale', 'rot', 'opacity'];
-const LIMITS = { scale: [0.05, 3], rot: [-720, 720], opacity: [0.1, 1], pos: [-1, 2] };
+// opacidade pode chegar a 0 (Fade In/Out por quadros-chave começam/terminam invisíveis)
+const LIMITS = { scale: [0.05, 3], rot: [-720, 720], opacity: [0, 1], pos: [-1, 2] };
 const MAX_KEYS = 30;
 
 const num = (v, [lo, hi]) => {
@@ -310,4 +311,32 @@ export function cleanVolKeys(raw, max = 200) {
 /** dB da linha de volume no tempo t (0 dB sem pontos). Puro. */
 export function volDbAt(keys, t) {
   return keys?.length ? kfValue(keys, t) : 0;
+}
+
+/**
+ * Quadros-chave de um instante (um por propriedade), para copiar e colar em outro tempo ou em
+ * outra camada do mesmo tipo: { prop: quadro }. Puro.
+ */
+export function keysAt(kf, t, eps = 0.002) {
+  const out = {};
+  for (const p of LAYER_KF_PROPS) {
+    const k = (kf?.[p] || []).find((x) => Math.abs(x.t - t) < eps);
+    if (k) out[p] = JSON.parse(JSON.stringify(k));
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * Cola os quadros copiados (keysAt) no tempo t (relativo à camada): mantém valor, interpolação,
+ * curva de velocidade e alças; um quadro que já estava ali (±0,02 s) é trocado. Puro.
+ */
+export function pasteKeysAt(kf, keys, t) {
+  if (!keys) return kf || null;
+  const out = { ...(kf || {}) };
+  const tt = +Math.max(0, Number(t) || 0).toFixed(3);
+  for (const [p, k] of Object.entries(keys)) {
+    if (!LAYER_KF_PROPS.includes(p) || !k) continue;
+    out[p] = [...(out[p] || []).filter((x) => Math.abs(x.t - tt) >= 0.02), { ...k, t: tt }].sort((a, b) => a.t - b.t);
+  }
+  return out;
 }

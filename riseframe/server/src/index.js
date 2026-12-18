@@ -18,6 +18,7 @@ import { billingRouter } from './routes/billing.js';
 import { publicRouter } from './routes/public.js';
 import { styleRouter } from './routes/style.js';
 import { motionRouter } from './routes/motion.js';
+import { soundRouter, startSoundDesign } from './routes/soundDesign.js';
 import { startRenewTimer } from './auth/billing.js';
 import { ffmpegPath, detectHwEncoder } from './pipeline/ffmpeg.js';
 import { resolveYtDlp, ytdlpStatus } from './pipeline/youtube.js';
@@ -39,6 +40,8 @@ try {
 await ensureDirs();
 await queue.restore(); // reabre na timeline vídeos processados antes deste restart
 startCleanupTimer();
+// Sound Design: retoma os jobs (análise/composição/render) que ficaram no meio
+startSoundDesign();
 startRenewTimer(); // renovação automática dos planos com assinatura
 ensureDemoSample().catch(() => {}); // gera o vídeo de exemplo em segundo plano
 resolveYtDlp().catch(() => {}); // vídeo pelo link do YouTube: confere o yt-dlp em segundo plano
@@ -126,6 +129,7 @@ app.use('/api', optionsRouter);
 app.use('/api', jobsRouter);
 app.use('/api', styleRouter);
 app.use('/api', motionRouter);
+app.use('/api', soundRouter);
 app.use('/api', projectsRouter);
 
 // Em produção, serve o build do frontend (mesma origem).

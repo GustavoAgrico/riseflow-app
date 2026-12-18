@@ -27,7 +27,7 @@ function KeyIcon({ interp, on }) {
  * clique para ir até ele e use o botão direito para a interpolação (Linear, Bezier, Ease
  * In/Out, Manter) ou para apagar.
  */
-export default function KeyframeLanes({ start = 0, duration, rows, cur, onSeek, onCurve = null }) {
+export default function KeyframeLanes({ start = 0, duration, rows, cur, onSeek, onCurve = null, onCopyKeys = null, onPaste = null, pasteLabel = '' }) {
   const stripRef = useRef(null);
   const [sel, setSel] = useState(null); // { prop, t }
   const [menu, setMenu] = useState(null); // { x, y, prop, t }
@@ -80,7 +80,11 @@ export default function KeyframeLanes({ start = 0, duration, rows, cur, onSeek, 
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '78px minmax(0, 1fr)', gap: 0, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden', background: 'rgba(0,0,0,0.25)' }}>
-      <div style={{ height: 18, borderBottom: `1px solid ${C.border}`, fontSize: 10, color: C.faint, padding: '2px 6px', whiteSpace: 'nowrap' }}>Quadros</div>
+      <div style={{ height: 18, borderBottom: `1px solid ${C.border}`, fontSize: 10, color: C.faint, padding: '2px 6px', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 4 }}>
+        Quadros
+        {onPaste && <button data-kf-paste onClick={onPaste} title={`Colar o quadro-chave copiado (${pasteLabel}) no playhead`} aria-label="Colar quadro-chave no playhead"
+          style={{ marginLeft: 'auto', border: 'none', background: 'rgba(250,204,21,0.18)', color: '#FACC15', borderRadius: 4, fontSize: 9.5, fontWeight: 800, padding: '0 4px', cursor: 'pointer', fontFamily: 'inherit' }}>◆ Colar</button>}
+      </div>
       <div onPointerDown={(e) => { const r = e.currentTarget.getBoundingClientRect(); onSeek(start + ((e.clientX - r.left) / r.width) * dur); }}
         style={{ position: 'relative', height: 18, borderBottom: `1px solid ${C.border}`, cursor: 'pointer' }} title="Clique para ir a este ponto">
         {ticks.map((s) => (
@@ -134,6 +138,7 @@ export default function KeyframeLanes({ start = 0, duration, rows, cur, onSeek, 
               </button>
             )}
             <div style={{ height: 1, background: C.border, margin: '4px 2px' }} />
+            {onCopyKeys && <button data-kf-copy onClick={() => { onCopyKeys({ [menu.prop]: JSON.parse(JSON.stringify(keyOf)) }); setMenu(null); }} style={{ display: 'block', width: '100%', padding: '6px 8px 6px 28px', border: 'none', borderRadius: 6, background: 'transparent', color: C.text, fontSize: 12.5, fontFamily: 'inherit', cursor: 'pointer', textAlign: 'left' }}>Copiar o quadro</button>}
             <button onClick={() => { onSeek(start + menu.t); setMenu(null); }} style={{ display: 'block', width: '100%', padding: '6px 8px 6px 28px', border: 'none', borderRadius: 6, background: 'transparent', color: C.text, fontSize: 12.5, fontFamily: 'inherit', cursor: 'pointer', textAlign: 'left' }}>Ir até o quadro</button>
             <button onClick={() => { removeKey(menu.prop, menu.t); setMenu(null); setSel(null); }} style={{ display: 'block', width: '100%', padding: '6px 8px 6px 28px', border: 'none', borderRadius: 6, background: 'transparent', color: C.red, fontSize: 12.5, fontFamily: 'inherit', cursor: 'pointer', textAlign: 'left' }}>Apagar o quadro</button>
           </div>

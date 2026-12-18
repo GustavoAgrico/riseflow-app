@@ -39,7 +39,7 @@ import { detectSceneCuts, measureSfxPeaks, measurePreservation } from './sfxRepo
 import { snapEvents, speechWindows, sceneCutEvents, syncReport, sfxCreditLines } from '../../../shared/sfxSync.js';
 import { kineticPlan } from '../../../shared/kinetic.js';
 import { elementFile } from './elements.js';
-import { explainerPlan, MOTION_STYLES } from '../../../shared/motionEngine.js';
+import { explainerPlan, MOTION_STYLES, MIX_STYLE } from '../../../shared/motionEngine.js';
 import { explainerLayers } from './motionRender.js';
 import { vslPlan, vslProofMedia, brollOutsideVsl } from '../../../shared/vslPlan.js';
 import { designPlan } from '../../../shared/designMotion.js';
@@ -747,7 +747,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
   }
 
   // motion explicativo (preset B) no automático: cenas desenhadas, com os sons e a legenda escondida
-  if (options.kinetic === true && mode !== 'render' && Object.hasOwn(MOTION_STYLES, options.kineticTheme)) {
+  if (options.kinetic === true && mode !== 'render' && (Object.hasOwn(MOTION_STYLES, options.kineticTheme) || options.kineticTheme === MIX_STYLE)) {
     // Reel editado: a legenda por cima da pessoa é parte do estilo (palavra dourada em serifa
     // itálica) — entra quando a legenda está no modelo padrão
     if (options.kineticTheme === 'reel' && (!options.captionTemplate || options.captionTemplate === 'clean')) options.captionTemplate = 'reel';
@@ -759,7 +759,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
       const inScene = (w) => plan.scenes.some((sc) => (w.start + w.end) / 2 >= sc.start && (w.start + w.end) / 2 <= sc.end);
       transcript = { ...transcript, segments: transcript.segments.map((sg) => (sg.words?.length ? { ...sg, words: sg.words.map((w) => (inScene(w) ? { ...w, hidden: true } : w)) } : sg)) };
     }
-    report.kinetic = { scenes: plan.scenes.length, sounds: plan.sfx.length, style: options.kineticTheme };
+    report.kinetic = { scenes: plan.scenes.length, sounds: plan.sfx.length, style: options.kineticTheme, ...(options.kineticTheme === MIX_STYLE ? { styles: [...new Set(plan.scenes.map((sc) => sc.style))] } : {}) };
   }
 
   if (options.kinetic === true && mode !== 'render') {

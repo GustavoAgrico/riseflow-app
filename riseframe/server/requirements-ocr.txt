@@ -1,0 +1,7 @@
+# Opcionais do Sound Design (pesados): OCR do texto na tela e detecção de rosto melhor.
+# Sem eles o motor usa a mudança localizada da imagem (texto/gráfico entrando) e o Haar do OpenCV.
+# O worker usa a API 2.x do PaddleOCR (PaddleOCR(...).ocr); a 3.x mudou a interface.
+# Docker: docker build --build-arg SOUND_OCR=1 …
+paddlepaddle==2.6.2
+paddleocr==2.9.1
+mediapipe==0.10.21

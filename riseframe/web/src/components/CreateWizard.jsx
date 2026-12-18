@@ -242,7 +242,7 @@ const TASK_GROUPS = [
   ['Legendas', ['captions', 'highlight']],
   ['Imagem', ['reframe', 'stabilize', 'color', 'zoom', 'broll']],
   ['Som e trilha', ['audio', 'music', 'sfx']],
-  ['Motion e destaques', ['kinetic', 'textBehind', 'vsl']],
+  ['Motion e destaques', ['premiumAll', 'kinetic', 'textBehind', 'vsl']],
   ['Depois de criar', ['review']],
 ];
 // O "recomendado" liga só o essencial: corta o tempo morto, limpa a fala, legenda e corrige a cor.
@@ -276,6 +276,9 @@ function aiTasks({ options, mode, caps }) {
     { id: 'color', icon: 'palette', title: 'Corrigir luz e cor', desc: 'Acerta a cor e clareia vídeo escuro', on: (options.colorLook || 'auto') !== 'none', set: (v) => ({ colorLook: v ? 'auto' : 'none' }) },
     { id: 'zoom', icon: 'zap', title: 'Zoom nos momentos-chave', desc: 'Aproxima nas frases mais fortes', on: options.videoMotion === 'dynamic', set: (v) => ({ videoMotion: v ? 'dynamic' : 'none' }), off: notClips },
     { id: 'broll', icon: 'image', title: 'Imagens de apoio (B-roll)', desc: 'Ilustra o que você fala com imagens e vídeos', on: options.broll === true, set: (v) => ({ broll: v }), off: notClips || (!brollOk ? 'indisponível no servidor' : null) },
+    // um clique: o vídeo pronto já sai com o motion premium que mistura TODAS as referências
+    // (cada trecho da fala ganha o estilo que combina com ele — shared/motionStyles.js mixStyleFor)
+    { id: 'premiumAll', icon: 'star', title: 'Estilo premium no vídeo pronto', desc: 'Motion com todas as referências: cada trecho ganha o visual que combina com a fala (holofote, número com foto, neon, colagem, editorial…), com sons', on: options.kinetic === true && options.kineticTheme === 'premium-total', set: (v) => (v ? { kinetic: true, kineticTheme: 'premium-total', vsl: false } : { kinetic: false }), off: notClips },
     { id: 'kinetic', icon: 'sparkles', title: 'Motion tipográfico', desc: 'Frases animadas palavra por palavra, com sons', on: options.kinetic === true, set: (v) => ({ kinetic: v, ...(v ? { vsl: false } : {}) }), off: notClips },
     { id: 'textBehind', icon: 'user', title: 'Texto atrás da pessoa', desc: 'Palavra-chave gigante atrás de você (recorte com IA)', on: options.textBehind === true, set: (v) => ({ textBehind: v }), off: notClips },
     {

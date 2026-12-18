@@ -8,6 +8,7 @@
 // A prévia (editor) e o render (texts.js) usam estas mesmas contas. Puro.
 import { cleanLayerKf, kfValue, upsertKey } from './layerKeys.js';
 import { ELEMENT_MOTIONS, elemMotionAt } from './elementMotion.js';
+import { cleanKfFx } from './kfPresets.js';
 
 export const TEXT_MOTIONS = ELEMENT_MOTIONS;
 export const TEXT_ANIM_S = 0.35;
@@ -48,6 +49,9 @@ export function cleanTextMotionFields(l) {
   if (Number(l?.animInDur) > 0) out.animInDur = +num(l.animInDur, 0.1, 3, TEXT_ANIM_S).toFixed(2);
   if (Number(l?.animOutDur) > 0) out.animOutDur = +num(l.animOutDur, 0.1, 3, TEXT_ANIM_S).toFixed(2);
   if (typeof l?.group === 'string' && /^[\w-]{1,40}$/.test(l.group)) out.group = l.group;
+  // presets de motion aplicados (para reajustar/tirar depois — shared/kfPresets.js)
+  const fx = cleanKfFx(l?.kfFx);
+  if (fx) out.kfFx = fx;
   return out;
 }
 

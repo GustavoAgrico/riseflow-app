@@ -7,7 +7,7 @@
 import { phraseChunks, wordRole } from './kinetic.js';
 import { conceptsIn } from './sceneElements.js';
 import { emphasisScore } from './keyMoments.js';
-import { STYLE_BEATS, styleBeatsFor, styleSfx, drawStyle, STYLE_FONT_FILES, reelType } from './motionStyles.js';
+import { STYLE_BEATS, styleBeatsFor, styleSfx, drawStyle, STYLE_FONT_FILES, reelType, mixStyleFor } from './motionStyles.js';
 import { drawPromptMotion, PM_SHOWCASE } from './promptMotion.js';
 
 export const EXPLAINER = {
@@ -21,6 +21,8 @@ export const STRATEGY = { cream: '#F7F3EC', black: '#000000', red: '#E3161F', pu
 export const STRATEGY_BEATS = ['a-hook', 'a-bubble', 'a-glow', 'a-plain', 'a-object', 'a-card', 'a-brand', 'a-cta'];
 // + os estilos das outras referências (editorial P&B, itálico bordô, cinema escuro): motionStyles.js
 export const MOTION_STYLES = { explicativo: EXPLAINER_BEATS, estrategia: STRATEGY_BEATS, ...STYLE_BEATS };
+/** "Premium — todas as referências": cada cena ganha o estilo que mais combina com a fala dela. */
+export const MIX_STYLE = 'premium-total';
 const DARK = new Set(['a-bubble', 'a-glow', 'a-object', 'a-cta']);
 
 // ─────────────────────────────── utilidades ───────────────────────────────
@@ -160,19 +162,23 @@ export function explainerPlan({ segments, dur, amount = 'chave', existing = [], 
   }
   const scenes = [];
   const sfx = [];
+  const recent = []; // estilos das cenas anteriores (Premium — todas as referências)
   for (const g of pick) {
     const start = Math.max(0, g[0][0].start - 0.08);
     const last = g[g.length - 1];
     const end = Math.min(total || Infinity, last[last.length - 1].end + 0.7);
     if (end - start < 3 || !free(start, end)) continue;
-    const planned = style === 'estrategia' ? strategyBeatsFor(g) : STYLE_BEATS[style] ? styleBeatsFor(style, g) : beatsFor(g);
+    // Premium — todas as referências: o estilo desta cena sai da fala dela
+    const st = style === MIX_STYLE ? mixStyleFor(g, recent.slice(-3)) : style;
+    if (style === MIX_STYLE) recent.push(st);
+    const planned = st === 'estrategia' ? strategyBeatsFor(g) : STYLE_BEATS[st] ? styleBeatsFor(st, g) : beatsFor(g);
     const beats = planned.map((b, k, all) => {
       const s = Math.max(start, b.chunk[0].start - 0.05);
       const e = k < all.length - 1 ? all[k + 1].chunk[0].start - 0.05 : end;
       return { type: b.type, start: r2(s), end: r2(Math.max(s + 0.6, e)), words: phraseTimes(b.chunk.map((w) => ({ w: clean(w), t: r2(w.start) })), b.data?.keyword), data: b.data };
     });
-    scenes.push({ start: r2(start), end: r2(end), style: Object.hasOwn(MOTION_STYLES, style) ? style : 'explicativo', beats });
-    sfx.push(...thinSfx(beats, style === 'estrategia' ? strategySfx(beats) : STYLE_BEATS[style] ? styleSfx(style, beats) : explainerSfx(beats)));
+    scenes.push({ start: r2(start), end: r2(end), style: Object.hasOwn(MOTION_STYLES, st) ? st : 'explicativo', beats });
+    sfx.push(...thinSfx(beats, st === 'estrategia' ? strategySfx(beats) : STYLE_BEATS[st] ? styleSfx(st, beats) : explainerSfx(beats)));
   }
   return { scenes, sfx };
 }
@@ -216,6 +222,7 @@ export function thinSfx(beats, sfx) {
 export function previewScene(style) {
   // Premium com IA: as cenas são criadas pelo Claude; a miniatura mostra uma cena de vitrine
   if (style === 'premium-ia') return { style: 'prompt', start: 0, end: 4, spec: PM_SHOWCASE, beats: [] };
+  if (style === MIX_STYLE) return previewScene('monocromo');
   const types = style === 'estrategia' ? ['a-plain'] : STYLE_BEATS[style];
   if (!types) return null;
   const kw = 'DESIGN';

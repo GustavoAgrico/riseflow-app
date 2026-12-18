@@ -1,0 +1,4 @@
+# Instalar com: pip install --no-deps -r requirements-nodeps.txt (DEPOIS do requirements.txt)
+# PySceneDetect usa o cv2 do opencv-python-headless já instalado; sem --no-deps ele puxaria o
+# opencv-python com interface gráfica, que sobrescreve o headless e quebra o reframe.
+scenedetect==0.7.4

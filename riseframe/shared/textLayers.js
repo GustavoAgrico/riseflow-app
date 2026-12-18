@@ -23,7 +23,58 @@ export const TEXT_ANIMS_IN = {
   'palavras-deslizar': 'Palavras deslizando da esquerda', 'palavras-impacto': 'Palavras de impacto',
   'palavras-elastico': 'Palavras elásticas',
   'palavras-foco': 'Palavras em foco (do desfoque ao nítido, sem pulo)',
+  'linhas-subir': 'Linhas subindo', 'linhas-desfoque-subir': 'Linhas subindo do desfoque',
+  'linhas-foco': 'Linhas em foco (do desfoque ao nítido)', 'linhas-deslizar': 'Linhas deslizando da esquerda',
+  'linhas-mola': 'Linhas com mola', 'linhas-escala': 'Linhas assentando',
 };
+
+// ── Unidades do texto (letra, palavra, linha) ────────────────────────────────────────────
+// Letra = caractere VISÍVEL (grafema): emoji com tom de pele, família (ZWJ), bandeira e letra
+// com acento combinado contam como UM — dividir por ponto de código quebrava esses desenhos.
+const GRAPHEME = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('pt-BR', { granularity: 'grapheme' }) : null;
+/** Caracteres visíveis de um texto (sem quebrar emojis compostos nem acentos). Puro. */
+export function graphemes(s) {
+  const str = String(s ?? '');
+  if (GRAPHEME) return Array.from(GRAPHEME.segment(str), (x) => x.segment);
+  // reserva (sem Intl.Segmenter): junta acentos combinados, ZWJ, seletores e tons de pele ao anterior
+  const out = [];
+  for (const ch of str) {
+    const prev = out[out.length - 1];
+    if (prev != null && (/^[\u0300-\u036f\u200d\ufe0e\ufe0f]$/u.test(ch) || /^[\u{1F3FB}-\u{1F3FF}]$/u.test(ch) || prev.endsWith('\u200d'))) out[out.length - 1] = prev + ch;
+    else out.push(ch);
+  }
+  return out;
+}
+
+/** Ordem em que as letras/palavras/linhas entram (o "stagger"). */
+export const STAGGER_ORDERS = { start: 'Do começo ao fim', end: 'Do fim ao começo', center: 'Do centro para as pontas', edges: 'Das pontas para o centro', random: 'Aleatória' };
+const hashStr = (s) => { let h = 2166136261; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h; };
+/**
+ * Posição de cada unidade na fila do escalonamento (k = ordem de leitura, n = quantas): o
+ * atraso dela é posição × intervalo. "Aleatória" é sempre a mesma para o mesmo texto (a prévia
+ * e o render sorteiam igual). Puro.
+ */
+export function staggerRanks(n, order = 'start', seed = '') {
+  const mid = (n - 1) / 2;
+  if (order === 'end') return Array.from({ length: n }, (_, k) => n - 1 - k);
+  if (order === 'center') return Array.from({ length: n }, (_, k) => Math.abs(k - mid));
+  if (order === 'edges') return Array.from({ length: n }, (_, k) => mid - Math.abs(k - mid));
+  if (order === 'random') {
+    const idx = Array.from({ length: n }, (_, k) => k).sort((a, b) => (hashStr(`${seed}|${a}`) - hashStr(`${seed}|${b}`)) || a - b);
+    const out = new Array(n);
+    idx.forEach((k, r) => { out[k] = r; });
+    return out;
+  }
+  return Array.from({ length: n }, (_, k) => k);
+}
+const orderOf = (l) => (Object.hasOwn(STAGGER_ORDERS, l?.staggerOrder) ? l.staggerOrder : 'start');
+/** Marca o atraso de cada unidade visível ([linha][unidade]{u, t, d}) na ordem escolhida. Puro. */
+function stagger(units, l, d, gap) {
+  const n = units.flat().filter((u) => u.trim()).length || 1;
+  const ranks = staggerRanks(n, orderOf(l), units.flat().join(''));
+  let k = 0;
+  return units.map((us) => us.map((u) => (u.trim() ? { u, t: +(ranks[k++] * gap).toFixed(4), d } : { u, t: null, d })));
+}
 /** Animações por letra: cada letra entra no seu tempo (escalonado), como os motion de agência. */
 /** Animações por letra que são amostradas em passos no render (curva com overshoot ou desfoque). */
 export const LETTER_SAMPLED = ['letras-foco', 'letras-desfoque-subir', 'letras-mola', 'letras-queda', 'letras-escala', 'letras-empurrao', 'letras-deslizar', 'letras-impacto', 'letras-elastico'];
@@ -31,7 +82,12 @@ export const LETTER_ANIMS = ['letras-subir', 'letras-pop', 'letras-desfoque', ..
 /** Animações por palavra: cada palavra entra no seu tempo, mesmas curvas que as letras. */
 export const WORD_SAMPLED = ['palavras-foco', 'palavras-desfoque-subir', 'palavras-mola', 'palavras-queda', 'palavras-escala', 'palavras-empurrao', 'palavras-deslizar', 'palavras-impacto', 'palavras-elastico'];
 export const WORD_ANIMS = ['palavras-subir', 'palavras-pop', 'palavras-desfoque', ...WORD_SAMPLED];
-const wordToLetterAnim = (a) => a.replace('palavras-', 'letras-');
+/** Animações por linha: cada linha entra inteira no seu tempo, com as curvas das letras. */
+export const LINE_ANIMS = ['linhas-subir', 'linhas-desfoque-subir', 'linhas-foco', 'linhas-deslizar', 'linhas-mola', 'linhas-escala'];
+export const LINE_SAMPLED = LINE_ANIMS.filter((a) => LETTER_SAMPLED.includes(a.replace('linhas-', 'letras-')));
+/** Animação por palavra ou por linha → a curva da letra equivalente. Puro. */
+export const unitToLetterAnim = (a) => String(a).replace(/^(palavras|linhas)-/, 'letras-');
+const wordToLetterAnim = unitToLetterAnim;
 /** Duração de cada letra (s) e o espaçamento entre as letras, pela duração do texto. */
 export function letterTiming(l, count) {
   const dur = Math.max(0.2, Number(l.end) - Number(l.start) || 3);
@@ -47,11 +103,10 @@ export function letterTiming(l, count) {
  */
 export function letterPlan(l, lines) {
   if (!LETTER_ANIMS.includes(l?.animIn)) return null;
-  const units = lines.map((ln) => [...String(ln)]);
+  const units = lines.map((ln) => graphemes(ln));
   const count = units.flat().filter((u) => u.trim()).length || 1;
-  const { d, stagger } = letterTiming(l, count);
-  let k = 0;
-  return units.map((us) => us.map((u) => (u.trim() ? { u, t: +(k++ * stagger).toFixed(4), d } : { u, t: null, d })));
+  const { d, stagger: gap } = letterTiming(l, count);
+  return stagger(units, l, d, gap);
 }
 /** Progresso de uma letra no tempo `tRel` (0..1) e os valores da animação. Puro: prévia e render. */
 export function letterFrame(anim, p, l = {}) {
@@ -110,14 +165,26 @@ export function wordTiming(l, count) {
   const stagger = hasNum(l.wordGap) ? Number(l.wordGap) : Math.max(0.05, Math.min(0.15, (total - d) / Math.max(1, count - 1)));
   return { d: +d.toFixed(3), stagger: +stagger.toFixed(4) };
 }
-/** Quando cada palavra entra: [line][word]{u, t, d}. Mesma conta na prévia e no render. Puro. */
+/** Duração e atraso de cada linha (usa os mesmos campos das palavras, wordDur/wordGap). */
+export function lineTiming(l, count) {
+  const dur = Math.max(0.2, Number(l.end) - Number(l.start) || 3);
+  const d = hasNum(l.wordDur) && Number(l.wordDur) > 0 ? Number(l.wordDur) : Math.min(0.6, dur * 0.35);
+  const total = Math.min(2, dur * 0.6);
+  const stagger = hasNum(l.wordGap) ? Number(l.wordGap) : Math.max(0.12, Math.min(0.3, (total - d) / Math.max(1, count - 1)));
+  return { d: +d.toFixed(3), stagger: +stagger.toFixed(4) };
+}
+/**
+ * Quando cada palavra (ou linha, nas animações "linhas-") entra: [line][unidade]{u, t, d}.
+ * Linha = uma unidade só com a linha inteira. Mesma conta na prévia e no render. Puro.
+ */
 export function wordPlan(l, lines) {
-  if (!WORD_ANIMS.includes(l?.animIn)) return null;
-  const units = lines.map((ln) => String(ln).split(/(\s+)/).filter(Boolean));
+  const byLine = LINE_ANIMS.includes(l?.animIn);
+  if (!byLine && !WORD_ANIMS.includes(l?.animIn)) return null;
+  // linha: o recuo do começo fica parado (como o espaço entre palavras) e o resto entra inteiro
+  const units = lines.map((ln) => (byLine ? (String(ln).trim() ? /^(\s*)([\s\S]*)$/.exec(String(ln)).slice(1).filter(Boolean) : []) : String(ln).split(/(\s+)/).filter(Boolean)));
   const count = units.flat().filter((u) => u.trim()).length || 1;
-  const { d, stagger } = wordTiming(l, count);
-  let k = 0;
-  return units.map((ws) => ws.map((u) => (u.trim() ? { u, t: +(k++ * stagger).toFixed(4), d } : { u, t: null, d })));
+  const { d, stagger: gap } = (byLine ? lineTiming : wordTiming)(l, count);
+  return stagger(units, l, d, gap);
 }
 /** Passos amostrados de uma animação por palavra (como letterSegments). Puro. */
 export function wordSegments(anim, d, steps = 10, l = {}) {
@@ -139,7 +206,7 @@ export function revealPlan(l, lines) {
   if (!REVEAL_ANIMS.includes(l?.animIn)) return null;
   const dur = Math.max(0.2, Number(l.end) - Number(l.start) || 3);
   const total = Math.min(2, dur * 0.6);
-  const units = lines.map((ln) => (l.animIn === 'words' ? String(ln).split(/(\s+)/).filter(Boolean) : [...String(ln)]));
+  const units = lines.map((ln) => (l.animIn === 'words' ? String(ln).split(/(\s+)/).filter(Boolean) : graphemes(ln)));
   const count = units.flat().filter((u) => u.trim()).length || 1;
   let k = 0;
   return units.map((us) => us.map((u) => ({ u, t: u.trim() ? +((k++ * total) / count).toFixed(3) : null })));
@@ -587,6 +654,8 @@ export function cleanTextLayers(raw, fonts = null, max = 30) {
       // animação por palavra: duração e atraso (distância e overshoot são os mesmos das letras)
       ...(hasNum(l.wordDur) ? { wordDur: num(l.wordDur, 0.15, 2, 0.5) } : {}),
       ...(hasNum(l.wordGap) ? { wordGap: num(l.wordGap, 0, 0.5, 0.1) } : {}),
+      // ordem do escalonamento das letras/palavras/linhas (padrão: do começo ao fim)
+      ...(Object.hasOwn(STAGGER_ORDERS, l.staggerOrder) && l.staggerOrder !== 'start' ? { staggerOrder: l.staggerOrder } : {}),
       // quadros-chave, movimento contínuo, duração da entrada/saída e grupo (shared/textMotion.js)
       ...cleanTextMotionFields(l),
     });

@@ -165,6 +165,11 @@ export const STYLE_BEATS = {
   premium: ['pm-count', 'pm-calendar', 'pm-stage', 'pm-search', 'pm-progress', 'pm-icon'],
   reel: ['re-dark', 're-light', 're-question', 're-list', 're-number'],
   vox: ['vx-stamp', 'vx-circle', 'vx-rings', 'vx-doc', 'vx-focus'],
+  // v1.148 — referências novas (Drive, dez/2026)
+  monocromo: ['mo-spot', 'mo-number', 'mo-select', 'mo-panels', 'mo-pair', 'mo-burst'],
+  neon: ['ne-icon', 'ne-orbit', 'ne-list', 'ne-chart', 'ne-orb'],
+  fantasma: ['fa-ghost', 'fa-object', 'fa-dark'],
+  retro: ['rt-title', 'rt-circle'],
 };
 const DARK_BEATS = new Set(['e-end', 'b-dark', 'c-float', 'c-embers', 'c-object', 'c-strip', 'c-big', 'mi-word', 'mi-count', 'mi-cta']);
 
@@ -197,6 +202,34 @@ function pickType(style, { i, n, prev, used, keys, concept, k, len, num, text = 
     const t = rot[k % rot.length];
     return t === prev ? rot[(k + 1) % rot.length] : t;
   }
+  if (style === 'monocromo') {
+    // holofote no gancho; número vira algarismo com a foto; urgência vira linhas de velocidade;
+    // objeto ganha o par (palavras em volta) ou os painéis fatiados; o resto, caixas de seleção
+    if (num && !used.has('mo-number')) return 'mo-number';
+    if (i === 0) return concept ? 'mo-spot' : 'mo-select';
+    if (concept && URGENT_RE.test(text) && prev !== 'mo-burst' && !used.has('mo-burst')) return 'mo-burst';
+    if (concept && prev !== 'mo-pair' && prev !== 'mo-panels') return k % 2 ? 'mo-panels' : 'mo-pair';
+    const rot = concept ? ['mo-spot', 'mo-select', 'mo-panels'] : ['mo-select', 'mo-spot'];
+    const t = rot[k % rot.length];
+    return t === prev ? rot[(k + 1) % rot.length] : t;
+  }
+  if (style === 'neon') {
+    // número → cartão com contador e velas; 3+ palavras fortes → lista de ícones; objeto → rede
+    if (num && prev !== 'ne-chart') return 'ne-chart';
+    if (i === 0) return len <= 5 ? 'ne-orb' : 'ne-icon';
+    if (keys.length >= 3 && !used.has('ne-list')) return 'ne-list';
+    if (concept && prev !== 'ne-orbit') return 'ne-orbit';
+    const rot = ['ne-icon', 'ne-orb', 'ne-orbit'];
+    const t = rot[k % rot.length];
+    return t === prev ? rot[(k + 1) % rot.length] : t;
+  }
+  if (style === 'fantasma') {
+    if (i === 0) return 'fa-ghost';
+    if (concept && prev !== 'fa-object' && !used.has(`obj:${concept.element}`)) return 'fa-object';
+    if (i % 3 === 2 && prev !== 'fa-dark') return 'fa-dark';
+    return prev === 'fa-ghost' ? (concept ? 'fa-object' : 'fa-dark') : 'fa-ghost';
+  }
+  if (style === 'retro') return concept && prev !== 'rt-circle' ? 'rt-circle' : prev === 'rt-title' && concept ? 'rt-circle' : 'rt-title';
   if (style === 'bloco') return ['bl-hit', 'bl-echo', 'bl-stripe', 'bl-slice'][i % 4];
   if (style === 'marca') {
     if (i === 0) return 'mk-intro';
@@ -254,6 +287,45 @@ function pickType(style, { i, n, prev, used, keys, concept, k, len, num, text = 
   return t;
 }
 
+// ─────────────── "Premium — todas as referências": um estilo por cena, escolhido pela fala ───────────────
+/** Estilos de cena desenhada que o Premium automático mistura (o Reel tem plano próprio). */
+export const MIX_STYLES = ['monocromo', 'neon', 'fantasma', 'colagem', 'premium', 'editorial', 'minimalista', 'vox', 'cinetico', 'azul', 'retro', 'bordo', 'cinema-escuro'];
+const ADVICE_RE = /\b(voc[eê] (precisa|deve|tem que)|disciplina|motiva\w*|vida|sonho\w*|desist\w*|acredit\w*|need|life|dream\w*|believe|discipline)\b/i;
+const ASK_RE = /\?|^(por que|porque|como|o que|qual|quando|why|how|what|when)\b/i;
+/**
+ * O estilo que mais combina com um trecho da fala (grupo de frases), entre todos os estilos
+ * tirados das referências: valor → contador/número com foto/gráfico; objetos → colagem, holofote,
+ * palavra-fantasma; lista → ícones neon/cards; bom × ruim → neon verde/vermelho; conselho →
+ * editorial claro; pergunta → VOX/cinético. Os usados nas cenas anteriores perdem pontos (o
+ * vídeo não repete o mesmo visual em seguida). Determinístico. Puro.
+ */
+export function mixStyleFor(chunks, recent = []) {
+  const text = chunks.map(txt).join(' ');
+  const nums = chunks.some((c) => c.some((w) => /\d/.test(clean(w))));
+  const found = chunks.flatMap((c) => conceptsIn(c));
+  const real = found.filter((x) => x.real).length;
+  const keysMax = Math.max(0, ...chunks.map((c) => keysOf(c).length));
+  const mood = phraseMood(text);
+  const sc = Object.fromEntries(MIX_STYLES.map((st) => [st, 1]));
+  const add = (st, v) => { sc[st] += v; };
+  for (const st of ['monocromo', 'neon', 'fantasma']) add(st, 0.6); // as referências mais novas
+  if (nums) {
+    add('monocromo', 2); add('neon', 2); add('colagem', 1);
+    if (moneyTarget(text) > 0 || dayTarget(text) > 0) add('premium', 5); // valor/dias falados: o contador é a cena
+  }
+  if (real) {
+    add('monocromo', 2); add('colagem', 2); add('fantasma', 1.5); add('vox', 1); add('retro', 1);
+    if (real >= 2) add('premium', 2);
+  } else if (found.length) { add('neon', 1.5); add('premium', 1); }
+  if (keysMax >= 3) { add('neon', 1.5); add('minimalista', 2); add('editorial', 1); }
+  if (mood !== 'neutro') add('neon', 1.5);
+  if (mood === 'neg') { add('retro', 1.2); add('cinema-escuro', 1); }
+  if (ADVICE_RE.test(text)) { add('fantasma', 3.5); add('bordo', 1); }
+  if (ASK_RE.test(text)) { add('vox', 1.2); add('cinetico', 1); }
+  recent.forEach((st, j) => { if (st in sc) sc[st] -= j === recent.length - 1 ? 6 : 2.5; });
+  return MIX_STYLES.reduce((a, st) => (sc[st] > sc[a] ? st : a), MIX_STYLES[0]);
+}
+
 /** Batidas de um destes estilos (uma por frase). */
 export function styleBeatsFor(style, chunks) {
   const out = [];
@@ -277,11 +349,13 @@ export function styleBeatsFor(style, chunks) {
       keys: keys.map((w) => tidy(clean(w))).slice(0, 4), element: concept?.real || concept?.element || null,
       objWord: concept ? tidy(clean(concept.word)) : null,
       ...(style === 'premium' ? { objs, icon: pmIconFor(found.map((x) => x.id), i), query: pmQuery(c) } : {}),
+      // ícone de traço dos estilos novos (neon, disco do monocromo, círculo da colagem retrô)
+      ...(['neon', 'monocromo', 'retro'].includes(style) ? { icon: pmIconFor(found.map((x) => x.id), i) } : {}),
     } });
     // ícones seguidos nunca iguais
     const cur = out[out.length - 1];
     const before = out[out.length - 2];
-    if (cur.type === 'pm-icon' && before?.type === 'pm-icon' && before.data.icon === cur.data.icon) {
+    if (cur.data.icon && before?.data?.icon === cur.data.icon && (cur.type === 'pm-icon' || style === 'neon')) {
       cur.data.icon = PM_ICONS[(PM_ICONS.indexOf(cur.data.icon) + 1) % PM_ICONS.length];
     }
   });
@@ -365,6 +439,36 @@ export function styleSfx(style, beats) {
       if (kw && kw.t - b.start > 0.25) add(kw.t, b.type === 're-number' ? 'bk-hit' : 'pr-hit', 0.4, 'palavra grande');
     } else if (style === 'premium') {
       premiumSfx(b, i, add);
+    } else if (style === 'monocromo') {
+      // ar na troca, varrida do holofote, número no lugar, clique da seleção, painéis, impacto
+      if (i) add(b.start, 'pr-air', 0.4, 'troca');
+      if (b.type === 'mo-spot') add(b.start + 0.15, 'cn-whoosh', 0.45, 'holofote');
+      if (b.type === 'mo-number') { add(b.start + 0.15, 'cn-impact', 0.45, 'número'); add(b.start + 0.8, 'cg-ding', 0.4, 'número no lugar'); }
+      if (b.type === 'mo-select' && kw) add(kw.t, 'cg-click', 0.5, 'seleção');
+      if (b.type === 'mo-panels') for (let j = 0; j < 3; j += 1) add(b.start + 0.15 + j * 0.12, 'bk-slice', 0.3, 'painel');
+      if (b.type === 'mo-pair') add(b.start + 0.1, 'cg-pop', 0.45, 'objeto');
+      if (b.type === 'mo-burst') add(b.start, 'bk-hit', 0.55, 'impacto');
+    } else if (style === 'neon') {
+      // brilho e tiques de vidro: ar na troca, pop do ícone, tique em cada item da lista, contagem
+      if (i) add(b.start, 'mi-air', 0.35, 'troca');
+      if (b.type === 'ne-icon' || b.type === 'ne-orbit') add(b.start + 0.05, 'mi-pop', 0.45, 'ícone');
+      if (b.type === 'ne-orb' && kw) add(kw.t, 'mi-shine', 0.45, 'palavra');
+      if (b.type === 'ne-list') (b.data.keys || []).slice(0, 4).forEach((kk, j) => {
+        const w = (b.words || []).find((x) => low(x.w) === low(kk));
+        add(w ? w.t - 0.05 : b.start + 0.2 + j * 0.4, 'mi-tick', 0.35, 'item');
+      });
+      if (b.type === 'ne-chart') {
+        add(b.start + 0.2, 'mi-rise', 0.4, 'gráfico');
+        if (firstNum(b.data.text)) add(b.start + 1.3, phraseMood(b.data.text) === 'neg' ? 'thud' : 'mi-ding', 0.45, 'valor');
+      }
+    } else if (style === 'fantasma') {
+      if (i) add(b.start, b.type === 'fa-dark' ? 'whoosh' : 'pr-air', 0.4, 'troca');
+      if (kw && kw.t - b.start > 0.2) add(kw.t, 'pr-hit', 0.35, 'palavra');
+      if (b.type === 'fa-object') add(b.start + 0.1, 'swoosh', 0.35, 'objeto');
+    } else if (style === 'retro') {
+      if (i) add(b.start, 'swoosh', 0.4, 'papel');
+      add(b.start + 0.12, 'cg-pen', 0.35, 'rabisco');
+      if (kw) add(kw.t, 'thud', 0.45, 'letreiro');
     } else if (style === 'azul') {
       // destaque azul: tique ao surgir a palavra-chave, traço do sublinhado, sino no selo, sinal final
       if (b.type === 'az-hero' && kw) { add(kw.t, 'az-pop', 0.5, 'destaque'); add(kw.t + 0.12, 'az-stroke', 0.35, 'sublinhado'); }
@@ -1407,7 +1511,12 @@ const MI_DRAW = {
 // cada cena (claro, verde, laranja, escuro, gradiente), como nas referências.
 const CN_BG = ['#F2F1EE', '#E8F0E8', '#FFF4E8', '#111114', '#E8EEF5'];
 const CN_CAM = { 'cn-type': 'push', 'cn-slide': 'whip', 'cn-rise': 'shake', 'cn-box': 'pull', 'cn-stripe': 'drift', 'bl-hit': 'pull', 'bl-echo': 'push', 'bl-stripe': 'shake', 'bl-slice': 'whip', 'mk-intro': 'push', 'mk-card': 'drift', 'mk-bars': 'pull', 'mk-logo': 'shake', 'cg-letter': 'push', 'cg-select': 'drift', 'cg-circle': 'pull', 'cg-number': 'push', 'cg-pair': 'push', 'cg-mark': 'drift', 'pm-count': 'push', 'pm-calendar': 'push', 'pm-stage': 'still', 'pm-search': 'drift', 'pm-progress': 'still', 'pm-icon': 'pull', 're-dark': 'push', 're-light': 'push', 're-question': 'push', 're-list': 'drift', 're-number': 'push' };
-const CAM_STYLES = new Set(['cinetico', 'bloco', 'marca', 'colagem', 'premium', 'reel']);
+const CAM_STYLES = new Set(['cinetico', 'bloco', 'marca', 'colagem', 'premium', 'reel', 'monocromo', 'neon', 'fantasma', 'retro']);
+Object.assign(CN_CAM, {
+  'mo-spot': 'push', 'mo-number': 'push', 'mo-select': 'drift', 'mo-panels': 'pull', 'mo-pair': 'push', 'mo-burst': 'shake',
+  'ne-icon': 'push', 'ne-orbit': 'drift', 'ne-list': 'drift', 'ne-chart': 'still', 'ne-orb': 'drift',
+  'fa-ghost': 'drift', 'fa-object': 'push', 'fa-dark': 'push', 'rt-title': 'push', 'rt-circle': 'drift',
+});
 const cnDark = (bg) => bg === '#111114';
 const cnInk = (bg) => (cnDark(bg) ? '#FFFFFF' : '#111111');
 
@@ -3525,4 +3634,806 @@ const VX_DRAW = {
   },
 };
 
-const DRAW = { editorial: ED_DRAW, bordo: BO_DRAW, 'cinema-escuro': CI_DRAW, minimalista: MI_DRAW, cinetico: CN_DRAW, bloco: BLO_DRAW, marca: MRC_DRAW, rolagem: RLG_DRAW, azul: AZ_DRAW, colagem: CG_DRAW, premium: PM_DRAW, reel: RE_DRAW, vox: VX_DRAW };
+// ─────────────── v1.148: estilos das referências novas (pasta do Drive, dez/2026) ───────────────
+// monocromo (Porsche/cérebro): cinza claro com vinheta, estrelas pretas de 4 pontas nos cantos,
+//   traço curvo, holofote que varre até o disco com o objeto, número gigante com a foto DENTRO
+//   dos algarismos, caixas de seleção tracejadas com alças, painéis fatiados e linhas de velocidade.
+// neon (ícones de vidro, trading, branding verde × vermelho, roxo): fundo quase preto com brilho de
+//   cor pelo SENTIDO da frase (verde = bom, vermelho = ruim, roxo = neutro), ícone no círculo de
+//   vidro, rede de nós em órbita, lista de ícones ligados por uma curva, cartão com gráfico de velas
+//   e contador, esfera que brilha com círculos vazados.
+// fantasma (bege "You don't need motivation"): luz de janela em faixas diagonais, palavra gigante
+//   desfocada atrás, serifa fina + sans pesada, ✦✦✦, recorte do objeto e cena escura com anel.
+// retro (colagem vermelha): vinho com vinheta e retícula, recorte P&B em retícula com papel rasgado,
+//   rabiscos vermelhos (X e ?), letreiro em serifa caixa alta e etiqueta circulada com seta.
+
+const NEG_RE = /\b(n[aã]o|nunca|jamais|perd\w*|erro\w*|err\w+|ruim|pior\w*|ca[ií]\w*|queda|medo|problema\w*|fracass\w*|d[ií]vida\w*|risco\w*|mata\w*|morr\w*|dor|triste\w*|bad|lose|lost|never|fail\w*|down|drop\w*|fear|wrong|worse|harm\w*|problem\w*|mistake\w*)\b/i;
+const POS_RE = /\b(ganh\w*|cresc\w*|sobe|subi\w*|melhor\w*|lucro\w*|sucesso|vend\w*|resultado\w*|conquist\w*|aument\w*|f[aá]cil|livre|feliz|amor|win\w*|grow\w*|up|best|better|profit\w*|success\w*|good|great|love|free)\b/i;
+/** Sentido da frase: 'pos' (verde), 'neg' (vermelho) ou 'neutro'. A negação ganha. Puro. */
+export function phraseMood(text) {
+  const s = String(text || '');
+  if (NEG_RE.test(s)) return 'neg';
+  if (POS_RE.test(s)) return 'pos';
+  return 'neutro';
+}
+const URGENT_RE = /\b(r[aá]pid\w*|corr\w*|tempo|agora|urgente|pressa|j[aá]|hoje|imediat\w*|fast|run\w*|now|time|today|hurry)\b/i;
+/** Primeiro número da frase como aparece ("75", "1.000", "30%"), ou null. */
+const firstNum = (text) => (String(text || '').match(/\d[\d.,]*%?/) || [null])[0];
+
+// ── monocromo ──
+const MO = { ink: '#151515', grey: '#6E6E6E', light: '#F2F2F2' };
+function moBg(ctx, lt, bi) {
+  ctx.save();
+  setFilter(ctx);
+  const g = ctx.createRadialGradient(540, 820, 60, 540, 960, 1300);
+  g.addColorStop(0, '#F5F5F5');
+  g.addColorStop(0.55, '#E1E1E1');
+  g.addColorStop(1, '#9E9E9E');
+  ctx.fillStyle = g;
+  ctx.fillRect(-200, -200, BW + 400, BH + 400);
+  // traço curvo que se desenha devagar (o "swoosh" das referências)
+  const up = bi % 2 ? -880 : 0;
+  const d = outCubic(prog(lt, 0.1, 1.3));
+  const L = 1900;
+  ctx.strokeStyle = 'rgba(25,25,25,0.5)';
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'round';
+  ctx.setLineDash([L, L]);
+  ctx.lineDashOffset = L * (1 - d);
+  ctx.beginPath();
+  ctx.moveTo(-60, 1760 + up);
+  ctx.bezierCurveTo(320, 1480 + up, 720, 1840 + up, 1160, 1390 + up);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // estrelas pretas de 4 pontas nos cantos, entrando girando
+  const e = clamp(outBack(prog(lt, 0, 0.6)), 0, 1.2);
+  ctx.fillStyle = MO.ink;
+  const corners = bi % 2 ? [[1010, 70, 230], [70, 1850, 250]] : [[70, 80, 230], [1010, 1850, 250]];
+  corners.forEach(([x, y, s], j) => { starPath(ctx, x, y, s * Math.max(0, e), (1 - e) * -1.2 + lt * 0.05 * (j ? -1 : 1), 0.09); ctx.fill(); });
+  ctx.restore();
+}
+/** Linhas de velocidade de quadrinho convergindo para (cx, cy) — o "zoom de impacto". */
+function speedLines(ctx, cx, cy, r0, a, seed = 1, color = MO.ink) {
+  if (a <= 0) return;
+  ctx.save();
+  setFilter(ctx);
+  ctx.globalAlpha *= a;
+  ctx.fillStyle = color;
+  const n = 90;
+  for (let i = 0; i < n; i += 1) {
+    const ang = (i / n) * Math.PI * 2 + rnd(i * 3 + seed) * 0.05;
+    const len = 380 + rnd(i + seed * 7) * 900;
+    const w = 0.006 + rnd(i * 5 + seed) * 0.012;
+    const r1 = r0 + rnd(i * 11 + seed) * 220;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+    ctx.lineTo(cx + Math.cos(ang - w) * (r1 + len), cy + Math.sin(ang - w) * (r1 + len));
+    ctx.lineTo(cx + Math.cos(ang + w) * (r1 + len), cy + Math.sin(ang + w) * (r1 + len));
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+/** Disco cinza com o objeto em P&B (ou o ícone, sem objeto). */
+function moDisc(ctx, env, b, x, y, r, lt) {
+  ctx.save();
+  setFilter(ctx);
+  ctx.shadowColor = 'rgba(0,0,0,0.28)';
+  ctx.shadowBlur = 50;
+  ctx.shadowOffsetY = 26;
+  const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.4, r * 0.1, x, y, r);
+  g.addColorStop(0, '#D6D6D6');
+  g.addColorStop(1, '#9A9A9A');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  if (b.data.element) objectImg(ctx, env, b.data.element, x, y, r * 1.5, { filter: GRAY, shadow: 'rgba(0,0,0,0.35)' });
+  else {
+    ctx.save();
+    setFilter(ctx);
+    ctx.translate(x, y);
+    ctx.scale(r / 70, r / 70);
+    pmIcon(ctx, PM_ICONS.includes(b.data.icon) ? b.data.icon : 'bulb', lt);
+    ctx.restore();
+  }
+}
+const MO_DRAW = {
+  // holofote: o feixe escuro varre até o disco com o objeto; a frase aparece dentro do feixe
+  'mo-spot'(ctx, b, lt, env, bi) {
+    moBg(ctx, lt, bi);
+    const e = outCubic(prog(lt, 0, 0.9));
+    const dx = 540;
+    const dy = lerp(760, 1330, e);
+    const r = lerp(200, 270, e);
+    const ang = lerp(-0.75, 0, outCubic(prog(lt, 0.15, 0.9)));
+    ctx.save();
+    setFilter(ctx);
+    ctx.translate(dx, dy);
+    ctx.rotate(ang);
+    ctx.fillStyle = '#2E2E2E';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.96, 0);
+    ctx.lineTo(-380, -dy - 200);
+    ctx.lineTo(380, -dy - 200);
+    ctx.lineTo(r * 0.96, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    moDisc(ctx, env, b, dx, dy, r, lt);
+    const [pre, key, post] = splitAtKey(b);
+    const a = clamp(prog(lt, 0.55, 0.3));
+    ctx.save();
+    ctx.globalAlpha = a;
+    if (pre.length) line(ctx, pre.slice(-5), lt, { x: 540, y: 520, size: 62, font: FI7, color: '#EDEDED', maxW: 520 });
+    if (key.length) fxLine(ctx, key, lt, { y: 660, size: 118, font: FI9, color: '#FFFFFF', fx: 'rise', stagger: 0.03, maxW: 560 });
+    // o resto em até duas linhas curtas (cabem dentro do feixe)
+    const p2 = post.slice(0, 6);
+    const cut = Math.ceil(p2.length / 2);
+    [p2.slice(0, cut), p2.slice(cut)].forEach((pp, j) => { if (pp.length) line(ctx, pp, lt, { x: 540, y: 770 + j * 66, size: 56, font: FI7, color: '#CFCFCF', maxW: 470 }); });
+    ctx.restore();
+  },
+  // número gigante com a foto dentro dos algarismos; rótulo pequeno em cima, resto embaixo à direita
+  'mo-number'(ctx, b, lt, env, bi) {
+    moBg(ctx, lt, bi);
+    const num = firstNum(b.data.text) || String(b.data.number || 1);
+    const words = beatWords(b).filter((w) => !/\d/.test(w.text));
+    const ki = Math.max(0, words.findIndex((w) => low(w.text) === low(b.data.keyword)));
+    const before = words.slice(0, Math.min(ki, 4));
+    const after = words.slice(Math.min(ki, 4));
+    barcode(ctx, 330, 330, 240, 60, clamp(prog(lt, 0.1, 0.3)));
+    if (before.length) line(ctx, before, lt, { x: 150, y: 520, size: 70, font: FI7, color: MO.ink, align: 'left', maxW: 760 });
+    const e = outCubic(prog(lt, 0.15, 0.7));
+    let size = 760;
+    const w0 = measure(ctx, num, size, FI9, -0.04);
+    if (w0 > 960) size *= 960 / w0;
+    const w = measure(ctx, num, size, FI9, -0.04);
+    const x0 = 540 - w / 2;
+    const yb = 1000 + size * 0.36;
+    ctx.save();
+    setFilter(ctx, (1 - e) * 14);
+    ctx.globalAlpha = e;
+    ctx.font = `${size}px "${FI9}"`;
+    ctx.letterSpacing = `${-0.04 * size}px`;
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    const img = b.data.element ? env.image?.(b.data.element) : null;
+    const lift = (1 - e) * 120;
+    if (img && ctx.createPattern) {
+      // a foto preenche os algarismos (padrão de preenchimento), com o empurrão lento da câmera
+      const pat = ctx.createPattern(img, 'no-repeat');
+      const s = (w * 1.15) / Math.max(1, img.width || 1);
+      const zoom = 1 + lt * 0.03;
+      if (pat?.setTransform && typeof DOMMatrix !== 'undefined') {
+        pat.setTransform(new DOMMatrix([s * zoom, 0, 0, s * zoom, x0 - w * 0.075, yb - size * 0.78 + lift - (img.height * s * zoom - size * 0.75) / 2]));
+        ctx.fillStyle = '#2A2A2A';
+        ctx.fillText(num, x0, yb + lift);
+        ctx.filter = GRAY;
+        ctx.fillStyle = pat;
+      } else ctx.fillStyle = '#2A2A2A';
+    } else {
+      const g = ctx.createLinearGradient(0, yb - size * 0.75, 0, yb);
+      g.addColorStop(0, '#5A5A5A');
+      g.addColorStop(1, '#0E0E0E');
+      ctx.fillStyle = g;
+    }
+    ctx.shadowColor = 'rgba(0,0,0,0.3)';
+    ctx.shadowBlur = 40;
+    ctx.shadowOffsetY = 20;
+    ctx.fillText(num, x0, yb + lift);
+    ctx.restore();
+    ctx.letterSpacing = '0px';
+    if (after.length) line(ctx, after.slice(0, 5), lt, { x: 930, y: yb + 120, size: 74, font: FI7, color: MO.ink, align: 'right', maxW: 760 });
+  },
+  // a frase em duas caixas de seleção tracejadas com alças, serifa itálica, uma depois da outra
+  'mo-select'(ctx, b, lt, env, bi) {
+    moBg(ctx, lt, bi);
+    const ws = beatWords(b);
+    const half = Math.ceil(ws.length / 2);
+    const parts = ws.length > 3 ? [ws.slice(0, half), ws.slice(half)] : [ws];
+    parts.forEach((p, j) => {
+      const y = parts.length > 1 ? 820 + j * 330 : 960;
+      const a = outCubic(prog(lt, (p[0]?.at || 0) - 0.05, 0.35));
+      const r = line(ctx, p, lt, { x: 540, y, size: 92, font: FGI, color: MO.ink, maxW: 760, ls: 0, blurIn: 8, rise: 10 });
+      edSelectBox(ctx, 540, y, Math.max(200, r.w), r.size * 1.05, lt, a);
+    });
+  },
+  // painéis altos fatiados (a foto dividida em 3 tiras que sobem em sequência) e o título pesado
+  'mo-panels'(ctx, b, lt, env, bi) {
+    moBg(ctx, lt, bi);
+    const [pre, key, post] = splitAtKey(b);
+    const top = [...pre, ...key];
+    if (top.length) line(ctx, top.slice(-4), lt, { x: 110, y: 470, size: 96, font: FI9, color: MO.ink, align: 'left', maxW: 640 });
+    const img = b.data.element ? env.image?.(b.data.element) : null;
+    for (let j = 0; j < 3; j += 1) {
+      const e = outCubic(prog(lt, 0.15 + j * 0.12, 0.55));
+      const x = 120 + j * 290;
+      const y = 560 + (1 - e) * 500 + j * 30;
+      const w = 260;
+      const h = 760;
+      ctx.save();
+      setFilter(ctx, (1 - e) * 10);
+      ctx.globalAlpha = e;
+      ctx.shadowColor = 'rgba(0,0,0,0.3)';
+      ctx.shadowBlur = 40;
+      ctx.shadowOffsetY = 24;
+      ctx.fillStyle = '#3A3A3A';
+      roundRectPath(ctx, x, y, w, h, 18);
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.clip();
+      const g = ctx.createLinearGradient(x, y, x + w, y + h);
+      g.addColorStop(0, '#7A7A7A');
+      g.addColorStop(1, '#1C1C1C');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y, w, h);
+      if (img) {
+        // a mesma foto, cada tira mostra a sua parte (deslocada um pouco: "fatiada")
+        const S = 1100;
+        ctx.filter = GRAY;
+        ctx.drawImage(img, 540 - S / 2 - 30 + j * 25 + lt * 8, 1010 - S / 2, S, S);
+      }
+      ctx.restore();
+    }
+    if (post.length) line(ctx, post.slice(0, 6), lt, { x: 540, y: 1480, size: 78, font: FGI, color: MO.ink, maxW: 900, ls: 0 });
+    barcode(ctx, 420, 1590, 240, 56, clamp(prog(lt, 0.6, 0.3)));
+  },
+  // objeto no meio com as palavras em volta (esquerda, direita, embaixo em serifa)
+  'mo-pair'(ctx, b, lt, env, bi) {
+    moBg(ctx, lt, bi);
+    const ws = beatWords(b);
+    const e = clamp(outBack(prog(lt, 0.05, 0.6)), 0, 1.2);
+    // elipse no chão e o objeto
+    ctx.save();
+    setFilter(ctx);
+    ctx.strokeStyle = 'rgba(20,20,20,0.45)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.ellipse(540, 1170, 420 * e, 120 * e, -0.08, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    if (b.data.element) objectImg(ctx, env, b.data.element, 540, 960 + (1 - e) * 80, 620 * e, { filter: GRAY });
+    else moDisc(ctx, env, b, 540, 960, 230 * e, lt);
+    const n = ws.length;
+    const a = ws.slice(0, Math.max(1, Math.floor(n / 3)));
+    const m = ws.slice(a.length, Math.max(a.length + 1, Math.floor((2 * n) / 3)));
+    const z = ws.slice(a.length + m.length);
+    line(ctx, a, lt, { x: 540, y: 520, size: 92, font: FI9, color: MO.ink, maxW: 900 });
+    if (m.length) {
+      line(ctx, m.slice(0, 1), lt, { x: 210, y: 990, size: 84, font: FI7, color: MO.ink, maxW: 300, slide: -60 });
+      if (m.length > 1) line(ctx, m.slice(1, 3), lt, { x: 870, y: 990, size: 84, font: FGI, color: MO.ink, maxW: 320, ls: 0, slide: 60 });
+    }
+    if (z.length) line(ctx, z.slice(0, 6), lt, { x: 540, y: 1420, size: 80, font: FGI, color: MO.ink, maxW: 900, ls: 0 });
+  },
+  // linhas de velocidade convergindo no objeto (urgência: "rápido", "tempo", "agora")
+  'mo-burst'(ctx, b, lt, env, bi) {
+    moBg(ctx, lt, bi);
+    const e = outCubic(prog(lt, 0, 0.35));
+    const pulse = 1 + Math.sin(lt * 9) * 0.015;
+    speedLines(ctx, 540, 900, 430 - e * 90, e * 0.92, bi + 1);
+    if (b.data.element) objectImg(ctx, env, b.data.element, 540, 900, 640 * pulse * (0.7 + 0.3 * e), { filter: GRAY });
+    else moDisc(ctx, env, b, 540, 900, 250 * pulse, lt);
+    const [pre, key, post] = splitAtKey(b);
+    // fundo claro atrás do texto (as linhas não atrapalham a leitura)
+    ctx.save();
+    setFilter(ctx);
+    const pg = ctx.createLinearGradient(0, 1260, 0, 1700);
+    pg.addColorStop(0, 'rgba(232,232,232,0)');
+    pg.addColorStop(0.25, 'rgba(232,232,232,0.94)');
+    pg.addColorStop(0.8, 'rgba(232,232,232,0.94)');
+    pg.addColorStop(1, 'rgba(232,232,232,0)');
+    ctx.fillStyle = pg;
+    ctx.fillRect(-200, 1260, BW + 400, 440);
+    ctx.restore();
+    if (key.length) fxLine(ctx, key.map((k2) => ({ ...k2, text: k2.text.toUpperCase() })), lt, { y: 1440, size: 150, font: FI9, color: MO.ink, fx: 'pop', stagger: 0.02, maxW: 940 });
+    const rest = [...pre, ...post];
+    if (rest.length) line(ctx, rest.slice(0, 8), lt, { x: 540, y: 1560, size: 56, font: FI7, color: '#2B2B2B', maxW: 900 });
+  },
+};
+
+// ── neon ──
+const NE_COL = { pos: ['#22E07A', '#0B3D22'], neg: ['#FF3B4E', '#45070F'], neutro: ['#8B5CF6', '#1E0F45'] };
+function neBg(ctx, lt, mood, bi) {
+  const [c, deep] = NE_COL[mood] || NE_COL.neutro;
+  ctx.save();
+  setFilter(ctx);
+  ctx.fillStyle = '#05050A';
+  ctx.fillRect(-200, -200, BW + 400, BH + 400);
+  // brilho de cor que respira num canto (troca de lado a cada frase)
+  const cx = bi % 2 ? 980 : 100;
+  const cy = bi % 2 ? 180 : 1750;
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, 1200 + Math.sin(lt * 1.6) * 60);
+  g.addColorStop(0, `${c}AA`);
+  g.addColorStop(0.35, `${deep}88`);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(-200, -200, BW + 400, BH + 400);
+  // grade bem fraca
+  ctx.strokeStyle = 'rgba(255,255,255,0.035)';
+  ctx.lineWidth = 1;
+  for (let x = 90; x < BW; x += 90) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, BH); ctx.stroke(); }
+  for (let y = 90; y < BH; y += 90) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(BW, y); ctx.stroke(); }
+  ctx.restore();
+}
+/** Círculo de vidro com borda de neon e o ícone de traço dentro. */
+function neGlassIcon(ctx, x, y, r, kind, color, lt, a = 1) {
+  if (a <= 0 || r <= 1) return;
+  ctx.save();
+  setFilter(ctx);
+  ctx.globalAlpha *= a;
+  const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.4, r * 0.1, x, y, r);
+  g.addColorStop(0, `${color}55`);
+  g.addColorStop(1, `${color}18`);
+  ctx.fillStyle = g;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 60;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = Math.max(3, r * 0.05);
+  ctx.strokeStyle = color;
+  ctx.stroke();
+  ctx.translate(x, y);
+  ctx.scale(r / 62, r / 62);
+  ctx.shadowBlur = 18;
+  ctx.shadowColor = '#FFFFFF';
+  pmIcon(ctx, kind, lt);
+  ctx.restore();
+}
+const neIcon = (b, j = 0) => (PM_ICONS.includes(b.data.icon) ? PM_ICONS[(PM_ICONS.indexOf(b.data.icon) + j) % PM_ICONS.length] : PM_ICONS[j % PM_ICONS.length]);
+/** Texto pequeno embaixo (como a legenda das referências neon). */
+function neCaption(ctx, b, lt, y = 1500, color = '#FFFFFF') {
+  const [pre, key, post] = splitAtKey(b);
+  line(ctx, [...pre, ...key, ...post].slice(0, 9), lt, { x: 540, y, size: 54, font: FI7, color: (it) => (low(it.text) === low(b.data.keyword) ? color : 'rgba(255,255,255,0.9)'), maxW: 900, blurIn: 10, rise: 10 });
+}
+const NE_DRAW = {
+  // ícone no círculo de vidro com borda de neon, entrando com molinha; frase pequena embaixo
+  'ne-icon'(ctx, b, lt, env, bi) {
+    const mood = phraseMood(b.data.text);
+    const [c] = NE_COL[mood];
+    neBg(ctx, lt, mood, bi);
+    const e = clamp(outBack(prog(lt, 0, 0.55)), 0, 1.15);
+    neGlassIcon(ctx, 540, 880, 230 * e, neIcon(b), c, lt, clamp(e));
+    // anel que se expande (pulso)
+    const p = (lt % 1.6) / 1.6;
+    ctx.save();
+    setFilter(ctx);
+    ctx.globalAlpha = (1 - p) * 0.5 * clamp(e);
+    ctx.strokeStyle = c;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(540, 880, 240 + p * 220, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    neCaption(ctx, b, lt, 1330, c);
+  },
+  // rede: nó central e satélites em órbita ligados por linhas (entram um a um)
+  'ne-orbit'(ctx, b, lt, env, bi) {
+    const mood = phraseMood(b.data.text);
+    const [c] = NE_COL[mood];
+    neBg(ctx, lt, mood, bi);
+    const n = 5;
+    const rot = lt * 0.25;
+    for (let j = 0; j < n; j += 1) {
+      const e = outCubic(prog(lt, 0.25 + j * 0.12, 0.45));
+      if (e <= 0) continue;
+      const ang = rot + (j / n) * Math.PI * 2 - Math.PI / 2;
+      const rr = 330 + (j % 2) * 70;
+      const x = 540 + Math.cos(ang) * rr * e;
+      const y = 880 + Math.sin(ang) * rr * e * 0.82;
+      ctx.save();
+      setFilter(ctx);
+      ctx.globalAlpha = e * 0.7;
+      ctx.strokeStyle = c;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 10]);
+      ctx.lineDashOffset = -lt * 30;
+      ctx.beginPath();
+      ctx.moveTo(540, 880);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.restore();
+      neGlassIcon(ctx, x, y, 62 * e, neIcon(b, j + 1), c, lt, e);
+    }
+    const e0 = clamp(outBack(prog(lt, 0, 0.5)), 0, 1.15);
+    neGlassIcon(ctx, 540, 880, 150 * e0, neIcon(b), c, lt, clamp(e0));
+    neCaption(ctx, b, lt, 1420, c);
+  },
+  // lista: ícone + palavra em caixa alta, uma embaixo da outra, ligadas por uma curva que se desenha
+  'ne-list'(ctx, b, lt, env, bi) {
+    const mood = phraseMood(b.data.text);
+    const [c] = NE_COL[mood];
+    neBg(ctx, lt, mood, bi);
+    const keys = (b.data.keys || []).slice(0, 4);
+    const items = keys.length ? keys : [b.data.keyword];
+    const ws = b.words || [];
+    const n = items.length;
+    const y0 = 960 - ((n - 1) * 300) / 2;
+    // curva que liga os itens
+    const d = outCubic(prog(lt, 0.1, 1.2));
+    const L = 2600;
+    ctx.save();
+    setFilter(ctx);
+    ctx.strokeStyle = c;
+    ctx.lineWidth = 4;
+    ctx.shadowColor = c;
+    ctx.shadowBlur = 20;
+    ctx.setLineDash([L, L]);
+    ctx.lineDashOffset = L * (1 - d);
+    ctx.beginPath();
+    ctx.moveTo(880, y0 - 260);
+    ctx.bezierCurveTo(1100, y0 + 200, 100, y0 + (n - 1) * 150, 320, y0 + (n - 1) * 300 + 260);
+    ctx.stroke();
+    ctx.restore();
+    items.forEach((k2, j) => {
+      const w = ws.find((x) => low(x.w) === low(k2));
+      const at = w ? Math.max(0, Number(w.t) - b.start) : 0.2 + j * 0.4;
+      const e = clamp(outBack(prog(lt, at - 0.1, 0.45)), 0, 1.15);
+      const y = y0 + j * 300;
+      neGlassIcon(ctx, 540, y - 60, 70 * e, neIcon(b, j), c, lt, clamp(e));
+      fxLine(ctx, [{ text: String(k2).toUpperCase(), at }], lt, { y: y + 70, size: 64, font: FI9, color: '#FFFFFF', fx: 'rise', stagger: 0.025, maxW: 760, ls: 0.06 });
+    });
+  },
+  // cartão de vidro com borda de neon: título, contador e gráfico de velas (sobe se bom, cai se ruim)
+  'ne-chart'(ctx, b, lt, env, bi) {
+    const mood = phraseMood(b.data.text);
+    const [c] = NE_COL[mood];
+    neBg(ctx, lt, mood, bi);
+    const e = outCubic(prog(lt, 0, 0.5));
+    const x = 110;
+    const y = 560 + (1 - e) * 160;
+    const w = 860;
+    const h = 760;
+    ctx.save();
+    setFilter(ctx, (1 - e) * 12);
+    ctx.globalAlpha = e;
+    // cartões de trás (pilha)
+    for (let j = 2; j >= 1; j -= 1) {
+      ctx.strokeStyle = `${c}${j === 2 ? '33' : '66'}`;
+      ctx.lineWidth = 3;
+      roundRectPath(ctx, x + j * 26, y - j * 34, w - j * 52, h, 30);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(10,10,18,0.92)';
+    ctx.shadowColor = c;
+    ctx.shadowBlur = 40;
+    roundRectPath(ctx, x, y, w, h, 30);
+    ctx.fill();
+    ctx.strokeStyle = c;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.restore();
+    // título e contador
+    const kw = String(b.data.keyword || '').toUpperCase();
+    ctx.save();
+    setFilter(ctx);
+    ctx.globalAlpha = e;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `64px "${FI9}"`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    let ts = 64;
+    while (ts > 30 && measure(ctx, kw, ts, FI9, 0) > w - 120) ts -= 4;
+    ctx.font = `${ts}px "${FI9}"`;
+    ctx.fillText(kw, x + 60, y + 110);
+    const num = firstNum(b.data.text);
+    if (num) {
+      const target = Number(String(num).replace(/[^\d]/g, '')) || 0;
+      const v = Math.round(target * outCubic(prog(lt, 0.2, 1.1)));
+      ctx.font = `92px "${FI9}"`;
+      ctx.fillStyle = c;
+      ctx.shadowColor = c;
+      ctx.shadowBlur = 24;
+      ctx.fillText(`${pmFmt(v)}${/%$/.test(num) ? '%' : ''}`, x + 60, y + 230);
+    }
+    ctx.restore();
+    // velas
+    const n = 22;
+    const base = y + h - 120;
+    const top = y + (num ? 290 : 190);
+    const span = base - top;
+    const show = outCubic(prog(lt, 0.25, 1.4)) * n;
+    const dir = mood === 'neg' ? -1 : 1;
+    let v = 0.5;
+    ctx.save();
+    setFilter(ctx);
+    for (let j = 0; j < n; j += 1) {
+      const step = (rnd(j * 3 + bi) - 0.45) * 0.24 + dir * 0.035;
+      const o = v;
+      v = clamp(v + step, 0.05, 0.95);
+      if (j >= show) break;
+      const up = v >= o;
+      const cx = x + 70 + (j / (n - 1)) * (w - 140);
+      const yo = base - o * span;
+      const yc = base - v * span;
+      ctx.strokeStyle = up ? '#22E07A' : '#FF3B4E';
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(cx, Math.min(yo, yc) - 18 - rnd(j) * 20);
+      ctx.lineTo(cx, Math.max(yo, yc) + 18 + rnd(j + 9) * 20);
+      ctx.stroke();
+      ctx.fillRect(cx - 11, Math.min(yo, yc), 22, Math.max(4, Math.abs(yc - yo)));
+    }
+    // linha tracejada do nível
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.setLineDash([10, 10]);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x + 50, base - 0.5 * span);
+    ctx.lineTo(x + w - 50, base - 0.5 * span);
+    ctx.stroke();
+    ctx.restore();
+    const rest = beatWords(b).filter((it) => !/\d/.test(it.text));
+    if (rest.length) line(ctx, rest.slice(0, 8), lt, { x: 540, y: y + h + 110, size: 50, font: FI7, color: 'rgba(255,255,255,0.88)', maxW: 900 });
+  },
+  // minimalista: esfera que brilha e anda, círculos vazados flutuando, a frase com a palavra em negrito
+  'ne-orb'(ctx, b, lt, env, bi) {
+    const mood = phraseMood(b.data.text);
+    const c = mood === 'neutro' ? '#FF5FA8' : NE_COL[mood][0];
+    ctx.save();
+    setFilter(ctx);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(-200, -200, BW + 400, BH + 400);
+    for (let j = 0; j < 7; j += 1) {
+      const e = outCubic(prog(lt, j * 0.08, 0.6));
+      const x = 540 + Math.cos(j * 2.4 + lt * 0.3) * (250 + rnd(j) * 300);
+      const y = 600 + Math.sin(j * 1.7 + lt * 0.25) * (130 + rnd(j + 4) * 110);
+      ctx.globalAlpha = e * 0.55;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, 24 + rnd(j + 2) * 40, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    const e = outCubic(prog(lt, 0.1, 0.8));
+    const ox = lerp(760, 560, e);
+    const oy = lerp(520, 640, e);
+    const R = 46 + e * 50;
+    ctx.globalAlpha = 1;
+    const g = ctx.createRadialGradient(ox, oy, 0, ox, oy, R * 6);
+    g.addColorStop(0, `${c}AA`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(ox - R * 6, oy - R * 6, R * 12, R * 12);
+    const g2 = ctx.createRadialGradient(ox - R * 0.3, oy - R * 0.3, 0, ox, oy, R);
+    g2.addColorStop(0, '#FFFFFF');
+    g2.addColorStop(1, c);
+    ctx.fillStyle = g2;
+    ctx.beginPath();
+    ctx.arc(ox, oy, R, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    const items = beatWords(b).slice(0, 9);
+    const kw = items.find((it) => low(it.text) === low(b.data.keyword));
+    const rest = items.filter((it) => it !== kw);
+    if (rest.length) line(ctx, rest, lt, { x: 540, y: 1010, size: 76, font: FI7, color: '#FFFFFF', maxW: 900 });
+    if (kw) fxLine(ctx, [kw], lt, { y: rest.length ? 1140 : 1040, size: 120, font: FI9, color: '#FFFFFF', fx: 'pop', stagger: 0.02, maxW: 900 });
+  },
+};
+
+// ── fantasma (editorial claro) ──
+function faBg(ctx, lt, b, dark = false) {
+  ctx.save();
+  setFilter(ctx);
+  ctx.fillStyle = dark ? '#121010' : '#ECE8E1';
+  ctx.fillRect(-200, -200, BW + 400, BH + 400);
+  // luz de janela: faixas diagonais macias que andam devagar
+  ctx.translate(540, 960);
+  ctx.rotate(-0.62);
+  for (let j = -4; j <= 4; j += 1) {
+    const x = j * 330 + ((lt * 18) % 330);
+    const g = ctx.createLinearGradient(x - 90, 0, x + 90, 0);
+    const c = dark ? 'rgba(255,255,255,' : 'rgba(60,50,40,';
+    g.addColorStop(0, `${c}0)`);
+    g.addColorStop(0.5, `${c}${dark ? 0.05 : 0.13})`);
+    g.addColorStop(1, `${c}0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - 90, -1600, 180, 3200);
+  }
+  ctx.restore();
+  // palavra-fantasma gigante desfocada atrás, deslizando
+  const word = String(b.data.keyword || '').toUpperCase();
+  if (word) {
+    ctx.save();
+    setFilter(ctx, 7);
+    ctx.font = `440px "${FI9}"`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = dark ? 'rgba(255,255,255,0.08)' : 'rgba(40,35,30,0.13)';
+    ctx.fillText(word, 540 + 120 - lt * 40, 820);
+    ctx.restore();
+  }
+}
+function faStars(ctx, x, y, a, color = '#2A2622') {
+  if (a <= 0) return;
+  ctx.save();
+  setFilter(ctx);
+  ctx.globalAlpha = a;
+  ctx.fillStyle = color;
+  for (let j = -1; j <= 1; j += 1) { starPath(ctx, x + j * 46, y, 16, 0, 0.18); ctx.fill(); }
+  ctx.restore();
+}
+function faText(ctx, b, lt, y, { dark = false, accent = null } = {}) {
+  const [pre, key, post] = splitAtKey(b);
+  const ink = dark ? '#F2EEE8' : '#2A2622';
+  if (pre.length) line(ctx, pre.slice(-6), lt, { x: 540, y: y - 120, size: 64, font: FPR, color: ink, maxW: 860, ls: 0, blurIn: 10, rise: 8 });
+  if (key.length) fxLine(ctx, key, lt, { y, size: 132, font: FI7, color: accent || ink, fx: 'rise', stagger: 0.035, maxW: 900, ls: -0.02 });
+  if (post.length) line(ctx, post.slice(0, 7), lt, { x: 540, y: y + 100, size: 58, font: FPR, color: ink, maxW: 860, ls: 0, blurIn: 10, rise: 8 });
+  faStars(ctx, 540, y + (post.length ? 190 : 110), clamp(prog(lt, 0.5, 0.4)), dark ? '#F2EEE8' : '#2A2622');
+}
+function faDeco(ctx, lt) {
+  ctx.save();
+  setFilter(ctx);
+  ctx.strokeStyle = 'rgba(40,35,30,0.55)';
+  ctx.lineWidth = 2;
+  const d = outCubic(prog(lt, 0.1, 1));
+  ctx.beginPath();
+  ctx.moveTo(870, 300);
+  ctx.lineTo(870 + 160 * d, 300 + 260 * d);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(250, 1500, 120 * d, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(40,35,30,0.8)';
+  ctx.beginPath();
+  ctx.arc(900, 1220, 10 * d, 0, Math.PI * 2);
+  ctx.fill();
+  // brilho fino vertical (como a faísca das referências)
+  ctx.fillStyle = 'rgba(40,35,30,0.7)';
+  starPath(ctx, 960, 1380, 70 * d, 0, 0.06, 2.2);
+  ctx.fill();
+  ctx.restore();
+}
+const FA_DRAW = {
+  'fa-ghost'(ctx, b, lt) {
+    faBg(ctx, lt, b);
+    faDeco(ctx, lt);
+    faText(ctx, b, lt, 980);
+  },
+  // o objeto grande saindo de baixo, a frase em cima, a palavra-fantasma atrás
+  'fa-object'(ctx, b, lt, env) {
+    faBg(ctx, lt, b);
+    const e = outCubic(prog(lt, 0.05, 0.8));
+    if (b.data.element) objectImg(ctx, env, b.data.element, 540, 1520 + (1 - e) * 300, 900, { alpha: e, shadow: 'rgba(40,30,20,0.35)' });
+    faText(ctx, b, lt, 700);
+  },
+  // cena escura com o anel desfocado que se abre e a frase em serifa + sans
+  'fa-dark'(ctx, b, lt) {
+    faBg(ctx, lt, b, true);
+    const e = outCubic(prog(lt, 0, 1.2));
+    ctx.save();
+    setFilter(ctx, 18 * (1 - e) + 6);
+    ctx.globalAlpha = 0.65 * (1 - e * 0.5);
+    ctx.strokeStyle = '#D8D2CA';
+    ctx.lineWidth = 46;
+    ctx.beginPath();
+    ctx.arc(540, 960, 160 + e * 420, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    // poeira
+    ctx.save();
+    setFilter(ctx);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    for (let j = 0; j < 40; j += 1) ctx.fillRect(rnd(j) * BW, (rnd(j + 50) * BH + lt * (20 + rnd(j + 9) * 40)) % BH, 3, 3);
+    ctx.restore();
+    faText(ctx, b, lt, 1000, { dark: true });
+  },
+};
+
+// ── retro (colagem vermelha em retícula) ──
+const RT = { wine: '#5A0B12', red: '#E1262F', cream: '#EFE3D3' };
+function rtBg(ctx, lt, bi) {
+  ctx.save();
+  setFilter(ctx);
+  const g = ctx.createRadialGradient(540, 900, 100, 540, 960, 1250);
+  g.addColorStop(0, '#8C1A22');
+  g.addColorStop(0.6, RT.wine);
+  g.addColorStop(1, '#1A0204');
+  ctx.fillStyle = g;
+  ctx.fillRect(-200, -200, BW + 400, BH + 400);
+  halftone(ctx, 200 + (bi % 2) * 680, 420, 300, '#000000', 0.25, 8);
+  // rabiscos vermelhos (X e ?) espalhados, entrando
+  ctx.strokeStyle = RT.red;
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'round';
+  [[150, 1500], [930, 380], [880, 1650], [120, 300]].forEach(([x, y], j) => {
+    const d = outCubic(prog(lt, 0.1 + j * 0.12, 0.3));
+    if (d <= 0) return;
+    const s = 46;
+    ctx.beginPath();
+    ctx.moveTo(x - s * d, y - s * d);
+    ctx.lineTo(x + s * d, y + s * d);
+    ctx.moveTo(x + s * d, y - s * d);
+    ctx.lineTo(x - s * d, y + s * d);
+    ctx.stroke();
+  });
+  ctx.font = `120px "${FG7}"`;
+  ctx.fillStyle = 'rgba(239,227,211,0.35)';
+  ctx.textAlign = 'center';
+  ctx.fillText('?', 860 + Math.sin(lt * 2) * 6, 1180);
+  ctx.fillText('?', 210, 860 + Math.cos(lt * 2) * 6);
+  ctx.restore();
+}
+/** Recorte P&B em retícula com borda de papel rasgado. */
+function rtCutout(ctx, env, id, x, y, size, e) {
+  if (!id || e <= 0) return;
+  ctx.save();
+  setFilter(ctx);
+  ctx.globalAlpha = e;
+  ctx.fillStyle = RT.cream;
+  ctx.beginPath();
+  const n = 26;
+  for (let j = 0; j <= n; j += 1) {
+    const a = (j / n) * Math.PI * 2;
+    const r = size * 0.52 * (0.93 + rnd(j * 7) * 0.1);
+    const px = x + Math.cos(a) * r;
+    const py = y + Math.sin(a) * r;
+    if (j) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+  }
+  ctx.closePath();
+  ctx.shadowColor = 'rgba(0,0,0,0.5)';
+  ctx.shadowBlur = 30;
+  ctx.shadowOffsetY = 16;
+  ctx.fill();
+  ctx.restore();
+  objectImg(ctx, env, id, x, y, size * 0.92, { alpha: e, filter: STATUE, shadow: null });
+}
+const RT_DRAW = {
+  // letreiro em serifa caixa alta (a palavra-chave em vermelho), recorte em retícula atrás
+  'rt-title'(ctx, b, lt, env, bi) {
+    rtBg(ctx, lt, bi);
+    const e = outCubic(prog(lt, 0, 0.6));
+    if (b.data.element) rtCutout(ctx, env, b.data.element, 540, 640, 580, e);
+    const items = beatWords(b).map((it) => ({ ...it, text: it.text.toUpperCase() }));
+    cnBlock(ctx, items, lt, { y: b.data.element ? 1360 : 960, size: 118, font: FG7, color: RT.cream, fx: 'rise', stagger: 0.03, maxW: 940, ls: 0 });
+  },
+  // o objeto no círculo com a etiqueta circulada à mão e a seta
+  'rt-circle'(ctx, b, lt, env, bi) {
+    rtBg(ctx, lt, bi);
+    const e = clamp(outBack(prog(lt, 0, 0.55)), 0, 1.15);
+    rtCutout(ctx, env, b.data.element, 470, 820, 640 * e, clamp(e));
+    if (!b.data.element) {
+      ctx.save();
+      setFilter(ctx);
+      ctx.translate(470, 820);
+      ctx.scale(4 * e, 4 * e);
+      pmIcon(ctx, PM_ICONS.includes(b.data.icon) ? b.data.icon : 'target', lt);
+      ctx.restore();
+    }
+    const kw = String(b.data.keyword || '').toUpperCase();
+    const d = outCubic(prog(lt, 0.45, 0.5));
+    ctx.save();
+    setFilter(ctx);
+    ctx.font = `64px "${FG7}"`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = RT.cream;
+    ctx.globalAlpha = d;
+    const kws = Math.min(64, (64 * 300) / Math.max(1, measure(ctx, kw, 64, FG7, 0)));
+    ctx.font = `${kws}px "${FG7}"`;
+    ctx.fillText(kw, 800, 1180);
+    ctx.strokeStyle = RT.cream;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.ellipse(800, 1180, 190, 90, -0.1, 0, Math.PI * 2 * d);
+    ctx.stroke();
+    // seta à mão do círculo até o objeto
+    ctx.beginPath();
+    ctx.moveTo(780, 1280);
+    ctx.quadraticCurveTo(660, 1380, 560, 1180);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(560, 1180);
+    ctx.lineTo(548, 1230);
+    ctx.moveTo(560, 1180);
+    ctx.lineTo(600, 1212);
+    ctx.stroke();
+    ctx.restore();
+    const rest = beatWords(b).map((it) => ({ ...it, text: it.text.toUpperCase() }));
+    if (rest.length) cnBlock(ctx, rest.slice(0, 7), lt, { y: 1540, size: 84, font: FG7, color: RT.cream, fx: 'rise', stagger: 0.03, maxW: 940, ls: 0 });
+  },
+};
+
+const DRAW = { monocromo: MO_DRAW, neon: NE_DRAW, fantasma: FA_DRAW, retro: RT_DRAW, editorial: ED_DRAW, bordo: BO_DRAW, 'cinema-escuro': CI_DRAW, minimalista: MI_DRAW, cinetico: CN_DRAW, bloco: BLO_DRAW, marca: MRC_DRAW, rolagem: RLG_DRAW, azul: AZ_DRAW, colagem: CG_DRAW, premium: PM_DRAW, reel: RE_DRAW, vox: VX_DRAW };

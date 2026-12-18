@@ -194,3 +194,33 @@ de personagem que não dá para gerar com qualidade no Canvas.
 
 Sons: pacote do app (tique na contagem, folha virando, varrida da câmera, tecla, clique de vidro,
 subida e sino de sucesso, moeda).
+
+# Atualização v1.148 — 15 referências novas da pasta do Drive (dez/2026) e o "Premium — todas as referências"
+
+Folhas de 24 quadros por vídeo (os 15 enviados em 18/12; os "Klickpin", o "podcats" e os recortes
+3D já tinham sido analisados nas versões 1.86, 1.87, 1.91 e 1.141).
+
+| Família (vídeos) | O que acontece | Como o app recria |
+|---|---|---|
+| Editorial monocromático (Porsche r02; cérebro r06) | cinza claro com vinheta, estrelas pretas de 4 pontas entrando pelos cantos, traço curvo; disco com o objeto P&B; **holofote** (feixe escuro) que varre até o disco com o texto dentro; **número gigante com a foto dentro dos algarismos**; frases em caixas de seleção tracejadas com alças; painéis altos fatiados; objeto no meio com palavras em volta | estilo **Monocromo editorial**: `mo-spot`, `mo-number` (padrão de preenchimento com a foto do assunto), `mo-select`, `mo-panels`, `mo-pair` |
+| Linhas de velocidade (relógio r03) | moldura de linhas radiais de quadrinho fechando sobre a cena | `mo-burst` (frase de urgência: "rápido", "tempo", "agora") |
+| Neon de vidro (r04, r10, r11, r13) | fundo quase preto, ícone de traço em círculo de vidro com borda de neon, rede de nós em órbita, lista de ícones ligada por uma curva, esfera que brilha com círculos vazados | estilo **Neon escuro**: `ne-icon`, `ne-orbit`, `ne-list`, `ne-orb` |
+| Dados neon (trading r08; branding r09) | cartões empilhados com borda de neon, gráfico de velas, contador; **verde quando é bom, vermelho quando é ruim** | `ne-chart` + a cor de todo o estilo pelo sentido da frase (`phraseMood`) |
+| Editorial claro (r12) | bege com **luz de janela** em faixas diagonais, **palavra gigante desfocada atrás**, serifa fina + sans pesada, ✦✦✦, recortes; cena escura com anel desfocado | estilo **Editorial claro**: `fa-ghost`, `fa-object`, `fa-dark` |
+| Colagem retrô (r14) | vinho com vinheta e retícula, recortes P&B em retícula com papel rasgado, X e ? vermelhos, serifa caixa alta, etiqueta circulada com seta | estilo **Colagem retrô**: `rt-title`, `rt-circle` |
+| Legenda sobre a pessoa (r01, r07, r15) | sans branca + palavra em script vermelho; verde com brilho; anel no rosto, palavra riscada, avisos | já cobertos: legenda **Klickpin**, **Neon** e o motion **Criador** (anel, risco, alertas) |
+| Só B-roll gerado (r05) | multidão com luz | sem motion para recriar |
+
+Não recriado: personagens ilustrados e telas de aplicativo em 3D (r13), marcas e logotipos de
+terceiros (Porsche, Apple, ExecutionFX). As estrelas, o holofote, os ícones e as colagens são
+desenhos próprios do app; os objetos vêm dos recortes 3D que já estão no app.
+
+## Premium — todas as referências
+
+Tema **⭐ Premium — todas as referências (automático)** (primeiro do seletor) e cartão **"Estilo
+premium no vídeo pronto"** no assistente de criação: cada trecho do vídeo vira uma cena no estilo que
+mais combina com a fala, entre os 13 estilos desenhados tirados das referências (`mixStyleFor`):
+valor ou dias falados → contador do Premium; número → número com foto (Monocromo) ou gráfico neon;
+objetos → Colagem, Monocromo, Editorial claro; três ou mais palavras fortes → lista neon ou
+Minimalista; bom/ruim → Neon verde/vermelho; conselho ("você precisa", "disciplina", "vida") →
+Editorial claro; pergunta → VOX ou Cinético. Cenas seguidas nunca repetem o mesmo visual.

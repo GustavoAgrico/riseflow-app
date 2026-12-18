@@ -3,7 +3,10 @@
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
+import { createCanvas, GlobalFonts, loadImage, DOMMatrix } from '@napi-rs/canvas';
+
+// a foto dentro dos algarismos (motion "Monocromo") usa padrão com DOMMatrix, como no navegador
+if (typeof globalThis.DOMMatrix === 'undefined' && DOMMatrix) globalThis.DOMMatrix = DOMMatrix;
 import { drawExplainer, EXPLAINER_FONT_FILES } from '../../../shared/motionEngine.js';
 import { ffmpegPath } from './ffmpeg.js';
 import { elementFile } from './elements.js';
