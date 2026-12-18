@@ -9,7 +9,7 @@ test('quadros-chave da camada: limpeza, valor no tempo e camada animada', () => 
   const kf = cleanLayerKf({ pos: [{ t: 2, v: [0.8, 0.5] }, { t: 0, v: [0.2, 0.5] }, { t: 'x', v: [0, 0] }], scale: [{ t: 0, v: 9 }], opacity: [{ t: 1, v: 0 }] });
   assert.deepEqual(kf.pos.map((k) => k.t), [0, 2]);
   assert.equal(kf.scale[0].v, 3); // limite
-  assert.equal(kf.opacity[0].v, 0.1);
+  assert.equal(kf.opacity[0].v, 0); // pode chegar a 0 (Fade In/Out por quadros-chave)
   assert.deepEqual(kfValue(kf.pos, 1), [0.5, 0.5]);
   assert.deepEqual(kfValue(kf.pos, -1), [0.2, 0.5]);
   assert.deepEqual(kfValue(kf.pos, 9), [0.8, 0.5]);

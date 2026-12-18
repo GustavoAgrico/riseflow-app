@@ -16,6 +16,7 @@ import SnapGuides, { snapCenter, setUserGuides } from './SnapGuides.jsx';
 import MonitorGuides, { GUIDE_TEMPLATES, withIds } from './MonitorGuides.jsx';
 import SpeedCurveEditor from './SpeedCurveEditor.jsx';
 import { copyAnim, pasteAnim, sharedMediaPatch } from '../../../shared/animClip.js';
+import { KF_PRESETS, KFP_CATS, KFP_EASES, KFP_DIRS, kfPresetById, kfPresetBlock, kfpKindOf, applyKfPreset, removeKfFx, retuneKfFx, staggerDelays } from '../../../shared/kfPresets.js';
 import { mergeMotionLibrary, libraryFile, parseLibraryFile, importMotionLibrary, cleanTags, libTags, hasTag, sortLibrary, bumpLibUse, renameLibItem, LIB_SORTS, duplicateLibItem, removeLibItem, restoreLibItem, quickSlots, pinQuickKey, swapQuickSlots } from '../../../shared/motionLibrary.js';
 import KeyframeLanes, { layerRows } from './KeyframeLanes.jsx';
 import { v1PiecesOf, pieceKeys } from '../v1Pieces.js';
@@ -41,7 +42,7 @@ import MotionRefsPanel from './MotionRefsPanel.jsx';
 import { promptMotionSfx } from '../../../shared/promptMotion.js';
 import { keyAt, cleanKeys, keysChangeAnything, NEUTRAL_KEY, MOMENT_EFFECTS, defaultMomentEffect } from '../../../shared/transform.js';
 import { AUDIOGRAM_STYLES, AUDIOGRAM_POSITIONS, cleanAudiogram } from '../../../shared/audiogram.js';
-import { textOutFrame, textInFrame, VIDEO_FX, VIDEO_FX_CSS, TEXT_TEMPLATES, TEXT_ANIMS_IN, TEXT_ANIMS_OUT, TEXT_BOXES, TEXT_LINE_H, TEXT_PAD_DEFAULT, textBoxMetrics, textLook, textEm, textShown, lineAlign, SHAPES, revealPlan, letterPlan, letterTiming, letterFrame, LETTER_ANIMS, wordPlan, wordFrame, WORD_ANIMS, countText, countTarget, shapeFrame, SHAPE_REVEALS } from '../../../shared/textLayers.js';
+import { textOutFrame, textInFrame, VIDEO_FX, VIDEO_FX_CSS, TEXT_TEMPLATES, TEXT_ANIMS_IN, TEXT_ANIMS_OUT, TEXT_BOXES, TEXT_LINE_H, TEXT_PAD_DEFAULT, textBoxMetrics, textLook, textEm, textShown, lineAlign, SHAPES, revealPlan, letterPlan, letterTiming, letterFrame, LETTER_ANIMS, wordPlan, wordFrame, WORD_ANIMS, LINE_ANIMS, STAGGER_ORDERS, graphemes, countText, countTarget, shapeFrame, SHAPE_REVEALS } from '../../../shared/textLayers.js';
 import { mergeExtraCaptions } from '../../../shared/extraCaptions.js';
 import EditorTour, { tourSeen } from './EditorTour.jsx';
 import ProjectPanel, { MediaThumb } from './ProjectPanel.jsx';
@@ -54,7 +55,7 @@ import { faceFocus, brollRegionAspect } from '../../../shared/brollFocus.js';
 import { splitPersonCrop, splitFaceInWindow, fullFaceCrop } from '../../../shared/splitFrame.js';
 import { layoutCaption } from '../../../shared/captionKeyword.js';
 import { captionCues, toSrt, toVtt, toTxt, skipMapper } from '../../../shared/captionExport.js';
-import { layerAt, upsertKey, shiftKf, kfValue, KF_INTERPS, KF_INTERP_LABEL, kfInterpOf, withInterp, cleanVolKeys, volDbAt, VOL_DB_MIN, VOL_DB_MAX } from '../../../shared/layerKeys.js';
+import { layerAt, upsertKey, shiftKf, kfValue, keysAt, pasteKeysAt, KF_INTERPS, KF_INTERP_LABEL, kfInterpOf, withInterp, cleanVolKeys, volDbAt, VOL_DB_MIN, VOL_DB_MAX } from '../../../shared/layerKeys.js';
 import { PACK_ITEMS, buildPackLayers, fontPackLook, textWidth } from '../../../shared/libraryPacks.js';
 import { textMotionPose, textLayerAt, textAnimDur, hasTextMotion, TEXT_MOTIONS, MOTION_PRESETS, ANIM_PRESETS, animOf, animPatch, beatTimes, pulseScaleKeys, alignLayers, ALIGN_MODES, motionPath, toggleCurveKey, setCurveHandle, sharedPatch } from '../../../shared/textMotion.js';
 import { ELEMENT_ANIMS, ELEMENT_MOTIONS, elemAnimFrame, elemMotionAt, DECORATIVE_STICKERS, STICKER_CATEGORIES, ELEMENT_PRESETS } from '../../../shared/elementMotion.js';
@@ -4092,19 +4093,19 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   const selTextItem = textLayers.find((l) => l.key === selText) || null;
   // prévia na camada selecionada ao passar o mouse num cartão de animação/movimento da
   // biblioteca: a prévia toca a animação nela, sem mudar nada (sai ao tirar o mouse)
-  const [fxHoverPv, setFxHoverPv] = useState(null); // { id, label, clip?, textPatch?, mediaPatch? }
+  const [fxHoverPv, setFxHoverPv] = useState(null); // { id, label, clip?, textPatch?, mediaPatch?, kfPreset? }
   const stagePreview = (() => {
     const h = fxHoverPv;
     if (!h) return null;
     if (selKind === 'text' && selTextItem) {
       const l = selTextItem;
-      const patch = h.clip ? pasteAnim(h.clip, l, 'text') : h.textPatch;
+      const patch = h.kfPreset ? applyKfPreset(l, h.kfPreset).patch : h.clip ? pasteAnim(h.clip, l, 'text') : h.textPatch;
       const len = l.end - l.start;
       return patch ? { id: h.id, label: h.label, kind: 'text', key: l.key, patch, dur: Math.max(0.3, Math.min(len, h.clip ? Math.max(1, h.clip.dur) : Math.min(len, 4))) } : null;
     }
     if (selKind === 'media' && selMediaItem && selMediaItem.kind !== 'audio') {
       const m = selMediaItem;
-      const patch = h.clip ? pasteAnim(h.clip, m, 'media') : h.mediaPatch;
+      const patch = h.kfPreset ? applyKfPreset(m, h.kfPreset, {}, true).patch : h.clip ? pasteAnim(h.clip, m, 'media') : h.mediaPatch;
       return patch ? { id: h.id, label: h.label, kind: 'media', key: m.key, patch, dur: Math.max(0.3, Math.min(m.duration, h.clip ? Math.max(1, h.clip.dur) : Math.min(m.duration, 4))) } : null;
     }
     return null;
@@ -4118,6 +4119,64 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       if (selMedias.some((k) => !media.some((m) => m.key === k))) setSelMedias((s0) => s0.filter((k) => media.some((m) => m.key === k)));
     }
   }, [selText, selMedia, selKind, textLayers, media]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Copiar/colar UM quadro-chave (todas as propriedades daquele instante) ──
+  // escopo text (textos/formas: escala 1 = 100 %) ou media (escala = largura): só cola no mesmo tipo
+  const [keyClip, setKeyClip] = useState(null); // { scope, keys: { prop: quadro }, label }
+  const KF_LABEL = { pos: 'posição', scale: 'escala', rot: 'rotação', opacity: 'opacidade' };
+  function copyKeys(scope, keys) {
+    if (!keys) return;
+    const label = Object.keys(keys).map((p) => KF_LABEL[p] || p).join(', ');
+    setKeyClip({ scope, keys, label });
+    flashNote(`Quadro-chave copiado (${label}). Botão direito na camada (ou ◆ Colar nos quadros) cola no playhead.`);
+  }
+  function pasteKeyClip(scope, key) {
+    if (!keyClip || keyClip.scope !== scope) return;
+    if (scope === 'media') setMedia((all) => all.map((x) => (x.key !== key ? x : { ...x, kf: pasteKeysAt(x.kf, keyClip.keys, Math.max(0, Math.min(x.duration, curRef.current - x.start))) })));
+    else setTextLayers((all) => all.map((x) => (x.key !== key ? x : { ...x, kf: pasteKeysAt(x.kf, keyClip.keys, Math.max(0, Math.min(x.end - x.start, curRef.current - x.start))) })));
+    flashNote(`Quadro-chave colado no playhead (${keyClip.label}).`);
+  }
+
+  // ── Presets de motion (viram quadros-chave editáveis — shared/kfPresets.js) ──
+  /** Camadas que recebem o preset: as selecionadas (textos/formas e mídias) ou a do foco. */
+  function kfpTargets() {
+    const tk = selTexts.length ? selTexts : selKind === 'text' && selTextItem ? [selTextItem.key] : [];
+    const mk = selMedias.length ? selMedias : selKind === 'media' && selMediaItem ? [selMediaItem.key] : [];
+    return [...textLayers.filter((l) => tk.includes(l.key)).map((l) => ({ l, isMedia: false })), ...media.filter((m) => mk.includes(m.key)).map((m) => ({ l: m, isMedia: true }))];
+  }
+  /** Aplica o preset nas camadas (várias: escalonadas `gap` s uma depois da outra). */
+  function applyKfPresetTo(targets, id, opts = {}, gap = 0) {
+    const p = kfPresetById(id);
+    if (!targets.length) { flashNote('Selecione um texto, uma forma ou uma imagem/vídeo para aplicar o preset.'); return false; }
+    const delays = targets.length > 1 && gap > 0 && p?.at === 'in' ? staggerDelays(targets.map((x) => x.l), gap) : null;
+    const errs = [];
+    const tp = new Map();
+    const mp = new Map();
+    for (const { l, isMedia } of targets) {
+      const r = applyKfPreset(l, id, { ...opts, ...(delays ? { delay: delays.get(l.key) } : {}) }, isMedia);
+      if (r.error) errs.push(r.error);
+      else (isMedia ? mp : tp).set(l.key, r.patch);
+    }
+    if (tp.size) setTextLayers((all) => all.map((x) => (tp.has(x.key) ? { ...x, ...tp.get(x.key) } : x)));
+    if (mp.size) setMedia((all) => all.map((x) => (mp.has(x.key) ? { ...x, ...mp.get(x.key) } : x)));
+    const n = tp.size + mp.size;
+    // preset que não serve não é aplicado calado: a mensagem diz o motivo
+    flashNote(n ? `"${p.label}" aplicado em ${n === 1 ? '1 camada' : `${n} camadas`}${delays ? ' (escalonadas)' : ''}${p.type === 'kf' ? ' — os quadros-chave ficam editáveis na faixa' : ''}.${errs.length ? ` ${errs[0]}` : ''}` : errs[0] || 'Nada para aplicar.');
+    return n > 0;
+  }
+  const applyKfPresetSel = (id, opts = {}, gap = 0) => applyKfPresetTo(kfpTargets(), id, opts, gap);
+  function kfFxEdit(isMedia, key, uid, opts) {
+    const l = (isMedia ? media : textLayers).find((x) => x.key === key);
+    if (!l) return;
+    const r = opts ? retuneKfFx(l, uid, opts, isMedia) : removeKfFx(l, uid);
+    if (r.error) { flashNote(r.error); return; }
+    if (isMedia) setMedia((all) => all.map((x) => (x.key === key ? { ...x, ...r.patch } : x)));
+    else setTextLayers((all) => all.map((x) => (x.key === key ? { ...x, ...r.patch } : x)));
+  }
+  const kfpSection = (l, isMedia) => (
+    <MotionPresetsSection layer={l} isMedia={isMedia} count={Math.max(1, kfpTargets().length)}
+      onApply={applyKfPresetSel} onRemove={(uid) => kfFxEdit(isMedia, l.key, uid, null)} onRetune={(uid, o) => kfFxEdit(isMedia, l.key, uid, o)} />
+  );
 
   // ── Legendas adicionadas à mão (+ Legenda) ──
   const updateXcap = (key, patch) => setExtraCaps((l) => l.map((x) => (x.key === key ? { ...x, ...patch } : x)).sort((a, b) => a.start - b.start));
@@ -4684,7 +4743,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                 <>
                   {/* quadros-chave numa mini-timeline (como o Controle de efeitos do Premiere) */}
                   <KeyframeLanes start={m.start} duration={m.duration} rows={layerRows(m, (prop, list) => setTrack(prop, list))} cur={cur} onSeek={seek}
-                    onCurve={(prop, t) => setSpeedEdit({ kind: 'media', key: m.key, prop, t })} />
+                    onCurve={(prop, t) => setSpeedEdit({ kind: 'media', key: m.key, prop, t })}
+                    onCopyKeys={(keys) => copyKeys('media', keys)} onPaste={keyClip?.scope === 'media' ? () => pasteKeyClip('media', m.key) : null} pasteLabel={keyClip?.label || ''} />
                   <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: C.muted }}>
                     Interpolação de todos os quadros
                     <select value={(() => { const ids = [...new Set(Object.values(m.kf).flatMap((tr) => tr.map(kfInterpOf)))]; return ids.length === 1 && ids[0] !== 'custom' ? ids[0] : ''; })()}
@@ -4699,6 +4759,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               )}
             </PropSection>
           )}
+          {visual && kfpSection(m, true)}
           {visual && (
             <PropSection title="Recortar" onReset={() => up({ crop: undefined })}>
               {cropRows(crop, (c) => up({ crop: c }))}
@@ -4734,8 +4795,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       const multiBar = multiBarEl;
       const motionUi = <TextMotionSection l={l} up={(patch) => updateTextAll(l, patch)} onSave={() => saveAsMyMotion(l)}
         onCopy={() => copyAnimOf('text', l.key)} onSaveAnim={() => saveAnimToLib('text', l.key)} onPaste={animClip ? () => pasteAnimTo('text', l.key) : null} pasteLabel={animClip ? `a animação de "${animClip.label}"` : ''} onPulse={(src) => pulseTextOn(l, src)} onUngroup={l.group ? () => setTextLayers((all) => all.map((x) => (x.group === l.group ? { ...x, group: undefined } : x))) : null} />;
-      if (l.kind === 'shape') return <>{multiBar}<ShapeProps l={l} now={textLayerAt(l, cur)} kf={textKfFor(l)} motionUi={motionUi} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateTextAll(l, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} /></>;
-      return <>{multiBar}<TextProps l={l} now={textLayerAt(l, cur)} kf={textKfFor(l)} motionUi={motionUi} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateTextAll(l, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} /></>;
+      const motionUiAll = <>{motionUi}{kfpSection(l, false)}</>;
+      if (l.kind === 'shape') return <>{multiBar}<ShapeProps l={l} now={textLayerAt(l, cur)} kf={textKfFor(l)} motionUi={motionUiAll} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateTextAll(l, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} /></>;
+      return <>{multiBar}<TextProps l={l} now={textLayerAt(l, cur)} kf={textKfFor(l)} motionUi={motionUiAll} FW={FW} FH={FH} head={head} order={order} up={(patch) => updateTextAll(l, patch)} hidden={!!laneHide.txt} onEye={() => togHide('txt')} /></>;
     }
     // vídeo principal (V1). Como no Premiere, o Transformar é do CLIPE: com o vídeo dividido
     // (navalha ou montagem), vale só no pedaço selecionado (ou o do ponteiro). Por baixo são
@@ -5042,12 +5104,18 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               })}
             </div>
           )}
-          {WORD_ANIMS.includes(selTextItem.animIn) && (
+          {(LETTER_ANIMS.includes(selTextItem.animIn) || WORD_ANIMS.includes(selTextItem.animIn) || LINE_ANIMS.includes(selTextItem.animIn)) && (
+            <CapRow label="Ordem de entrada">
+              <Sel value={selTextItem.staggerOrder || 'start'} opts={Object.entries(STAGGER_ORDERS).map(([id, label]) => ({ id, label }))} onChange={(v) => updateText(selTextItem.key, { staggerOrder: v === 'start' ? undefined : v })} />
+            </CapRow>
+          )}
+          {(WORD_ANIMS.includes(selTextItem.animIn) || LINE_ANIMS.includes(selTextItem.animIn)) && (
             <div style={{ display: 'grid', gap: 6 }}>
               {[
-                ['wordDur', 'Duração por palavra', 0.15, 2, 0.05, 0.5, 's'],
-                ['wordGap', 'Atraso entre palavras', 0, 0.5, 0.01, 0.1, 's'],
-                ['letterDist', 'Distância', 0, 0.3, 0.01, selTextItem.animIn === 'palavras-queda' ? 0.1 : selTextItem.animIn === 'palavras-desfoque-subir' || selTextItem.animIn === 'palavras-empurrao' ? 0.05 : 0.06, ''],
+                ...(LINE_ANIMS.includes(selTextItem.animIn)
+                  ? [['wordDur', 'Duração por linha', 0.15, 2, 0.05, 0.6, 's'], ['wordGap', 'Atraso entre linhas', 0, 0.5, 0.01, 0.2, 's']]
+                  : [['wordDur', 'Duração por palavra', 0.15, 2, 0.05, 0.5, 's'], ['wordGap', 'Atraso entre palavras', 0, 0.5, 0.01, 0.1, 's']]),
+                ['letterDist', 'Distância', 0, 0.3, 0.01, selTextItem.animIn === 'palavras-queda' ? 0.1 : /^(palavras|linhas)-(desfoque-subir|empurrao)$/.test(selTextItem.animIn) ? 0.05 : /-foco$/.test(selTextItem.animIn) ? 0.03 : /-deslizar$/.test(selTextItem.animIn) ? 0.08 : 0.06, ''],
                 ['overshoot', 'Overshoot', 0, 1, 0.05, 0.5, ''],
               ].map(([key, label, min, max, step, def, unit]) => {
                 const v = selTextItem[key] ?? def;
@@ -5855,6 +5923,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   }
   const animMenu = (kind, key) => [
     { label: 'Copiar animação (Ctrl+Alt+C)', act: () => copyAnimOf(kind, key) },
+    ...(keyClip && keyClip.scope === kind ? [{ label: `Colar quadro-chave (${keyClip.label}) no playhead`, act: () => pasteKeyClip(kind, key) }] : []),
     { label: animClip ? `Colar animação de "${animClip.label}" (Ctrl+Alt+V)` : 'Colar animação (Ctrl+Alt+V)', off: !animClip, act: () => pasteAnimTo(kind, key) },
     { label: 'Salvar animação na biblioteca…', act: () => saveAnimToLib(kind, key) },
     ...quickMenuItems(kind, key),
@@ -5960,6 +6029,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     ...myAnims.map((a) => ({ cat: 'animacoes', kind: 'myanim', id: a.id, label: a.name, name: a.name, anim: 'motion', clip: a.clip, tags: a.tags, uses: a.uses || 0, lastUsed: a.lastUsed || 0 })),
     ...myMotions.map((m) => ({ cat: 'movimentos', kind: 'mymotion', id: m.id, label: `★ ${m.name}`, name: m.name, anim: 'motion', preset: m.anim, tags: m.tags, uses: m.uses || 0, lastUsed: m.lastUsed || 0 })),
     ...ANIM_PRESETS.map((a) => ({ cat: 'movimentos', kind: 'animpreset', id: a.id, label: a.label, anim: 'motion', preset: a.patch })),
+    // presets de motion que viram quadros-chave editáveis (Texto, Imagem e vídeo, Elementos gráficos)
+    ...KF_PRESETS.map((p) => ({ cat: 'movimentos', kind: 'kfpreset', id: p.id, label: `◆ ${p.label}`, anim: 'motion', tags: p.cats.map((c) => KFP_CATS[c]) })),
     // movimento contínuo: vale no texto/forma/mídia selecionado (ou num texto novo)
     ...MOTION_PRESETS.map((m) => ({ cat: 'movimentos', kind: 'motion', id: m.id, label: shortLabel(m.label), anim: 'motion' })),
     ...transOpts.map((o) => ({ cat: 'trans', kind: 'trans', id: o.id, label: shortLabel(o.label), anim: `tr-${o.id}` })),
@@ -6049,14 +6120,14 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   function openBig(x) {
     setBigPv({ item: x, bg: grabFrame(), baseKey: selKind === 'text' && selTextItem ? selTextItem.key : null });
   }
-  const ANIM_KINDS = ['myanim', 'mymotion', 'animpreset', 'motion'];
+  const ANIM_KINDS = ['myanim', 'mymotion', 'animpreset', 'motion', 'kfpreset'];
   function bigPreviewLayer(x, baseKey = null) {
     const { label: _l, ...tpl } = TEXT_TEMPLATES.simples;
     const len = x.clip ? Math.max(2, Math.min(12, (x.clip.dur || 2) + 0.8)) : 3;
     // com um texto selecionado, a prévia usa ele mesmo (visual e lugar); senão, um texto de exemplo
     const sel = baseKey ? textLayers.find((l) => l.key === baseKey) : null;
     const base = sel ? { ...sel, key: 'pv-big', start: 0, end: Math.max(len, Math.min(12, sel.end - sel.start)) } : { key: 'pv-big', ...tpl, text: 'Seu texto aqui', x: 0.5, y: 0.5, start: 0, end: len };
-    const patch = x.clip ? pasteAnim(x.clip, base, 'text') : x.kind === 'motion' ? { motion: x.id } : animPatch(x.preset);
+    const patch = x.kind === 'kfpreset' ? applyKfPreset(base, x.id).patch || {} : x.clip ? pasteAnim(x.clip, base, 'text') : x.kind === 'motion' ? { motion: x.id } : animPatch(x.preset);
     return { ...base, ...patch };
   }
   // teclas 1–9: as fixadas pela pessoa e, nas livres, as mais usadas (fixações na conta, com
@@ -6096,6 +6167,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   function applyItemTo(item, kind, key) {
     noteFxUse(item);
     if (item.kind === 'myanim') { pasteAnimTo(kind, key, item.clip); return; }
+    if (item.kind === 'kfpreset') {
+      const tg = kind === 'media' ? media.filter((m) => m.key === key).map((m) => ({ l: m, isMedia: true })) : textLayers.filter((l) => l.key === key).map((l) => ({ l, isMedia: false }));
+      applyKfPresetTo(tg, item.id);
+      return;
+    }
     if (item.kind === 'motion') { if (kind === 'text') updateText(key, { motion: item.id }); else patchLayer(key, { motion: item.id }); }
     else if (kind === 'text') updateText(key, animPatch(item.preset)); // entrada + movimento + saída (só texto)
     flashNote(`"${item.name || item.label}" aplicada.`);
@@ -7170,6 +7246,19 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         const nt = { ...base, ...pasteAnim(item.clip, base, 'text') };
         setTextLayers((l) => [...l, nt].sort((a, b) => a.start - b.start));
         setSelText(nt.key);
+        setSelKind('text');
+      }
+    } else if (item.kind === 'kfpreset') {
+      // preset de motion: nas camadas selecionadas; sem seleção, num texto novo no ponto
+      const tg = kfpTargets();
+      if (tg.length) applyKfPresetSel(item.id);
+      else {
+        const { label: _l, ...tpl } = TEXT_TEMPLATES.simples;
+        const base = { key: `t${Date.now()}`, ...tpl, text: 'Seu texto aqui', start: +t.toFixed(2), end: +Math.min(dur, t + 3).toFixed(2) };
+        const r = applyKfPreset(base, item.id);
+        if (r.error) { flashNote(r.error); return; }
+        setTextLayers((l) => [...l, { ...base, ...r.patch }].sort((a, b) => a.start - b.start));
+        setSelText(base.key);
         setSelKind('text');
       }
     } else if (item.kind === 'animpreset' || item.kind === 'mymotion') {
@@ -8317,6 +8406,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                     if (x.kind === 'myanim') setFxHoverPv({ id: x.uid, label: x.name || x.label, clip: x.clip });
                     else if (x.kind === 'animpreset' || x.kind === 'mymotion') setFxHoverPv({ id: x.uid, label: x.name || x.label, textPatch: animPatch(x.preset) });
                     else if (x.kind === 'motion') setFxHoverPv({ id: x.uid, label: x.label, textPatch: { motion: x.id }, mediaPatch: { motion: x.id } });
+                    else if (x.kind === 'kfpreset') setFxHoverPv({ id: x.uid, label: x.label, kfPreset: x.id });
                   }}
                   onMouseLeave={() => setFxHoverPv(null)}
                   title={`${x.label} — arraste para a timeline ou para o vídeo · clique duplo coloca no playhead (${fmtDuration(cur)})`}
@@ -8335,6 +8425,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                       <PackThumb id={x.id} />
                     ) : x.kind === 'myanim' ? (
                       <AnimThumb clip={x.clip} />
+                    ) : x.kind === 'kfpreset' ? (
+                      <AnimThumb clip={kfpThumbClip(x.id)} />
                     ) : x.kind === 'motion' || x.kind === 'animpreset' || x.kind === 'mymotion' ? (
                       <MotionThumb motion={x.preset ? x.preset.motion || 'none' : x.id} />
                     ) : (
@@ -11574,6 +11666,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                             ...Object.entries(KF_INTERPS).map(([id, label]) => ({ label, act: () => setTextKfAt(l.key, t, (k) => withInterp(k, id)) })),
                             { label: 'Gráfico de velocidade…', act: () => setSpeedEdit({ kind: 'text', key: l.key, t }) },
                             { sep: true },
+                            { label: 'Copiar este quadro-chave', act: () => copyKeys('text', keysAt(l.kf, t)) },
+                            ...(keyClip?.scope === 'text' ? [{ label: `Colar quadro-chave (${keyClip.label}) no playhead`, act: () => pasteKeyClip('text', l.key) }] : []),
+                            { sep: true },
                             { label: 'Apagar este quadro-chave', danger: true, act: () => setTextKfAt(l.key, t, () => null) },
                           ])}
                           style={{ position: 'absolute', left: Math.max(0, W(l.start, l.start + t) - 5), bottom: -1, width: 10, textAlign: 'center', fontSize: 9, lineHeight: 1, color: '#FACC15', cursor: 'ew-resize', zIndex: 4 }}>◆</span>
@@ -13794,6 +13889,95 @@ function AnimPreviewModal({ layer, label, aspect, canApply, onApply, onClose, bg
  * Miniatura de uma animação salva: o caminho da posição desenhado e, ao passar o mouse, o
  * "Aa" fazendo a animação (quadros-chave com as curvas + movimento contínuo), em volta do centro.
  */
+/** Miniatura de um preset de motion: o preset aplicado num "Aa" de 2,4 s (guardada). */
+const KFP_THUMBS = new Map();
+function kfpThumbClip(id) {
+  if (!KFP_THUMBS.has(id)) {
+    const base = { text: 'Aa', start: 0, end: 2.4, x: 0.5, y: 0.5, scale: 1, opacity: 1 };
+    const r = applyKfPreset(base, id);
+    KFP_THUMBS.set(id, r.patch ? copyAnim({ ...base, ...r.patch }, 'text') : null);
+  }
+  return KFP_THUMBS.get(id);
+}
+
+/**
+ * Presets de motion nas Propriedades (texto, forma, mídia): categorias e busca, opções antes
+ * de aplicar (duração, direção, intensidade, curva; com várias camadas, o escalonamento) e a
+ * lista do que já foi aplicado, com reajuste e ✕ para tirar. Aplicar grava quadros-chave
+ * comuns (aparecem na faixa de quadros e seguem editáveis).
+ */
+function MotionPresetsSection({ layer, isMedia, count = 1, onApply, onRemove, onRetune }) {
+  const [cat, setCat] = useState(isMedia ? 'midia' : layer.kind === 'shape' ? 'grafico' : 'texto');
+  const [q, setQ] = useState('');
+  const [dur, setDur] = useState(null); // null = a do preset
+  const [dir, setDir] = useState('');
+  const [amount, setAmount] = useState(1);
+  const [ease, setEase] = useState('');
+  const [gap, setGap] = useState(0.12);
+  const kind = kfpKindOf(layer, isMedia);
+  const needle = q.trim().toLowerCase();
+  const list = KF_PRESETS.filter((p) => (needle ? `${p.label} ${p.cats.map((c) => KFP_CATS[c]).join(' ')}`.toLowerCase().includes(needle) : p.cats.includes(cat)));
+  const applied = (layer.kfFx || []).filter((f) => kfPresetById(f.id));
+  const opts = { ...(dur != null ? { dur } : {}), ...(dir ? { dir } : {}), amount, ...(ease ? { ease } : {}) };
+  const sel = (value, options, onChange, title) => (
+    <select value={value} title={title} onChange={(e) => onChange(e.target.value)}
+      style={{ height: 26, maxWidth: 150, borderRadius: 6, border: `1px solid ${C.border}`, background: '#101016', color: C.text, fontSize: 11.5, fontFamily: 'inherit' }}>
+      {options.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+    </select>
+  );
+  return (
+    <PropSection title="Presets de motion">
+      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+        {Object.entries(KFP_CATS).map(([id, label]) => <button key={id} data-kfp-cat={id} onClick={() => { setCat(id); setQ(''); }} aria-pressed={!needle && cat === id} style={miniBtn(!needle && cat === id, false)}>{label}</button>)}
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar preset" aria-label="Buscar preset"
+          style={{ flex: '1 1 90px', minWidth: 80, height: 26, borderRadius: 6, border: `1px solid ${C.border}`, background: '#101016', color: C.text, fontSize: 11.5, padding: '0 8px', fontFamily: 'inherit' }} />
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(118px, 1fr))', gap: 5 }}>
+        {list.map((p) => {
+          const why = kfPresetBlock(p, layer, kind);
+          return (
+            <button key={p.id} data-kfp={p.id} disabled={!!why} onClick={() => onApply(p.id, opts, count > 1 ? gap : 0)}
+              title={why || `${p.label} — ${p.type === 'kf' ? 'grava quadros-chave editáveis' : p.type === 'entry' ? 'troca a entrada do texto (editável em Entrada)' : p.type === 'motion' ? 'movimento contínuo (editável em Movimento)' : 'revelação da forma (editável em Entrada)'}${count > 1 ? ` · ${count} camadas` : ''}`}
+              style={{ ...miniBtn(false, !!why), textAlign: 'left', whiteSpace: 'normal', lineHeight: 1.25, padding: '5px 7px', opacity: why ? 0.4 : 1 }}>
+              {p.type === 'kf' ? '◆ ' : ''}{p.label}
+            </button>
+          );
+        })}
+        {!list.length && <span style={{ fontSize: 11.5, color: C.faint }}>Nenhum preset com esse nome.</span>}
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 10px', alignItems: 'center', fontSize: 11.5, color: C.muted }}>
+        <span>Duração</span>
+        <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+          {dur == null ? <button onClick={() => setDur(0.6)} style={miniBtn(false, false)} title="Usa a duração de cada preset; clique para escolher">Do preset</button>
+            : <><ScrubNum value={dur} step={0.05} min={0.1} max={5} decimals={2} suffix=" s" onChange={(v) => setDur(+v.toFixed(2))} /><button onClick={() => setDur(null)} style={miniBtn(false, false)}>↺</button></>}
+        </span>
+        <span>Direção</span>{sel(dir, [['', 'Do preset'], ...Object.entries(KFP_DIRS)], setDir, 'Vale para Slide In/Out e Draw On')}
+        <span>Intensidade</span><ScrubNum value={amount * 100} step={5} min={25} max={300} suffix=" %" onChange={(v) => setAmount(+(v / 100).toFixed(2))} />
+        <span>Curva</span>{sel(ease, [['', 'Do preset'], ...Object.entries(KFP_EASES).map(([id, e]) => [id, e.label])], setEase, 'Easing de cada trecho (vira o gráfico de velocidade do quadro)')}
+        {count > 1 && <><span>Escalonar</span><ScrubNum value={gap} step={0.02} min={0} max={2} decimals={2} suffix=" s entre camadas" onChange={(v) => setGap(+v.toFixed(2))} /></>}
+      </div>
+      {applied.length > 0 && (
+        <div style={{ display: 'grid', gap: 5 }}>
+          <div style={{ fontSize: 10.5, fontWeight: 700, color: C.faint, letterSpacing: 0.3 }}>APLICADOS NESTA CAMADA</div>
+          {applied.map((f) => {
+            const p = kfPresetById(f.id);
+            return (
+              <div key={f.uid} data-kfx={f.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, padding: '5px 7px', border: `1px solid ${C.border}`, borderRadius: 7, fontSize: 11.5 }}>
+                <b style={{ flex: '1 1 100%', fontSize: 11.5 }}>{p.label}{f.delay ? ` · +${f.delay.toFixed(2)} s` : ''}</b>
+                {p.at !== 'whole' && <ScrubNum value={f.dur} step={0.05} min={0.1} max={5} decimals={2} suffix=" s" onChange={(v) => onRetune(f.uid, { dur: +v.toFixed(2) })} />}
+                {p.type !== 'entry' && <ScrubNum value={f.amount * 100} step={5} min={25} max={300} suffix=" %" onChange={(v) => onRetune(f.uid, { amount: +(v / 100).toFixed(2) })} />}
+                {p.dirs && sel(f.dir || p.dir, p.dirs.map((d) => [d, KFP_DIRS[d]]), (v) => onRetune(f.uid, { dir: v }))}
+                {p.type === 'kf' && sel(f.ease, Object.entries(KFP_EASES).map(([id, e]) => [id, e.label]), (v) => onRetune(f.uid, { ease: v }))}
+                <button onClick={() => onRemove(f.uid)} title="Tirar este preset (apaga só os quadros dele)" aria-label={`Tirar ${p.label}`} style={{ ...miniBtn(false, false), marginLeft: 'auto', color: C.red }}>✕</button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </PropSection>
+  );
+}
+
 function AnimThumb({ clip }) {
   const box = useRef(null);
   const ref = useRef(null);
@@ -13892,7 +14076,7 @@ function PackThumb({ id }) {
         const glow = l.shadow && !(Number(l.shadowDist) > 0) && l.shadowDist != null;
         const shadow = l.shadow ? (glow ? `0 0 ${cq((l.shadowBlur || 0.01) * 2)} ${l.shadowColor || '#000'}` : `0 ${cq(0.004)} ${cq(0.008)} rgba(0,0,0,${l.shadowOpacity ?? 0.75})`) : undefined;
         const a = String(l.animIn || '');
-        const units = /^letras-|typewriter/.test(a) ? [...String(l.text)] : /^palavras-|^words$/.test(a) ? String(l.text).split(/(\s+)/) : null;
+        const units = /^letras-|typewriter/.test(a) ? graphemes(l.text) : /^palavras-|^words$/.test(a) ? String(l.text).split(/(\s+)/) : null;
         const kf = packKf(a);
         const step = a === 'typewriter' ? 0.06 : /^palavras-/.test(a) ? 0.12 : 0.045;
         let k = 0;

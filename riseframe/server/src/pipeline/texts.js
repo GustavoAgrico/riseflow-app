@@ -4,7 +4,7 @@ import { runFfmpeg, x264Fast } from './ffmpeg.js';
 import { fontsDirArg, jobFontsDir } from './captions.js';
 import { fontById, fontStyles } from '../../../shared/captionStyle.js';
 import { hasTextMotion, textMotionPose, textAnimDur, motionSlices } from '../../../shared/textMotion.js';
-import { SHAPE_REVEALS, TEXT_OUT_FADES, TEXT_OUT_MOVES, textBoxMetrics, textLook, textEm, textShown, lineAlign, revealPlan, letterPlan, letterTiming, letterSegments, LETTER_ANIMS, LETTER_SAMPLED, wordPlan, wordTiming, wordSegments, wordFrame, WORD_ANIMS, WORD_SAMPLED, expandCounterLayers, textInFrame, textOutFrame, letterFrame, shapeFrame } from '../../../shared/textLayers.js';
+import { SHAPE_REVEALS, TEXT_OUT_FADES, TEXT_OUT_MOVES, textBoxMetrics, textLook, textEm, textShown, lineAlign, revealPlan, letterPlan, letterTiming, letterSegments, LETTER_ANIMS, LETTER_SAMPLED, wordPlan, wordTiming, wordSegments, wordFrame, WORD_ANIMS, WORD_SAMPLED, LINE_SAMPLED, unitToLetterAnim, graphemes, expandCounterLayers, textInFrame, textOutFrame, letterFrame, shapeFrame } from '../../../shared/textLayers.js';
 import { fontMetrics, fontMetricsFile } from './fontMetrics.js';
 import { makeLogger } from '../logger.js';
 
@@ -282,7 +282,7 @@ export function buildTextAss(rawLayers, meta) {
     // versalete: minúsculas viram maiúsculas menores (78%)
     const SC = 0.78;
     const runs = (line) => (L.smallCaps ? line.match(/[a-zà-ÿ]+|[^a-zà-ÿ]+/g) || [] : [line]);
-    const lineW = (line) => runs(line).reduce((w, r) => w + (L.smallCaps && /[a-zà-ÿ]/.test(r[0]) ? FM.width(r.toUpperCase()) * SC : FM.width(r)), 0) * em + sp * [...line].length;
+    const lineW = (line) => runs(line).reduce((w, r) => w + (L.smallCaps && /[a-zà-ÿ]/.test(r[0]) ? FM.width(r.toUpperCase()) * SC : FM.width(r)), 0) * em + sp * graphemes(line).length;
     const lineAss = (line) => (L.smallCaps ? runs(line).map((r) => (/[a-zà-ÿ]/.test(r[0]) ? `{\\fscx${SC * 100}\\fscy${SC * 100}}${r.toUpperCase()}{\\fscx100\\fscy100}` : r)).join('') : line);
     const basePitch = g.pitch * em;
     const lead = L.leading * H;
@@ -336,9 +336,9 @@ export function buildTextAss(rawLayers, meta) {
         // animação por letra: cada letra é um evento com a sua posição e o seu tempo
         const lx = cx - lineW(line) / 2;
         let pre = '';
-        [...line].forEach((ch, k) => {
+        graphemes(line).forEach((ch, k) => {
           const adv = FM.width(ch) * em;
-          const cxk = lx + FM.width(pre) * em + sp * [...pre].length + adv / 2;
+          const cxk = lx + FM.width(pre) * em + sp * graphemes(pre).length + adv / 2;
           pre += ch;
           const c = letters[j][k];
           if (!c || c.t == null || !ch.trim()) return;
@@ -373,8 +373,8 @@ export function buildTextAss(rawLayers, meta) {
           const lead = (w.u.match(/^\s*/) || [''])[0];
           pre += lead;
           const wText = clean(w.u);
-          const wW = FM.width(wText) * em + sp * [...wText].length;
-          const cxw = lx + FM.width(pre) * em + sp * [...pre].length + wW / 2;
+          const wW = FM.width(wText) * em + sp * graphemes(wText).length;
+          const cxw = lx + FM.width(pre) * em + sp * graphemes(pre).length + wW / 2;
           pre += w.u.slice(lead.length);
           if (w.t == null || !w.u.trim()) return;
           const fillC = bgr(L.fillColor);
@@ -384,15 +384,15 @@ export function buildTextAss(rawLayers, meta) {
             const ex = unitEnds(wordFrame, l.animIn, l.start + w.t, w.d);
             if (shU) events.push(`Dialogue: ${i * 4},${EV()},T${i},,0,0,0,,{${fsp}${segTags(cxw + shU.dx, ty + shU.dy, [org[0] + shU.dx, org[1] + shU.dy], ex)}\\bord${bord}\\shad0\\blur${shU.o.blur.toFixed(1)}\\1c${shU.c}&\\3c${shU.c}&\\1a${alpha(shU.o.op)}\\3a${alpha(shU.o.op)}}${wText}`);
             events.push(`Dialogue: ${i * 4 + 3},${EV()},T${i},,0,0,0,,{${fsp}${segTags(cxw, ty, org, ex)}\\bord${bord}\\shad0\\1c${fillC}&\\3c${outC}&}${wText}`);
-          } else if (WORD_SAMPLED.includes(l.animIn)) {
+          } else if (WORD_SAMPLED.includes(l.animIn) || LINE_SAMPLED.includes(l.animIn)) {
             for (const st of wordSegments(l.animIn, w.d, 10, l)) {
               const t1 = st.t1 == null ? l.end : l.start + w.t + st.t1;
               if (shU) events.push(`Dialogue: ${i * 4},${assTime(l.start + w.t + st.t0)},${assTime(t1)},T${i},,0,0,0,,{${fsp}${letterPose(st.f, Math.round(cxw + shU.dx), Math.round(ty + shU.dy), H, W, shU.c, shU.c, bord, shU.o)}}${wText}`);
               events.push(`Dialogue: ${i * 4 + 3},${assTime(l.start + w.t + st.t0)},${assTime(t1)},T${i},,0,0,0,,{${fsp}${letterPose(st.f, Math.round(cxw), Math.round(ty), H, W, fillC, outC, bord)}}${wText}`);
             }
           } else {
-            if (shU) events.push(`Dialogue: ${i * 4},${assTime(l.start + w.t)},${assTime(l.end)},T${i},,0,0,0,,{${fsp}${letterTags(l.animIn.replace('palavras-', 'letras-'), Math.round(cxw + shU.dx), Math.round(ty + shU.dy), w.d * 1000, Math.round(H * 0.06), shU.c, shU.c, bord, shU.o)}}${wText}`);
-            events.push(`Dialogue: ${i * 4 + 3},${assTime(l.start + w.t)},${assTime(l.end)},T${i},,0,0,0,,{${fsp}${letterTags(l.animIn.replace('palavras-', 'letras-'), Math.round(cxw), Math.round(ty), w.d * 1000, Math.round(H * 0.06), fillC, outC, bord)}}${wText}`);
+            if (shU) events.push(`Dialogue: ${i * 4},${assTime(l.start + w.t)},${assTime(l.end)},T${i},,0,0,0,,{${fsp}${letterTags(unitToLetterAnim(l.animIn), Math.round(cxw + shU.dx), Math.round(ty + shU.dy), w.d * 1000, Math.round(H * 0.06), shU.c, shU.c, bord, shU.o)}}${wText}`);
+            events.push(`Dialogue: ${i * 4 + 3},${assTime(l.start + w.t)},${assTime(l.end)},T${i},,0,0,0,,{${fsp}${letterTags(unitToLetterAnim(l.animIn), Math.round(cxw), Math.round(ty), w.d * 1000, Math.round(H * 0.06), fillC, outC, bord)}}${wText}`);
           }
         });
         return;

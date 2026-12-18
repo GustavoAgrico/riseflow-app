@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.135)
+# Avaliação de motion e interações do editor (v1.113 → v1.147)
 
 ## O que o editor já tinha
 
@@ -143,6 +143,115 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   travava o FFmpeg em ~1 de cada 6 renders e segurou a publicação. Agora a camada e a máscara
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
+
+## Motion no editor existente (v1.147) — documento "RiseFrame — Implementação de Motion"
+
+Pedido: evoluir o motion **sem reconstruir** o editor (mesmo modelo de projeto, mesma timeline,
+mesma prévia e mesmo render). Primeiro foi feita a auditoria e só depois as mudanças, pequenas.
+
+### O que já existia e foi reaproveitado
+
+| Área | Onde | Situação encontrada |
+|---|---|---|
+| Quadros-chave de posição, escala, rotação, opacidade (texto, forma, mídia, vídeo principal) | `shared/layerKeys.js`, `textMotion.js` | completos: Linear, Bezier, Ease In/Out, Manter e **gráfico de velocidade (cubic-bezier)** por trecho; alças no caminho |
+| Faixa de quadros (mover, clicar, menu de interpolação, apagar) | `KeyframeLanes.jsx`, blocos da timeline | completa, **sem copiar/colar um quadro** |
+| Copiar/colar animação inteira, "Minhas animações", teclas 1–9 | `shared/animClip.js` | completo |
+| Entradas por letra e palavra (11 curvas cada), máquina de escrever | `shared/textLayers.js`, `texts.js` | completas, mas **sem unidade "linha"**, **só da esquerda para a direita** e com **bug de Unicode** |
+| Animações prontas (entrada + contínuo + saída), 18 movimentos contínuos | `ANIM_PRESETS`, `elementMotion.js` | parâmetros fixos, **não viravam quadros-chave** |
+| Desfazer/refazer, salvamento automático | `TimelineEditor.jsx` (instantâneos do estado) | servem para tudo que muda o estado do projeto |
+| Render dos textos com motion (fatias de 1/15 s, libass) e das mídias (expressões do FFmpeg) | `texts.js`, `overlay.js` | usam as contas de `shared/` (prévia = render) |
+
+### O que foi corrigido
+
+- **Letras quebrando emojis e acentos:** a divisão era por ponto de código (`[...texto]`): 👍🏽,
+  👨‍👩‍👧, 🇧🇷 e "e + acento combinado" viravam 2–5 pedaços, cada um animado sozinho (e o tom de pele
+  aparecia solto). Agora a unidade é o **caractere visível** (`graphemes`, com `Intl.Segmenter`),
+  na prévia, no render (posição de cada letra e espaçamento) e na máquina de escrever.
+- **Opacidade dos quadros-chave tinha mínimo de 10 %:** um Fade In por quadros-chave começava
+  com a camada "fantasma". O mínimo agora é 0 (o render dos textos e das mídias já aceitava).
+- **Dois fades somados:** aplicar uma entrada por quadros-chave num texto que já tinha a entrada
+  simples "Fade" fazia os dois juntos. O preset de entrada/saída agora desliga a entrada/saída
+  simples do bloco e o ✕ do preset devolve a que estava (as por letra/palavra/linha continuam).
+
+### O que foi implementado
+
+1. **Presets de motion que viram quadros-chave** (`shared/kfPresets.js`), em 3 categorias:
+   - *Texto*: Fade In, Fade Out, Fade Up, Fade Down, Slide In/Out (4 direções), Scale Pop,
+     Blur Reveal, Character Reveal, Word Reveal, Line Reveal;
+   - *Imagem e vídeo*: Slow Zoom In/Out, Pan para a esquerda/direita (mídia em tela cheia ganha
+     zoom para a borda não aparecer), Push In, Pull Out (e os fades/slides);
+   - *Elementos gráficos*: Pop In, Scale In, Rotate In, Scale Out, Float, Draw On (formas).
+
+   Cada preset grava quadros comuns (com a curva no gráfico de velocidade) — aparecem na faixa,
+   dá para mover, mudar a curva, copiar e salvar. Opções: **duração, direção, intensidade e
+   curva** (Suave, Suave nas duas pontas, Linear, Forte, Passa do ponto). Respeita a duração da
+   camada (no máximo 90 % dela) e **chega no valor que a animação já tem** naquele instante.
+   Entrada no começo + saída no fim se combinam; reaplicar troca (não empilha). A lista
+   **"Aplicados nesta camada"** reajusta cada preset (duração, intensidade, direção, curva) ou
+   tira com ✕ — o ✕ apaga **só os quadros daquele preset**. Preset que não serve para a camada
+   (ex.: Draw On num texto, Word Reveal numa forma, qualquer um num áudio) fica desligado com o
+   motivo e, pela biblioteca, avisa em vez de aplicar calado.
+   Onde: **Propriedades › Presets de motion** (texto, forma e mídia; categorias + busca) e
+   **Biblioteca › Movimentos** (cartões ◆ com miniatura animada, prévia ao passar o mouse na
+   camada selecionada, clique duplo, arrastar, teclas 1–9, botão direito no bloco).
+2. **Staggered Reveal entre camadas:** com várias camadas selecionadas (Shift+clique), o preset
+   de entrada entra numa de cada vez (campo *Escalonar*, s entre camadas), de cima para baixo e
+   da esquerda para a direita.
+3. **Animação por linha:** 6 entradas novas (*Linhas subindo, subindo do desfoque, em foco,
+   deslizando, com mola, assentando*), com duração e atraso por linha. O recuo do começo da linha
+   fica parado.
+4. **Ordem do escalonamento** das letras/palavras/linhas: do começo, do fim, do centro para as
+   pontas, das pontas para o centro ou aleatória (sempre a mesma para o mesmo texto — a prévia e
+   o render sorteiam igual). Campo `staggerOrder` (o padrão não é gravado).
+5. **Copiar/colar UM quadro-chave:** botão direito no ◆ do texto/forma → *Copiar este
+   quadro-chave* (todas as propriedades daquele instante, com interpolação, curva e alças);
+   botão direito no bloco (ou no ◆) → *Colar quadro-chave no playhead*. Nas mídias, o menu do ◆
+   da faixa de quadros tem *Copiar o quadro* e o cabeçalho ganha **◆ Colar**. Só cola no mesmo
+   tipo de camada (a escala do texto e a da mídia medem coisas diferentes).
+
+### Arquivos alterados
+
+`shared/kfPresets.js` (novo), `shared/textLayers.js` (grafemas, linhas, ordem), `shared/layerKeys.js`
+(opacidade 0, `keysAt`/`pasteKeysAt`), `shared/textMotion.js` (guarda `kfFx`),
+`server/src/pipeline/texts.js` (grafemas e linhas no render), `web/src/components/TimelineEditor.jsx`
+(seção de presets, biblioteca, copiar/colar quadro, ordem e linhas nas Propriedades),
+`web/src/components/KeyframeLanes.jsx` (copiar/colar), testes em `server/test/kfPresets.test.js`.
+
+**Dependências:** nenhuma nova. **Formato do projeto:** só campos novos e opcionais
+(`staggerOrder`, `kfFx`, entradas `linhas-*`); projetos antigos abrem iguais. `kfFx` é limpo ao
+carregar (só presets conhecidos, campos validados).
+
+### Testes
+
+- `server/test/kfPresets.test.js` (16 testes): grafemas (emoji com tom, família, bandeira, acento
+  combinado), ordem do escalonamento, plano por linha, cada tipo de preset, combinar/reaplicar/
+  reajustar/tirar, limites da camada, mídia (pan/slide nas coordenadas da mídia), escalonamento
+  entre camadas, limpeza do `kfFx`, copiar/colar quadro e **pelos pixels do render**: linha 2 só
+  aparece depois da linha 1, Fade In começa invisível e fica inteiro, Pop In cresce até o tamanho.
+- Suíte inteira: 823 testes passando. Build do web sem erros.
+- No editor (navegador, timeline em branco): aplicar Fade Up cria 2 ◆ no bloco; Slow Zoom In
+  combina; ✕ tira só um; Ctrl+Z devolve; Draw On fica desligado em texto com o motivo; Entrada
+  "Linhas subindo" mostra *Duração/Atraso por linha* e *Ordem de entrada*; Biblioteca › Movimentos
+  mostra os cartões ◆, a prévia ao passar o mouse e o clique duplo aplica.
+
+### Limitações que ficaram
+
+- **Tracking Expand e Mask Reveal de texto** não entraram: o render de texto (libass) e a prévia
+  (CSS) não têm hoje a mesma conta para espaçamento animado em texto alinhado à esquerda, nem uma
+  máscara por linha. Seria preciso estender `textInFrame`/`segTags` com esses canais.
+- **Desfoque, brilho e demais efeitos não têm quadros-chave** (só posição, escala, rotação e
+  opacidade): o render das mídias é por expressões do FFmpeg, onde o desfoque não anima por quadro.
+- Sem **posição Z / 3D** e sem **mola de verdade** (a curva "Passa do ponto" é uma Bezier com
+  overshoot, não uma mola com várias oscilações).
+- As anotações `kfFx` das **mídias** ficam no projeto do editor (salvamento automático); o
+  servidor do render não precisa delas e não as guarda no job.
+
+### Próximos passos recomendados
+
+1. Tracking Expand e Mask Reveal por linha (canal de espaçamento e de recorte no render em fatias).
+2. Desfoque animável para textos/formas (o render em fatias já desenha `\blur` por fatia).
+3. Presets salvos pela pessoa a partir de "Aplicados" (hoje salva-se a animação inteira).
+4. Sincronizar os presets de entrada às palavras faladas/batidas (já existe "Pulsar nas palavras").
 
 ## Sound design no editor (v1.146) — Openverse + Earshot + Real SFX
 
