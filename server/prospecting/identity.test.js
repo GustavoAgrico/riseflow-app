@@ -48,6 +48,11 @@ describe('mensagens que ainda não saíram', () => {
   it('troca o nome antigo pelo novo', () => {
     expect(o.refreshMessage(row('Oi! Aqui é da Studio Sol. Vi vocês.'), LEAD, { company: 'Casa Lua' }, ME).message).toBe('Oi! Aqui é da Casa Lua. Vi vocês.')
   })
+  it('abertura padrão do CRM ganha o nome; modelo da pessoa fica como está', () => {
+    const old = o.defaultOpening(LEAD, {})
+    expect(o.refreshMessage(row(old, { origin: 'modelo' }), LEAD, ME, {}).message).toBe(o.defaultOpening(LEAD, ME))
+    expect(o.refreshMessage(row('Oi! Tudo bem?', { origin: 'modelo' }), LEAD, ME, {}).message).toBe('Oi! Tudo bem?')
+  })
   it('texto escrito ou aprovado pela pessoa só tem o nome trocado', () => {
     expect(o.refreshMessage(row('Oi! Vi vocês.', { origin: 'manual' }), LEAD, ME, {}).message).toBe('Oi! Vi vocês.')
     expect(o.refreshMessage(row('Oi! Vi vocês.', { status: 'aprovado' }), LEAD, ME, {}).message).toBe('Oi! Vi vocês.')

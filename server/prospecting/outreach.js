@@ -181,7 +181,7 @@ async function optedOutPhones(userId, phones) {
 // IA grátis: uma frase de abertura curta (quando não há diagnóstico).
 async function aiOpening(userId, lead, profile, deps = {}) {
   const chat = deps.chatComplete || require('../aiProvider').chatComplete
-  const system = 'Você escreve a PRIMEIRA mensagem de WhatsApp de um vendedor para uma empresa que ainda não o conhece. Português do Brasil, tom humano e educado, até 300 caracteres, cite 1 detalhe real da empresa (nome, cidade, segmento ou nota no Google), termine com uma pergunta simples. Sem links, sem promessas exageradas, no máximo 1 emoji. ' + identity.promptRule(profile) + ' Responda só com a mensagem.'
+  const system = 'Você escreve a PRIMEIRA mensagem de WhatsApp de um vendedor para uma empresa que ainda não o conhece. Português do Brasil, tom humano e educado, até 300 caracteres, cite 1 detalhe real da empresa (nome, cidade, segmento ou nota no Google) usando só os dados abaixo — não invente elogios, avaliações nem serviços —, termine com uma pergunta simples. Sem links, sem promessas exageradas, no máximo 1 emoji. ' + identity.promptRule(profile) + ' Responda só com a mensagem.'
   const user = [
     `OFERTA DO VENDEDOR: ${profile.offer || 'não informada (algo útil para atender e vender mais pelo WhatsApp)'}`,
     `EMPRESA: ${lead.name}`, lead.category ? `Segmento: ${lead.category}` : null, lead.city ? `Cidade: ${lead.city}${lead.state ? '/' + lead.state : ''}` : null,
@@ -339,9 +339,11 @@ async function saveIdentity(userId, body = {}, { refresh = true } = {}) {
   if (updated) emit(userId, 'outreach_update', { identity: true })
   return { identity: me, updated }
 }
+const OUR_OPENING = /^Oi, tudo bem\? .*Vi a .*(queria te apresentar um trabalho que pode ajudar|acho que posso ajudar vocês com)/
 // Novo texto de uma mensagem parada, ou null para não mexer. O que a pessoa escreveu ou já aprovou só tem o nome trocado.
 function refreshMessage(row, lead, profile, prev) {
-  const strict = row.status === 'rascunho' && ['ia', 'diagnostico'].includes(row.origin)
+  const ours = ['ia', 'diagnostico'].includes(row.origin) || (row.origin === 'modelo' && OUR_OPENING.test(row.message)) // escrito pelo CRM, não pela pessoa
+  const strict = row.status === 'rascunho' && ours
   const fixed = fixIdentity(row.message, profile, { prev, strict })
   if (fixed) return { message: fixed.slice(0, 1000) }
   return strict && row.step !== 2 ? { message: defaultOpening(lead, profile).slice(0, 1000), origin: 'modelo' } : null
