@@ -20,6 +20,7 @@ import { PinoWatches, PinoWatchForm } from '@components/Prospecting/PinoWatches'
 import { RiserAvatar } from '@components/Agents/RiserAvatar'
 import { DiagnosisBadge, DiagnosisPanel, demoDiagnosis } from '@components/Prospecting/LeadDiagnosis'
 import { Outreach } from '@components/Prospecting/Outreach'
+import { SenderDialog } from '@components/Prospecting/SenderDialog'
 import { skippedText } from '@lib/outreach'
 
 // Aquisição de leads:
@@ -492,12 +493,15 @@ export const Prospecting = () => {
   }
 
   // Abordagem (Fase 4): salva os selecionados em Meus leads e cria os rascunhos para aprovar.
-  const prepareOutreach = async () => {
+  const [askSender, setAskSender] = useState(false)
+  const prepareOutreach = async (identity) => {
     if (!chosen.length || preparing) return
     if (isDemoMode) { setOutreachFlash('Modo demo: estes são rascunhos de exemplo.'); setTab('abordagem'); return }
+    if (!identity?.company) { setAskSender(true); return } // antes, em nome de qual empresa
+    setAskSender(false)
     setPreparing(true); setErr(''); setNotice('')
     try {
-      const { data } = await api.post('/prospecting/outreach/prepare', { leads: payloadOf(chosen), source: srcOf(), searchLabel: searchLabel() }, { timeout: 120000 })
+      const { data } = await api.post('/prospecting/outreach/prepare', { leads: payloadOf(chosen), source: srcOf(), searchLabel: searchLabel(), identity }, { timeout: 120000 })
       const out = data.skipped?.length ? ` · ${data.skipped.length} ficaram de fora: ${skippedText(data.skipped)}` : ''
       if (!data.created) { setNotice(`Nenhuma mensagem criada${out}.`); setPreparing(false); return }
       setSavedRefresh(n => n + 1)
@@ -554,6 +558,7 @@ export const Prospecting = () => {
 
   return (
     <Layout title="Prospecção com IA" subtitle="Encontre, enriqueça e classifique leads; traga os melhores para o CRM">
+      {askSender && <SenderDialog count={Math.min(chosen.length, 50)} onConfirm={prepareOutreach} onClose={() => setAskSender(false)} />}
       {isDemoMode && (
         <p style={{ margin: '0 0 16px', padding: '10px 14px', background: '#7C3AED22', border: '1px solid #7C3AED55', borderRadius: 10, color: '#C4B5FD', fontSize: 13 }}>
           Indisponível no modo demo.
@@ -895,7 +900,7 @@ export const Prospecting = () => {
                     style={{ ...btn('transparent', '#38BDF8'), border: '1px solid #38BDF866', opacity: (saving || importing || !visible.length) ? 0.5 : 1 }}>
                     {saving ? <Loader2 size={15} className="animate-spin" /> : <Inbox size={15} />} Salvar em Meus leads{chosen.length ? ` (${chosen.length})` : ''}
                   </button>
-                  <button type="button" onClick={prepareOutreach} disabled={!chosen.length || importing || preparing}
+                  <button type="button" onClick={() => prepareOutreach()} disabled={!chosen.length || importing || preparing}
                     title="Prepara a 1ª mensagem de WhatsApp de cada selecionado (abertura do Diagnóstico IA, ou a IA escreve). Você revisa e aprova na aba Abordagem antes de qualquer envio."
                     style={{ ...btn('transparent', '#22C55E'), border: '1px solid #22C55E66', opacity: (!chosen.length || importing || preparing) ? 0.5 : 1 }}>
                     {preparing ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />} Preparar abordagem{chosen.length ? ` (${Math.min(chosen.length, 50)})` : ''}

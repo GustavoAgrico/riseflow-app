@@ -4,7 +4,7 @@
 // Quem responde vai para o CRM; sem resposta em N dias vira rascunho de follow-up (também aprovado por você).
 import React, { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Send, Check, X, Loader2, Pause, Play, Settings2, ChevronDown, ChevronUp, MessageCircle, RotateCcw, AlertTriangle, Inbox, BarChart3 } from 'lucide-react'
+import { Send, Check, X, Loader2, Pause, Play, Settings2, Building2, Pencil, ChevronDown, ChevronUp, MessageCircle, RotateCcw, AlertTriangle, Inbox, BarChart3 } from 'lucide-react'
 import api from '@services/api'
 import socket from '@services/socket'
 import { Segmented } from '@components/motion'
@@ -24,6 +24,8 @@ const label = { display: 'block', fontSize: 11, color: 'var(--ink-3)', marginBot
 const errMsg = e => e?.response?.data?.error || e?.message || 'Erro inesperado'
 const phoneText = p => { const d = String(p || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : p || '' }
 const when = t => (t ? new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '')
+// Campo que a IA deixou por preencher: [Sua Empresa], {{nome}}…
+export const hasBlank = t => /\[[^\]\n]{2,60}\]|\{+[^}\n]{2,60}\}+|<[^>\n]{2,60}>/.test(String(t || ''))
 const hh = h => `${String(h).padStart(2, '0')}h`
 
 const DEMO_SETTINGS = { daily_limit: 20, start_hour: 9, end_hour: 18, weekdays_only: true, min_gap_minutes: 4, followup_days: 3, template: '', followup_template: '', paused: false }
@@ -74,10 +76,44 @@ function Rules({ settings, onSave, saving }) {
         <label style={label} htmlFor="out-fu-tpl">Modelo do follow-up (opcional)</label>
         <textarea id="out-fu-tpl" rows={2} value={s.followup_template || ''} onChange={e => set('followup_template', e.target.value)} maxLength={1000} style={{ ...input, width: '100%', resize: 'vertical' }}
           placeholder="Oi{, nome_curto}! Passando só para saber se você chegou a ver minha mensagem…" />
-        <div style={{ fontSize: 11, color: 'var(--ink-4)', marginTop: 4 }}>Variáveis: {'{nome}'}, {'{nome_curto}'}, {'{cidade}'}, {'{segmento}'}, {'{oferta}'}. Escreva {'{, nome_curto}'} para a vírgula sumir quando não houver nome.</div>
+        <div style={{ fontSize: 11, color: 'var(--ink-4)', marginTop: 4 }}>Variáveis: {'{nome}'}, {'{nome_curto}'}, {'{cidade}'}, {'{segmento}'}, {'{oferta}'}, {'{minha_empresa}'}, {'{meu_nome}'}. Escreva {'{, nome_curto}'} para a vírgula sumir quando não houver nome.</div>
       </div>
       <div><button type="button" onClick={() => onSave(s)} disabled={saving} style={btn('#FF6B35', '#fff', saving)}>{saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Salvar regras</button></div>
     </div>
+  )
+}
+
+// Em nome de quem as mensagens saem. Salvar também acerta as mensagens que ainda não foram enviadas.
+function Identity({ value, onSave, saving }) {
+  const [open, setOpen] = useState(false)
+  const [company, setCompany] = useState(value?.company || value?.suggested || '')
+  const [sender, setSender] = useState(value?.sender || '')
+  useEffect(() => { setCompany(value?.company || value?.suggested || ''); setSender(value?.sender || '') }, [value?.company, value?.suggested, value?.sender])
+  const box = { border: `1px solid ${value?.company ? 'var(--border)' : '#EAB30866'}`, background: value?.company ? 'var(--bg)' : '#EAB30812', borderRadius: 12, padding: '10px 12px', marginBottom: 12 }
+  if (value?.company && !open) {
+    return (
+      <div style={{ ...box, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <Building2 size={15} color="#FF6B35" />
+        <span style={{ fontSize: 13, color: 'var(--ink-2)' }}>Suas mensagens saem em nome de <b style={{ color: 'var(--ink-1)' }}>{value.company}</b>{value.sender ? ` (${value.sender})` : ''}</span>
+        <button type="button" onClick={() => setOpen(true)} style={{ ...btn('transparent', 'var(--ink-1)'), marginLeft: 'auto' }}><Pencil size={13} /> Trocar nome</button>
+      </div>
+    )
+  }
+  const submit = async (e) => { e.preventDefault(); if (await onSave({ company: company.trim(), sender: sender.trim() })) setOpen(false) }
+  return (
+    <form onSubmit={submit} style={{ ...box, display: 'grid', gap: 10 }}>
+      <span style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5 }}>
+        {value?.company ? 'O nome novo entra também nas mensagens que ainda não foram enviadas.' : 'Informe o nome da sua empresa. Sem ele, a IA pode deixar "[Sua Empresa]" no texto.'}
+      </span>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 10 }}>
+        <div><label style={label} htmlFor="out-company">Nome da sua empresa</label><input id="out-company" value={company} onChange={e => setCompany(e.target.value)} maxLength={80} autoComplete="organization" style={{ ...input, width: '100%' }} /></div>
+        <div><label style={label} htmlFor="out-sender">Seu nome (opcional)</label><input id="out-sender" value={sender} onChange={e => setSender(e.target.value)} maxLength={60} autoComplete="given-name" style={{ ...input, width: '100%' }} /></div>
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button type="submit" disabled={saving || !company.trim()} style={btn('#FF6B35', '#fff', saving || !company.trim())}>{saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Salvar e corrigir mensagens</button>
+        {value?.company && <button type="button" onClick={() => setOpen(false)} style={btn('transparent', 'var(--ink-3)')}>Cancelar</button>}
+      </div>
+    </form>
   )
 }
 
@@ -93,6 +129,7 @@ function Item({ it, busy, onSaveText, onApprove, onCancel, onRetry, onOpenChat }
         <span style={{ fontSize: 12, color: 'var(--ink-4)', fontVariantNumeric: 'tabular-nums' }}>{phoneText(it.phone)}</span>
         <span style={chip(c)}>{l}</span>
         {it.step === 2 && <span style={chip('#FF6B35')}>Follow-up</span>}
+        {editable && hasBlank(text) && <span style={chip('#EAB308')}><AlertTriangle size={11} /> Falta preencher</span>}
         <span style={{ fontSize: 11, color: 'var(--ink-4)' }}>{ORIGIN[it.origin] || ''}</span>
         <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--ink-4)' }}>
           {it.status === 'respondeu' ? `respondeu ${when(it.replied_at)}` : it.sent_at ? `enviada ${when(it.sent_at)}` : it.approved_at ? `aprovada ${when(it.approved_at)}` : `criada ${when(it.created_at)}`}
@@ -130,6 +167,7 @@ export function Outreach({ demo = false, refreshKey = 0, flash = '', onGoLeads }
   const [showReport, setShowReport] = useState(false)
   const [demoItems, setDemoItems] = useState(DEMO_OUTREACH)
   const [demoSettings, setDemoSettings] = useState(DEMO_SETTINGS)
+  const [demoMe, setDemoMe] = useState({ company: 'Agência Exemplo', sender: '' })
   useEffect(() => { if (flash) setNotice(flash) }, [flash])
 
   const load = useCallback(async () => {
@@ -157,12 +195,14 @@ export function Outreach({ demo = false, refreshKey = 0, flash = '', onGoLeads }
 
   const act = async (name, fn, msg) => {
     setBusy(name); setErr(''); setNotice('')
-    try { const r = await fn(); if (msg) setNotice(typeof msg === 'function' ? msg(r) : msg); await load() } catch (e) { setErr(errMsg(e)) }
+    let ok = false
+    try { const r = await fn(); if (msg) setNotice(typeof msg === 'function' ? msg(r) : msg); ok = true; await load() } catch (e) { setErr(errMsg(e)) }
     setBusy('')
+    return ok
   }
   const demoSet = (ids, patch) => setDemoItems(list => list.map(i => (ids.includes(i.id) ? { ...i, ...patch } : i)))
   const approve = (list) => (demo ? (demoSet(list.map(i => i.id), { status: 'aprovado', approved_at: new Date().toISOString() }), setNotice(`${list.length} aprovada${list.length !== 1 ? 's' : ''}.`))
-    : act('approve', async () => (await api.post('/prospecting/outreach/approve', { ids: list.map(i => i.id) })).data, r => `${r.approved} aprovada${r.approved !== 1 ? 's' : ''}: saem devagar, no horário de envio.`))
+    : act('approve', async () => (await api.post('/prospecting/outreach/approve', { ids: list.map(i => i.id) })).data, r => `${r.approved} aprovada${r.approved !== 1 ? 's' : ''}: saem devagar, no horário de envio.${r.held ? ` ${r.held} ficaram de fora porque falta preencher um campo no texto.` : ''}`))
   const cancel = (it) => (demo ? demoSet([it.id], { status: 'cancelado', reason: 'cancelado por você' })
     : act('cancel', () => api.post('/prospecting/outreach/cancel', { ids: [it.id] })))
   const retry = (it) => (demo ? demoSet([it.id], { status: 'aprovado', reason: null }) : act('retry', () => api.post('/prospecting/outreach/retry', { ids: [it.id] }), 'De volta para a fila.'))
@@ -170,6 +210,8 @@ export function Outreach({ demo = false, refreshKey = 0, flash = '', onGoLeads }
     : act('edit', () => api.patch(`/prospecting/outreach/${it.id}`, { message: text }), 'Mensagem salva.'))
   const saveRules = (s) => (demo ? (setDemoSettings(s), setNotice('Regras salvas.'), setShowRules(false))
     : act('rules', () => api.put('/prospecting/outreach/settings', s), 'Regras de envio salvas.').then(() => setShowRules(false)))
+  const saveMe = async (me) => (demo ? (setDemoMe(me), setNotice('Nome salvo.'), true)
+    : act('identity', async () => (await api.put('/prospecting/outreach/identity', me)).data, r => (r.updated ? `Nome salvo. ${r.updated} mensage${r.updated !== 1 ? 'ns corrigidas' : 'm corrigida'}: confira antes de aprovar.` : 'Nome salvo. As próximas mensagens já saem com ele.')))
   const togglePause = () => (demo ? setDemoSettings(s => ({ ...s, paused: !s.paused }))
     : act('pause', () => api.put('/prospecting/outreach/settings', { paused: !st?.paused }), st?.paused ? 'Envio retomado.' : 'Envio pausado: nada sai até você retomar.'))
   const openChat = (it) => navigate('/chat', { state: { contact: { phone: it.phone, name: it.name || it.phone } } })
@@ -225,6 +267,7 @@ export function Outreach({ demo = false, refreshKey = 0, flash = '', onGoLeads }
           </div>
         </div>
       )}
+      {st && <Identity value={demo ? demoMe : sum.identity} onSave={saveMe} saving={busy === 'identity'} />}
       {showRules && st && <Rules settings={st} onSave={saveRules} saving={busy === 'rules'} />}
       {showReport && <OutreachReport demo={demo} />}
 

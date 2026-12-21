@@ -12,6 +12,7 @@ import { useIsMobile } from '@hooks/useIsMobile'
 import { TIER_COLORS } from '@lib/icp'
 import { DiagnosisBadge, DiagnosisPanel } from './LeadDiagnosis'
 import { skippedText } from '@lib/outreach'
+import { SenderDialog } from './SenderDialog'
 
 export const STATUS = {
   novo: ['Novo', '#38BDF8'],
@@ -137,10 +138,12 @@ export function SavedLeads({ demo = false, refreshKey = 0, onPrepared }) {
     setBusy('')
   }
   // Abordagem (Fase 4): cria os rascunhos e leva para a aba Abordagem.
-  const prepareOutreach = async () => {
+  const [askSender, setAskSender] = useState(false)
+  const prepareOutreach = async (identity) => {
+    setAskSender(false)
     setBusy('outreach'); setErr(''); setNotice('')
     try {
-      const { data } = await api.post('/prospecting/outreach/prepare', { ids: ids.slice(0, 50) }, { timeout: 120000 })
+      const { data } = await api.post('/prospecting/outreach/prepare', { ids: ids.slice(0, 50), identity }, { timeout: 120000 })
       const out = data.skipped?.length ? ` · ${data.skipped.length} ficaram de fora: ${skippedText(data.skipped)}` : ''
       if (data.created && onPrepared) onPrepared(`${data.created} mensage${data.created !== 1 ? 'ns' : 'm'} pronta${data.created !== 1 ? 's' : ''} para você revisar e aprovar${out}.`)
       else setNotice(data.created ? `${data.created} mensagens prontas na aba Abordagem${out}.` : `Nenhuma mensagem criada${out}.`)
@@ -183,6 +186,7 @@ export function SavedLeads({ demo = false, refreshKey = 0, onPrepared }) {
 
   return (
     <div className="rf-panel" style={{ padding: mobile ? 14 : 20 }}>
+      {askSender && <SenderDialog count={Math.min(ids.length, 50)} onConfirm={prepareOutreach} onClose={() => setAskSender(false)} />}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         <h3 className="rf-section-title" style={{ margin: 0 }}>Meus leads</h3>
         <span style={{ fontSize: 12, color: 'var(--ink-4)' }}>Tudo o que você prospectou fica aqui, mesmo sem importar.</span>
@@ -220,7 +224,7 @@ export function SavedLeads({ demo = false, refreshKey = 0, onPrepared }) {
           <b style={{ fontSize: 13, color: 'var(--ink-1)', marginRight: 4 }}>{chosen.length} selecionado{chosen.length !== 1 ? 's' : ''}</b>
           <button type="button" onClick={importNow} disabled={off} style={btn('#FF6B35', '#fff', off)}>{busy === 'import' ? <Loader2 size={13} className="animate-spin" /> : <PhoneCall size={13} />} Importar para o CRM</button>
           <button type="button" onClick={checkWa} disabled={off} style={btn('transparent', '#25D366', off)}>{busy === 'wa' ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={13} />} Validar WhatsApp</button>
-          <button type="button" onClick={prepareOutreach} disabled={off} title="Prepara a 1ª mensagem de WhatsApp de cada um (até 50). Você revisa e aprova antes de qualquer envio." style={btn('transparent', '#22C55E', off)}>{busy === 'outreach' ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Preparar abordagem</button>
+          <button type="button" onClick={() => setAskSender(true)} disabled={off} title="Prepara a 1ª mensagem de WhatsApp de cada um (até 50). Você revisa e aprova antes de qualquer envio." style={btn('transparent', '#22C55E', off)}>{busy === 'outreach' ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Preparar abordagem</button>
           <button type="button" onClick={() => diagnose(chosen.filter(r => !diag[r.id]).length ? chosen.filter(r => !diag[r.id]) : chosen)} disabled={off} title="Nota de encaixe 0–100, oportunidades e sugestão de abertura (até 20 por vez)" style={btn('transparent', '#A78BFA', off)}>{busy === 'diag' ? <Loader2 size={13} className="animate-spin" /> : <Wand2 size={13} />} Diagnóstico IA</button>
           <button type="button" onClick={() => setStatusTo('contatado')} disabled={off} style={btn('transparent', '#A78BFA', off)}>Marcar contatado</button>
           <button type="button" onClick={() => setStatusTo('descartado')} disabled={off} style={btn('transparent', '#F87171', off)}><Ban size={13} /> Descartar</button>

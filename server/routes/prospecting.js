@@ -18,7 +18,7 @@
 //   PATCH  /api/prospecting/saved { ids, status } | { id, notes }  DELETE /saved { ids }
 //   POST   /api/prospecting/saved/import { ids, call }   POST /saved/check-whatsapp { ids }
 //   Diagnóstico por IA (Fase 3): POST /diagnose { leads (até 10), force? } · POST /diagnoses { leads } → já feitos
-//   Abordagem (Fase 4): GET /outreach?status · GET /outreach/summary · PUT /outreach/settings · POST /outreach/prepare { ids | leads }
+//   Abordagem (Fase 4): GET /outreach?status · GET /outreach/summary · PUT /outreach/settings · GET|PUT /outreach/identity { company, sender } · POST /outreach/prepare { ids | leads, identity }
 //     PATCH /outreach/:id { message } · POST /outreach/approve|cancel|retry { ids }
 //   Busca automática do Pino: GET /watches · POST /watches · PATCH|DELETE /watches/:id · POST /watches/:id/run
 //   Instagram (API oficial, conta conectada em Integrações): GET /instagram/status → conectado, @, hashtags usadas na semana (limite 30)
@@ -372,12 +372,18 @@ router.get('/outreach', guard, async (req, res) => {
 router.put('/outreach/settings', guard, async (req, res) => {
   try { res.json(await outreach.saveSettings(req.user.sub, req.body || {})) } catch (e) { outFail(res, e, 'Erro ao salvar as regras de envio.') }
 })
+router.get('/outreach/identity', guard, async (req, res) => {
+  try { res.json(await outreach.getIdentity(req.user.sub)) } catch (e) { outFail(res, e, 'Erro ao carregar o nome da empresa.') }
+})
+router.put('/outreach/identity', guard, async (req, res) => {
+  try { res.json(await outreach.saveIdentity(req.user.sub, req.body || {})) } catch (e) { outFail(res, e, 'Erro ao salvar o nome da empresa.') }
+})
 router.post('/outreach/prepare', guard, async (req, res) => {
   const b = req.body || {}
   const leads = (Array.isArray(b.leads) ? b.leads : []).slice(0, 50)
   const ids = (Array.isArray(b.ids) ? b.ids : []).slice(0, 50)
   if (!leads.length && !ids.length) return res.status(400).json({ error: 'Escolha os leads para abordar.' })
-  try { res.json(await outreach.prepare(req.user.sub, { ids, leads, source: b.source, searchLabel: String(b.searchLabel || '').slice(0, 200), useAi: b.useAi !== false })) }
+  try { res.json(await outreach.prepare(req.user.sub, { ids, leads, source: b.source, searchLabel: String(b.searchLabel || '').slice(0, 200), useAi: b.useAi !== false, identity: b.identity })) }
   catch (e) { outFail(res, e, 'Erro ao preparar a abordagem.') }
 })
 router.patch('/outreach/:id', guard, async (req, res) => {

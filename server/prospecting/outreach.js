@@ -13,6 +13,7 @@
 // 5. Follow-up: sem resposta em N dias, cria um rascunho de follow-up — que também precisa de aprovação.
 const { supabase, isConfigured } = require('../supabaseClient')
 const quality = require('./quality')
+const identity = require('./identity')
 
 const TZ_OFFSET_H = -3 // America/Sao_Paulo (sem horário de verão desde 2019)
 const TICK_MS = 60_000
@@ -61,18 +62,30 @@ const firstName = (name) => {
   const n = String(name || '').replace(/\b(ltda|me|eireli|epp|s\/?a)\b\.?/gi, '').trim()
   return n.split(/\s+/).slice(0, 3).join(' ')
 }
-// Modelo com {nome}, {nome_curto}, {cidade}, {segmento}, {oferta}. "{, nome_curto}" → ", Fulano" (ou nada).
+// Modelo com {nome}, {nome_curto}, {cidade}, {segmento}, {oferta}, {minha_empresa}, {meu_nome}. "{, nome_curto}" → ", Fulano" (ou nada).
 function fillTemplate(tpl, lead = {}, profile = {}) {
-  const vals = { nome: String(lead.name || '').trim(), nome_curto: firstName(lead.name), cidade: String(lead.city || '').trim(), segmento: String(lead.category || '').trim().toLowerCase(), oferta: String(profile.offer || '').trim() }
+  const vals = { nome: String(lead.name || '').trim(), nome_curto: firstName(lead.name), cidade: String(lead.city || '').trim(), segmento: String(lead.category || '').trim().toLowerCase(), oferta: String(profile.offer || '').trim(), minha_empresa: String(profile.company || '').trim(), meu_nome: String(profile.sender || '').trim() }
   return String(tpl || '')
-    .replace(/\{([,;.!?\s-]*)(nome_curto|nome|cidade|segmento|oferta)\}/g, (_, pre, k) => (vals[k] ? `${pre}${vals[k]}` : ''))
+    .replace(/\{([,;.!?\s-]*)(nome_curto|nome|cidade|segmento|oferta|minha_empresa|meu_nome)\}/g, (_, pre, k) => (vals[k] ? `${pre}${vals[k]}` : ''))
     .replace(/[ \t]{2,}/g, ' ').replace(/\s+([,.!?])/g, '$1').trim()
 }
 function defaultOpening(lead = {}, profile = {}) {
   const where = lead.city ? ` aí em ${lead.city}` : ''
+  const hi = `Oi, tudo bem? ${identity.intro(profile)}`
   return profile.offer
-    ? fillTemplate(`Oi, tudo bem? Vi a {nome}${where} e acho que posso ajudar vocês com ${String(profile.offer).slice(0, 140)}. Posso te explicar em 2 minutos por aqui?`, lead, profile)
-    : fillTemplate(`Oi, tudo bem? Vi a {nome}${where} e queria te apresentar um trabalho que pode ajudar vocês a atender e vender mais pelo WhatsApp. Posso te mandar uma explicação rápida?`, lead, profile)
+    ? fillTemplate(`${hi}Vi a {nome}${where} e acho que posso ajudar vocês com ${String(profile.offer).slice(0, 140)}. Posso te explicar em 2 minutos por aqui?`, lead, profile)
+    : fillTemplate(`${hi}Vi a {nome}${where} e queria te apresentar um trabalho que pode ajudar vocês a atender e vender mais pelo WhatsApp. Posso te mandar uma explicação rápida?`, lead, profile)
+}
+
+// Acerta quem está falando num rascunho. null = o texto não dá para aproveitar (usar a abertura padrão).
+// prev: identidade anterior, para trocar o nome antigo pelo novo. strict: texto da IA, confere se ela se passou por outra empresa.
+function fixIdentity(message, me = {}, { prev = {}, strict = true } = {}) {
+  let text = String(message || '')
+  text = identity.swapName(text, prev.company, me.company)
+  text = identity.swapName(text, prev.sender, me.sender)
+  text = identity.fillPlaceholders(text, me)
+  if (identity.hasPlaceholder(text) || (strict && identity.falseIdentity(text, me))) return null
+  return strict ? identity.introduce(text, me) : text
 }
 
 // Quem pode receber a 1ª mensagem. ctx: { excluded: Map, conversations: Set(phone), contacted: Map(phone → status), optedOut: Set(phone) }
@@ -149,8 +162,9 @@ async function saveSettings(userId, patch) {
   return getSettings(userId)
 }
 
-async function profileOf(userId) {
-  const { data } = await supabase.from('prospecting_profiles').select('profile').eq('user_id', userId).maybeSingle().then(r => r, () => ({ data: null }))
+async function profileOf(userId, strict = false) {
+  const { data, error } = await supabase.from('prospecting_profiles').select('profile').eq('user_id', userId).maybeSingle().then(r => r, (e) => ({ data: null, error: e }))
+  if (strict && error) throw error // vai regravar: não pode confundir falha com "vazio"
   return data?.profile || {}
 }
 
@@ -167,7 +181,7 @@ async function optedOutPhones(userId, phones) {
 // IA grátis: uma frase de abertura curta (quando não há diagnóstico).
 async function aiOpening(userId, lead, profile, deps = {}) {
   const chat = deps.chatComplete || require('../aiProvider').chatComplete
-  const system = 'Você escreve a PRIMEIRA mensagem de WhatsApp de um vendedor para uma empresa que ainda não o conhece. Português do Brasil, tom humano e educado, até 300 caracteres, cite 1 detalhe real da empresa (nome, cidade, segmento ou nota no Google), termine com uma pergunta simples. Sem links, sem promessas exageradas, no máximo 1 emoji. Responda só com a mensagem.'
+  const system = 'Você escreve a PRIMEIRA mensagem de WhatsApp de um vendedor para uma empresa que ainda não o conhece. Português do Brasil, tom humano e educado, até 300 caracteres, cite 1 detalhe real da empresa (nome, cidade, segmento ou nota no Google), termine com uma pergunta simples. Sem links, sem promessas exageradas, no máximo 1 emoji. ' + identity.promptRule(profile) + ' Responda só com a mensagem.'
   const user = [
     `OFERTA DO VENDEDOR: ${profile.offer || 'não informada (algo útil para atender e vender mais pelo WhatsApp)'}`,
     `EMPRESA: ${lead.name}`, lead.category ? `Segmento: ${lead.category}` : null, lead.city ? `Cidade: ${lead.city}${lead.state ? '/' + lead.state : ''}` : null,
@@ -176,13 +190,17 @@ async function aiOpening(userId, lead, profile, deps = {}) {
   try {
     const r = await chat({ userId, provider: 'auto', systemPrompt: system, userMessage: user, temperature: 0.6, maxTokens: 200 })
     const text = r?.success ? String(r.response || '').replace(/^["“']|["”']$/g, '').replace(/https?:\/\/\S+/g, '').trim() : ''
-    return text.length >= 20 ? text.slice(0, 400) : null
+    return text.length >= 20 ? fixIdentity(text.slice(0, 400), profile) : null
   } catch { return null }
 }
 
 // Prepara rascunhos para leads de "Meus leads" (ids) ou da busca (leads → salva antes).
-async function prepare(userId, { ids = [], leads = [], source, searchLabel, useAi = true } = {}, deps = {}) {
+async function prepare(userId, { ids = [], leads = [], source, searchLabel, useAi = true, identity: who } = {}, deps = {}) {
   if (!isConfigured) throw httpError(503, 'Supabase não configurado')
+  // Em nome de quem: vem da janela "Preparar abordagem"; sem ela, vale o nome já salvo.
+  const known = identity.cleanIdentity(await profileOf(userId))
+  if (!identity.cleanIdentity(who).company && !known.company) throw Object.assign(httpError(400, 'Informe o nome da sua empresa na aba Abordagem antes de preparar as mensagens.'), { code: 'company_missing' })
+  if (identity.cleanIdentity(who).company) await saveIdentity(userId, who, { refresh: !known.company })
   const saved = require('./saved')
   let rows = []
   if (leads.length) {
@@ -234,6 +252,7 @@ async function prepare(userId, { ids = [], leads = [], source, searchLabel, useA
   for (let i = 0; i < ready.length; i += 3) {
     const part = await Promise.all(ready.slice(i, i + 3).map(async ({ r, phone }) => {
       let message = openingByKey.get(r.key), origin = 'diagnostico'
+      if (message) message = fixIdentity(message, profile)
       if (!message && settings.template) { message = fillTemplate(settings.template, r, profile); origin = 'modelo' }
       if (!message && useAi) { message = await aiOpening(userId, r, profile, deps); origin = 'ia' }
       if (!message) { message = defaultOpening(r, profile); origin = 'modelo' }
@@ -272,9 +291,60 @@ async function summary(userId, now = new Date()) {
   }
   const sentTotal = counts.enviado + counts.respondeu
   return {
+    identity: await getIdentity(userId),
     settings, counts, sentToday, lastSentAt: last, inWindow: inWindow(now, settings),
     replyRate: sentTotal ? Math.round((counts.respondeu / sentTotal) * 100) : null,
   }
+}
+
+// Quem fala, para a tela. suggested: nome já informado em outro agente, enquanto a conta não escolheu.
+async function getIdentity(userId) {
+  const me = identity.cleanIdentity(await profileOf(userId))
+  if (me.company) return { ...me, suggested: '' }
+  for (const t of ['scheduling_agent', 'lead_agent_settings', 'voice_agent']) {
+    const { data } = await supabase.from(t).select('business_name').eq('user_id', userId).maybeSingle().then(r => r, () => ({ data: null }))
+    const name = identity.cleanIdentity({ company: data?.business_name }).company
+    if (name) return { ...me, suggested: name }
+  }
+  return { ...me, suggested: '' }
+}
+// Salva o nome da empresa (e da pessoa) e acerta as mensagens que ainda não saíram.
+async function saveIdentity(userId, body = {}, { refresh = true } = {}) {
+  const me = identity.cleanIdentity(body)
+  if (!me.company) throw httpError(400, 'Informe o nome da sua empresa.')
+  const cur = await profileOf(userId, true)
+  const prev = identity.cleanIdentity(cur)
+  const profile = { ...cur, ...me }
+  const { error } = await supabase.from('prospecting_profiles').upsert({ user_id: userId, profile, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
+  if (error) throw error
+  if (!refresh) return { identity: me, updated: 0 } // outra marca: as mensagens antigas ficam com o nome delas
+
+  const { data: rows, error: e2 } = await supabase.from('prospect_outreach').select('id, lead_id, name, message, origin, status, step').eq('user_id', userId).in('status', ['rascunho', 'aprovado']).limit(1000)
+  if (e2) throw e2
+  const leadIds = [...new Set((rows || []).map(r => r.lead_id).filter(Boolean))]
+  const leads = new Map()
+  for (let i = 0; i < leadIds.length; i += 100) {
+    const { data } = await supabase.from('prospect_leads').select('id, name, city, category').eq('user_id', userId).in('id', leadIds.slice(i, i + 100))
+    for (const l of data || []) leads.set(l.id, l)
+  }
+  let updated = 0
+  for (const r of rows || []) {
+    const next = refreshMessage(r, leads.get(r.lead_id) || { name: r.name }, profile, prev)
+    if (!next || next.message === r.message) continue
+    // O status na condição evita mexer no que acabou de sair.
+    const { data: ok, error: e3 } = await supabase.from('prospect_outreach').update({ ...next, updated_at: new Date().toISOString() }).eq('user_id', userId).eq('id', r.id).eq('status', r.status).select('id')
+    if (e3) throw e3
+    if (ok?.length) updated++
+  }
+  if (updated) emit(userId, 'outreach_update', { identity: true })
+  return { identity: me, updated }
+}
+// Novo texto de uma mensagem parada, ou null para não mexer. O que a pessoa escreveu ou já aprovou só tem o nome trocado.
+function refreshMessage(row, lead, profile, prev) {
+  const strict = row.status === 'rascunho' && ['ia', 'diagnostico'].includes(row.origin)
+  const fixed = fixIdentity(row.message, profile, { prev, strict })
+  if (fixed) return { message: fixed.slice(0, 1000) }
+  return strict && row.step !== 2 ? { message: defaultOpening(lead, profile).slice(0, 1000), origin: 'modelo' } : null
 }
 
 async function editMessage(userId, id, message) {
@@ -290,10 +360,16 @@ async function editMessage(userId, id, message) {
 async function approve(userId, ids, by) {
   const list = [...new Set((ids || []).map(String))].slice(0, 300)
   if (!list.length) throw httpError(400, 'Nada para aprovar.')
+  // Mensagem com campo por preencher ("[Sua Empresa]") não entra na fila.
+  const { data: texts, error: e0 } = await supabase.from('prospect_outreach').select('id, message').eq('user_id', userId).in('id', list).eq('status', 'rascunho')
+  if (e0) throw e0
+  const ok = (texts || []).filter(r => !identity.hasPlaceholder(r.message)).map(r => r.id)
+  const held = (texts || []).length - ok.length
+  if (!ok.length) { if (held) throw httpError(400, 'Falta preencher o nome da sua empresa na mensagem. Informe o nome no alto desta aba.'); return { approved: 0, held } }
   const { data, error } = await supabase.from('prospect_outreach').update({ status: 'aprovado', approved_at: new Date().toISOString(), approved_by: String(by || '').slice(0, 120) || null, reason: null, updated_at: new Date().toISOString() })
-    .eq('user_id', userId).in('id', list).eq('status', 'rascunho').select('id')
+    .eq('user_id', userId).in('id', ok).eq('status', 'rascunho').select('id')
   if (error) throw error
-  return { approved: (data || []).length }
+  return { approved: (data || []).length, held }
 }
 
 async function cancel(userId, ids) {
@@ -355,6 +431,7 @@ async function sendQueued(now = new Date()) {
           return Boolean(c?.length)
         },
         isBlocked: async (row) => {
+          if (identity.hasPlaceholder(row.message)) return 'mensagem com campo por preencher'
           const excluded = await quality.exclusionMap(userId)
           const ex = excluded.get(`phone:${row.phone}`)
           if (ex) return ex === 'opt_out' ? 'pediu para sair' : 'na lista de exclusão'
@@ -451,6 +528,6 @@ async function onInbound({ userId, phone, text }) {
 }
 
 module.exports = {
-  SETTINGS_DEFAULTS, STATUSES, DEFAULT_FOLLOWUP, cleanSettings, inWindow, dayStart, fillTemplate, defaultOpening, eligibility, isDisconnected, processUser,
-  getSettings, saveSettings, prepare, list, summary, editMessage, approve, cancel, retry, onInbound, sendQueued, createFollowups, tick, start, isMissing,
+  SETTINGS_DEFAULTS, STATUSES, DEFAULT_FOLLOWUP, cleanSettings, inWindow, dayStart, fillTemplate, defaultOpening, fixIdentity, refreshMessage, eligibility, isDisconnected, processUser,
+  getSettings, saveSettings, prepare, list, summary, getIdentity, saveIdentity, editMessage, approve, cancel, retry, onInbound, sendQueued, createFollowups, tick, start, isMissing,
 }

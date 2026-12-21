@@ -99,7 +99,7 @@ const fitOf = (score) => (score >= 70 ? 'alto' : score >= 45 ? 'medio' : 'baixo'
 const SYSTEM = `Você é analista de prospecção B2B no Brasil. Avalie se a empresa é um bom cliente para a OFERTA do vendedor, usando só os dados fornecidos (não invente fatos).
 Responda APENAS um JSON válido, sem texto fora dele, no formato:
 {"nota": 0-100, "encaixe": "alto"|"medio"|"baixo", "resumo": "1 frase", "oportunidades": ["até 3 itens curtos, ligados à oferta"], "riscos": ["até 2 itens curtos"], "abertura": "primeira mensagem de WhatsApp, até 300 caracteres"}
-Regras da abertura: português do Brasil, tom humano e educado, cite 1 detalhe real da empresa (do site, da nota no Google ou do segmento), uma pergunta no final, sem promessas exageradas, sem emojis em excesso, sem links. Não use o nome do vendedor.`
+Regras da abertura: português do Brasil, tom humano e educado, cite 1 detalhe real da empresa (do site, da nota no Google ou do segmento), uma pergunta no final, sem promessas exageradas, sem emojis em excesso, sem links. Não use o nome do vendedor, não se apresente como alguém da empresa avaliada e não deixe campos por preencher, como [Sua Empresa].`
 
 function promptFor(lead, sig, rules, profile = {}) {
   const c = lead.company || {}

@@ -233,6 +233,9 @@ async function getProfile(userId) {
 
 async function saveProfile(userId, profile) {
   const clean = cleanProfile(profile)
+  // Empresa e nome de quem fala são salvos pela aba Abordagem: esta tela só preserva.
+  const cur = (await getProfile(userId))?.profile || {}
+  for (const k of ['company', 'sender']) if (cur[k]) clean[k] = cur[k]
   const { error } = await supabase.from('prospecting_profiles')
     .upsert({ user_id: userId, profile: clean, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
   if (error) { if (missing(error)) throw Object.assign(new Error('Perfil na conta indisponível: rode a migração prospecting_quality.sql.'), { status: 503 }); throw error }

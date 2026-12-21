@@ -73,6 +73,13 @@ async function getSettings(userId, db = supabase) {
   const { data, error } = await db.from('lead_agent_settings').select('*').eq('user_id', userId).maybeSingle()
   if (error) { if (isMissing(error)) throw Object.assign(new Error('missing'), { missing: true }); throw error }
   const value = { ...DEFAULTS, ...(data || {}) }
+  // Sem nome próprio neste agente, usa o que a conta informou na Prospecção.
+  if (!value.business_name) {
+    try {
+      const { data: p } = await db.from('prospecting_profiles').select('profile').eq('user_id', userId).maybeSingle()
+      value.business_name = String(p?.profile?.company || '').slice(0, 80)
+    } catch { /* sem perfil de prospecção */ }
+  }
   settingsCache.set(userId, { at: Date.now(), value })
   return value
 }
