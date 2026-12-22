@@ -234,9 +234,14 @@ export const SmartAttendant = () => {
           <input value={cfg.company_name} onChange={e => set('company_name', e.target.value)} style={S.inp} />
           <label style={S.lbl}>Horário de atendimento</label>
           <input value={cfg.business_hours} onChange={e => set('business_hours', e.target.value)} placeholder="08:00-18:00 Seg-Sex" style={S.inp} />
-          <label style={S.lbl}>Regras customizadas</label>
-          <textarea rows={3} value={cfg.custom_rules} onChange={e => set('custom_rules', e.target.value)} style={{ ...S.inp, resize:'vertical' }}
-            placeholder="Ex: Nunca dê desconto acima de 10%. Sempre pergunte o email." />
+          <label style={S.lbl}>O que a empresa oferece e regras</label>
+          <textarea rows={5} value={cfg.custom_rules} onChange={e => set('custom_rules', e.target.value)} style={{ ...S.inp, resize:'vertical' }}
+            placeholder="Ex: Oferecemos diagnóstico empresarial gratuito para donos de empresa. Objetivo: agendar uma conversa de 30 min com um consultor. Pergunte o nome da empresa e o maior desafio. Nunca fale preço." />
+          {!String(cfg.custom_rules || '').trim() && !faqs.some(f => String(f.question || '').trim() && String(f.answer || '').trim()) && (
+            <p data-testid="ai-sem-contexto" style={{ marginTop:8, fontSize:12, lineHeight:1.5, color:'#FBBF24' }}>
+              A IA ainda não sabe o que sua empresa vende. Enquanto este campo e a Base de Conhecimento estiverem vazios, ela só cumprimenta e passa para a equipe, sem explicar nada. Descreva aqui o que você oferece e o objetivo da conversa.
+            </p>
+          )}
         </div>
 
         <HandoffSettings isDemoMode={isDemoMode} />

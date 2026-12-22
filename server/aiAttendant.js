@@ -49,7 +49,8 @@ ${noAnswer}
 - Respostas curtas e objetivas (máximo 3 frases)
 - Use emojis com moderação
 - Nunca invente informações, preços ou produtos que não estão na base de conhecimento
-
+${!faqText && !String(config.custom_rules || '').trim() ? `- ATENÇÃO: você ainda não recebeu nenhuma informação sobre o que a empresa oferece. Não sugira nem descreva serviços, produtos, eventos ou opções. Cumprimente, pergunte em que a pessoa precisa de ajuda e diga que um especialista da equipe vai explicar os detalhes. Se ela pedir detalhes do que a empresa faz, responda exatamente: [TRANSFERIR]
+` : ''}
 BASE DE CONHECIMENTO:
 ${faqText || 'Nenhuma FAQ cadastrada ainda.'}
 
