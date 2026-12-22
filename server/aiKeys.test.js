@@ -76,7 +76,7 @@ describe('/api/ai/chat e gerar mensagem: grátis primeiro', () => {
   afterAll(() => { for (const m of ['./aiKeys', './aiFree', './aiProvider']) delete require.cache[require.resolve(m)] })
   it('sem pedir provedor: Groq primeiro; Claude/OpenAI quebradas não atrapalham', async () => {
     const calls = []
-    stub('./aiKeys', { getKeys: async () => ({ gemini_key: 'g', groq_key: 'q', anthropic_key: 'bad', openai_key: null }) })
+    stub('./aiKeys', { getEffectiveKeys: async () => ({ gemini_key: 'g', groq_key: 'q', anthropic_key: 'bad', openai_key: null }) })
     stub('./aiFree', { askGemini: async (k, s, t) => { calls.push(['gemini', t]); return 'oi do gemini' }, askGroq: async (k, s, t) => { calls.push(['groq', t]); return 'oi do groq' } })
     delete require.cache[require.resolve('./aiProvider')]
     const { chatComplete } = require('./aiProvider')
@@ -86,7 +86,7 @@ describe('/api/ai/chat e gerar mensagem: grátis primeiro', () => {
     expect(calls[0][1]).toContain('Cliente: olá')
   })
   it('sem nenhuma chave: mensagem clara', async () => {
-    stub('./aiKeys', { getKeys: async () => ({}) })
+    stub('./aiKeys', { getEffectiveKeys: async () => ({}) })
     delete require.cache[require.resolve('./aiProvider')]
     const { chatComplete } = require('./aiProvider')
     expect(await chatComplete({ userId: 'u1', userMessage: 'x' })).toMatchObject({ success: false, error: expect.stringMatching(/Gemini, Groq/) })

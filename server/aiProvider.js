@@ -21,7 +21,7 @@ const MODEL_MAP = {
 
 // Chaves decifradas da conta (aiKeys.js).
 async function getApiKeys(userId) {
-  return require('./aiKeys').getKeys(userId) // já confere Supabase/usuário
+  return require('./aiKeys').getEffectiveKeys(userId) // da conta; sem nenhuma, as grátis da plataforma
 }
 
 const clampTemp = (t) => Math.min(Math.max(Number(t) || 0.7, 0), 1)
@@ -102,6 +102,7 @@ async function chatComplete({ userId, provider, systemPrompt, userMessage, tempe
   else { addFree(); addOpenAI('OpenAI GPT-4o-mini'); addClaude('Claude Sonnet') }
 
   if (attempts.length === 0) {
+    if (keys.platformLimited) return { success: false, error: 'A IA de teste da plataforma atingiu o limite de hoje nesta conta. Para não parar, cadastre uma chave grátis (Groq ou Gemini) em Configurações → API & Webhooks.' }
     return { success: false, error: 'Configure uma chave de IA (Gemini, Groq, OpenAI ou Claude) em Configurações → API & Webhooks' }
   }
 

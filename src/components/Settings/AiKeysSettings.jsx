@@ -60,6 +60,12 @@ export function AiKeysSettings({ disabled = false }) {
         </button>
       </div>
       {msgs._all && <p className="text-sm text-brand-red mb-3">{msgs._all.text}</p>}
+      {st._platform?.active && (
+        <div data-testid="ai-platform" className="mb-4 p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-sm text-emerald-200">
+          Sua conta está usando a IA da plataforma (fase de teste): {st._platform.used} de {st._platform.limit} usos hoje.
+          Para não depender desse limite, cadastre sua própria chave grátis abaixo.
+        </div>
+      )}
 
       {PROVIDERS.map(({ id, name, icon: Icon, free, url, placeholder }) => {
         const s = st[id] || {}

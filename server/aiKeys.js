@@ -42,6 +42,49 @@ async function getKeys(userId) {
   return decryptRow(data || {})
 }
 
+// ── IA da plataforma (fase de teste) ────────────────────────────────────────
+// Conta sem nenhuma chave própria usa as chaves GRÁTIS (Groq/Gemini) da conta do
+// dono da plataforma (PLATFORM_AI_FROM_USER) ou do .env (GROQ_API_KEY/GEMINI_API_KEY).
+// As pagas nunca são emprestadas. Teto diário por conta (PLATFORM_AI_DAILY_LIMIT,
+// padrão 150 usos) para um cliente não esgotar a cota de todos; o uso fica contado
+// por conta para virar cobrança depois.
+const PLATFORM_FREE = ['groq_key', 'gemini_key']
+const platformUse = new Map() // userId → { day, n }
+const today = () => new Date().toISOString().slice(0, 10)
+const dailyLimit = () => Math.max(0, Number(process.env.PLATFORM_AI_DAILY_LIMIT ?? 150) || 0)
+const hasAny = (k) => KEY_COLUMNS.some(c => k?.[c])
+
+async function platformKeys() {
+  const out = { groq_key: process.env.GROQ_API_KEY || null, gemini_key: process.env.GEMINI_API_KEY || null }
+  const owner = process.env.PLATFORM_AI_FROM_USER
+  if (owner) {
+    const k = await getKeys(owner).catch(() => ({}))
+    for (const c of PLATFORM_FREE) out[c] = out[c] || k[c] || null
+  }
+  return out
+}
+
+function platformUsage(userId) {
+  const u = platformUse.get(userId)
+  return { used: u && u.day === today() ? u.n : 0, limit: dailyLimit() }
+}
+
+// Chaves para USAR numa chamada de IA: as da conta; sem nenhuma, as grátis da plataforma.
+// (A tela de Configurações continua vendo só as da própria conta — status()/getKeys.)
+async function getEffectiveKeys(userId) {
+  const own = await getKeys(userId)
+  if (hasAny(own) || !userId) return own
+  const plat = await platformKeys()
+  if (!hasAny(plat)) return own
+  const { used, limit } = platformUsage(userId)
+  if (used >= limit) {
+    console.warn(`[ai] conta ${String(userId).slice(0, 8)}: limite diário da IA da plataforma (${limit}) atingido`)
+    return { ...own, platformLimited: true }
+  }
+  platformUse.set(userId, { day: today(), n: used + 1 })
+  return { ...own, ...plat, platform: true }
+}
+
 // Teste no provedor (listagem de modelos: não gasta crédito).
 async function probe(kind, key) {
   const opts = { signal: AbortSignal.timeout(15_000) }
@@ -74,6 +117,8 @@ async function status(userId, { test = false } = {}) {
       if (test) out[kind].test = await probe(kind, k)
     }
   }
+  // Sem chave própria: avisa a tela se a IA da plataforma está cobrindo a conta.
+  if (!hasAny(keys) && hasAny(await platformKeys())) out._platform = { active: true, ...platformUsage(userId) }
   return out
 }
 
@@ -99,4 +144,4 @@ async function save(userId, kind, value, { force = false } = {}) {
   return { saved: true, hint: hint(key), test }
 }
 
-module.exports = { FIELDS, LABEL, KEY_COLUMNS, detectProvider, hint, decryptRow, getKeys, probe, status, save }
+module.exports = { FIELDS, LABEL, KEY_COLUMNS, detectProvider, hint, decryptRow, getKeys, getEffectiveKeys, platformUsage, probe, status, save }

@@ -68,7 +68,7 @@ async function historyForModel(userId, threadId) {
 
 // Chaves decifradas (gravadas cifradas pela tela de Configurações — ver aiKeys.js).
 async function getAiKeys(userId) {
-  return require('../aiKeys').getKeys(userId)
+  return require('../aiKeys').getEffectiveKeys(userId) // sem chave própria: as grátis da plataforma
 }
 
 async function setStatus(userId, agentId, status) {
