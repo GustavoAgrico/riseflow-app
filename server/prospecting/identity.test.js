@@ -81,6 +81,15 @@ describe('modelo Empresarial', () => {
     expect(o.businessName({ name: 'X COMERCIO LTDA', data: { company: { nome_fantasia: 'CAFE DA PRACA' } } })).toBe('Cafe da Praca')
     expect(o.businessName({ name: 'Studio Sol Ltda.' })).toBe('Studio Sol')
     expect(o.businessName({ name: 'Odonto Prime' })).toBe('Odonto Prime')
+    expect(o.businessName({ name: 'Liftup Participacoes LTDA - Scp' })).toBe('Liftup Participacoes')
+    expect(o.businessName({ name: 'DC EMPREENDEDORAS' })).toBe('DC Empreendedoras')
+  })
+  it('lead que é uma pessoa: cumprimenta pelo primeiro nome e fala "sua empresa"', () => {
+    const T = 'Olá{, contato}, tudo bem? Gostaria de disponibilizar essa análise para a {empresa}.'
+    expect(o.fillTemplate(T, { name: 'ANDRE MOURA' }, {})).toBe('Olá, Andre, tudo bem? Gostaria de disponibilizar essa análise para a sua empresa.')
+    expect(o.fillTemplate(T, { name: 'NABOR ALVES MONTEIRO' }, {})).toBe('Olá, Nabor, tudo bem? Gostaria de disponibilizar essa análise para a sua empresa.')
+    expect(o.fillTemplate(T, { name: 'Napumuceno Engenharia' }, {})).toBe('Olá, tudo bem? Gostaria de disponibilizar essa análise para a Napumuceno Engenharia.')
+    expect(o.fillTemplate(T, { name: 'Maria Silva', data: { company: { nome_fantasia: 'Doce Maria' } } }, {})).toBe('Olá, tudo bem? Gostaria de disponibilizar essa análise para a Doce Maria.')
   })
   it('campo entre colchetes que o CRM não conhece continua aparecendo (e bloqueia o envio)', () => {
     expect(o.fillTemplate('Oi [Telefone]', { name: 'X' }, {})).toBe('Oi [Telefone]')

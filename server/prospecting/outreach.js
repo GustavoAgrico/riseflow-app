@@ -64,12 +64,28 @@ const firstName = (name) => {
 }
 // Nome da empresa do lead como se fala: nome fantasia, sem CNPJ na frente, sem "LTDA"/"ME" e sem tudo em maiúsculas.
 const LEGAL = /[\s,.-]+(?:ltda|me|epp|eireli|mei|s\/a|s\.a\.?|limitada)\.?$/i
+const LEGAL_MID = /\s+(?:ltda|eireli|s\/a)(?![\p{L}]).*$/iu // "X LTDA - SCP Centro Oeste"
 const SMALL = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'em'])
+const titleCase = (s) => s.toLowerCase().split(' ').map((w, i) => (i && SMALL.has(w) ? w : !/[aeiouáéíóúâêôãõà]/.test(w) ? w.toUpperCase() : w.replace(/^\p{L}/u, c => c.toUpperCase()))).join(' ')
+// Lead que é uma pessoa ("ANDRE MOURA", perfil de MEI): devolve o primeiro nome. Erra para o lado de não achar.
+const FIRST = new Set(('ana andre andré antonio antônio aline amanda adriana alexandre alex alessandra beatriz bruna bruno camila carla carlos carolina caroline cesar césar claudia cláudia cristiane cristina daniel daniela danilo davi debora débora diego douglas eduardo elaine eliane eneias enéias erica érica fabio fábio fabiana felipe fernanda fernando flavia flávia francisco gabriel gabriela giovana giovanna guilherme gustavo helena henrique igor isabela isabel jessica jéssica joao joão jorge jose josé julia júlia juliana julio júlio larissa laura leandro leonardo leticia letícia lucas luciana luciano luis luís luiz marcela marcelo marcia márcia marcos marcio márcio maria mariana mario mário mateus matheus mauricio maurício michele michelle monica mônica natalia natália nicolas otavio otávio patricia patrícia paula paulo pedro priscila rafael rafaela raquel renata renato ricardo rita roberta roberto rodrigo rogerio rogério rosa sandra sergio sérgio silvia sílvia simone sonia sônia tatiana thais thaís thales thiago tiago vanessa vera vinicius vinícius vitor victor viviane wagner wellington william').split(' '))
+const SURNAME = new Set(('silva santos oliveira souza sousa rodrigues ferreira alves pereira lima gomes costa ribeiro martins carvalho almeida lopes soares fernandes vieira barbosa rocha dias nascimento andrade moreira nunes marques machado mendes freitas cardoso ramos gonçalves goncalves santana teixeira moura monteiro gonzalez gonzález araujo araújo pinto cavalcanti correia batista campos castro melo mello reis miranda duarte azevedo cunha farias faria borges prado peixoto leite').split(' '))
+const BIZ = /(?<!\p{L})(?:com[eé]rcio|servi[cç]os?|studio|est[uú]dio|cl[ií]nica|loja|escola|engenharia|turismo|consultoria|holding|tech|assessoria|advocacia|advogados|contabilidade|cont[aá]bil|imobili[aá]ria|im[oó]veis|academia|restaurante|bar|caf[eé]|padaria|grupo|instituto|centro|odonto\p{L}*|est[eé]tica|sal[aã]o|beleza|moda|distribuidora|ind[uú]stria|transportes?|log[ií]stica|marketing|ag[eê]ncia|digital|solu[cç][oõ]es|empreendimentos|participa[cç][oõ]es|eventos|fotografia|pet|auto|seguros|corretora|lavanderia|doces|buffet|empreendedoras?|associados|cia)(?!\p{L})/iu
+function personFirstName(name) {
+  const w = String(name || '').trim().split(/\s+/)
+  if (w.length < 2 || w.length > 4 || !w.every(x => /^\p{L}+$/u.test(x)) || BIZ.test(name)) return ''
+  const low = w.map(x => x.toLowerCase())
+  return FIRST.has(low[0]) || low.slice(1).some(x => SURNAME.has(x)) ? titleCase(w[0]) : ''
+}
 function businessName(lead = {}) {
-  const raw = String(lead.data?.company?.nome_fantasia || lead.name || '').replace(/\s+/g, ' ').trim()
+  const fantasia = String(lead.data?.company?.nome_fantasia || '').trim()
+  if (!fantasia && personFirstName(lead.name)) return 'sua empresa'
+  const raw = String(fantasia || lead.name || '').replace(/\s+/g, ' ').trim()
   let n = raw.replace(/^[\d./-]{8,}\s*/, '')
   for (let i = 0; i < 3 && LEGAL.test(n); i++) n = n.replace(LEGAL, '').trim()
-  if (n === n.toUpperCase() && /\p{L}{4,}/u.test(n)) n = n.toLowerCase().split(' ').map((w, i) => (i && SMALL.has(w) ? w : w.replace(/^\p{L}/u, c => c.toUpperCase()))).join(' ')
+  const cut = n.replace(LEGAL_MID, '').trim()
+  if (cut.length >= 3) n = cut
+  if (n === n.toUpperCase() && /\p{L}{4,}/u.test(n)) n = titleCase(n)
   return n || String(lead.name || '').trim()
 }
 // Campos entre colchetes que as pessoas costumam escrever no modelo ("Olá, [Nome]"). [Nome] = pessoa do contato.
@@ -78,7 +94,7 @@ const BRACKETS = { nome: 'contato', 'nome do contato': 'contato', contato: 'cont
 // "{, nome_curto}" → ", Fulano" (ou nada). Campo sem valor some sem deixar vírgula ou linha sobrando.
 function fillTemplate(tpl, lead = {}, profile = {}) {
   const vals = {
-    nome: String(lead.name || '').trim(), nome_curto: firstName(lead.name), empresa: businessName(lead), contato: String(lead.contact_name || lead.data?.contact_name || '').trim(),
+    nome: String(lead.name || '').trim(), nome_curto: firstName(lead.name), empresa: businessName(lead), contato: String(lead.contact_name || lead.data?.contact_name || '').trim() || (lead.data?.company?.nome_fantasia ? '' : personFirstName(lead.name)),
     cidade: String(lead.city || '').trim(), segmento: String(lead.category || '').trim().toLowerCase(), oferta: String(profile.offer || '').trim(),
     minha_empresa: String(profile.company || '').trim(), meu_nome: String(profile.sender || '').trim(), apresentacao: identity.intro(profile).trim(),
   }
