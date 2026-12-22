@@ -88,6 +88,9 @@ describe('modelo Empresarial', () => {
     const T = 'Olá{, contato}, tudo bem? Gostaria de disponibilizar essa análise para a {empresa}.'
     expect(o.fillTemplate(T, { name: 'ANDRE MOURA' }, {})).toBe('Olá, Andre, tudo bem? Gostaria de disponibilizar essa análise para a sua empresa.')
     expect(o.fillTemplate(T, { name: 'NABOR ALVES MONTEIRO' }, {})).toBe('Olá, Nabor, tudo bem? Gostaria de disponibilizar essa análise para a sua empresa.')
+    expect(o.fillTemplate(T, { name: 'Gustavo Salles (Hiring for Top BR Startups)' }, {})).toMatch(/^Olá, Gustavo,.*sua empresa\.$/)
+    expect(o.fillTemplate(T, { name: 'Prof. Rafael Gonçalves' }, {})).toMatch(/^Olá, Rafael,/)
+    expect(o.fillTemplate(T, { name: 'Andreia Oliveira, MSc.' }, {})).toMatch(/^Olá, Andreia,/)
     expect(o.fillTemplate(T, { name: 'Napumuceno Engenharia' }, {})).toBe('Olá, tudo bem? Gostaria de disponibilizar essa análise para a Napumuceno Engenharia.')
     expect(o.fillTemplate(T, { name: 'Maria Silva', data: { company: { nome_fantasia: 'Doce Maria' } } }, {})).toBe('Olá, tudo bem? Gostaria de disponibilizar essa análise para a Doce Maria.')
   })
