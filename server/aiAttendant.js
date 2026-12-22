@@ -13,7 +13,6 @@ const axios = require('axios')
 const { supabase, isConfigured } = require('./supabaseClient')
 const { sendText, getWaitingExecution, hasMatchingFlow } = require('./flowEngine')
 const { askGemini, askGroq } = require('./aiFree')
-const { decryptRow } = require('./aiKeys')
 const { parseActions, actionsPrompt } = require('./aiActionParser')
 const aiActions = require('./aiActions')
 const crm = require('./crmActions')
@@ -139,12 +138,10 @@ async function aiRespond({ jid, text, pushName, fromMe, userId: ownerId }) {
       return false
     }
 
-    // select('*'): não quebra enquanto gemini_key/groq_key não forem migradas no banco.
-    const { data: rawSettings } = await supabase.from('settings')
-      .select('*').eq('user_id', userId).maybeSingle()
-    const settings = rawSettings ? { ...rawSettings, ...decryptRow(rawSettings) } : rawSettings // chaves cifradas
+    // Chaves da conta; sem nenhuma, as grátis da plataforma (fase de teste, com teto diário).
+    const settings = await require('./aiKeys').getEffectiveKeys(userId)
     if (!settings?.gemini_key && !settings?.groq_key && !settings?.openai_key && !settings?.anthropic_key) {
-      console.log('[IA] Nenhuma API key configurada (Configurações → Integrações)')
+      console.log(`[IA] conta ${String(userId).slice(0, 8)}: sem chave de IA${settings?.platformLimited ? ' (limite diário da IA da plataforma)' : ''}`)
       return false
     }
 
@@ -237,9 +234,9 @@ async function generateFlowReply(ctx, nodeData = {}, vars = {}) {
   if (!userId) return null
 
   try {
-    const { data: rawSettings } = await supabase.from('settings').select('*').eq('user_id', userId).maybeSingle()
-    if (!rawSettings) return null
-    const settings = { ...rawSettings, ...decryptRow(rawSettings) } // chaves cifradas
+    // Chaves da conta; sem nenhuma, as grátis da plataforma.
+    const settings = await require('./aiKeys').getEffectiveKeys(userId)
+    if (!settings?.gemini_key && !settings?.groq_key && !settings?.openai_key && !settings?.anthropic_key) return null
 
     let systemPrompt = nodeData.instructions || ''
     if (nodeData.useSavedConfig) {
