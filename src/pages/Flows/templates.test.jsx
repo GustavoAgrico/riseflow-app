@@ -39,6 +39,20 @@ describe('modelos de funil', () => {
     for (const n of tpl.nodes) expect(String(n.data.text || n.data.notice || n.data.title || '')).not.toMatch(/\[[^\]\n]{2,40}\]/)
   })
 
+  it('diagnóstico: resposta fora do assunto pede de novo, resposta válida segue', () => {
+    const tpl = FLOW_TEMPLATES.find(t => t.id === 'diagnostico-empresarial')
+    const cond = tpl.nodes.find(n => n.type === 'actionCondition')
+    // mesma regra do varMatches('varContains') do servidor
+    const ok = (txt) => cond.data.varValue.split(',').some(v => txt.toLowerCase().includes(v.trim()))
+    for (const t of ['ola', 'Olá', 'tudo bem', 'bom dia', 'ok', 'sim']) expect(ok(t), t).toBe(false)
+    for (const t of ['Vendas', 'gestão', 'minha equipe', 'falta de caixa', 'financeiro', 'captar clientes', 'Marketing']) expect(ok(t), t).toBe(true)
+    const to = (src, h) => tpl.edges.find(e => e.source === src && e.sourceHandle === h)?.target
+    expect(to(cond.id, 'no')).toBe('r')
+    expect(tpl.edges.find(e => e.source === 'r').target).toBe('b') // volta a aguardar
+    expect(to(cond.id, 'yes')).toBe('c')
+    expect(tpl.edges.find(e => e.source === 'c').target).toBe('d') // espera o nº de pessoas antes de seguir
+  })
+
   it('cada uso é uma cópia nova', () => {
     const a = instantiate(FLOW_TEMPLATES[0])
     a.nodes[0].data.keywords = 'mudou'

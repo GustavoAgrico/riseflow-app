@@ -29,6 +29,10 @@ const tags = (...list) => ({ tags: list })
 const task = (title, due = 'hoje') => ({ title, due })
 const transfer = (notice) => ({ assignTo: '', notice })
 
+// Respostas que contam como "falou do desafio da empresa" (a condição usa "contém").
+// Um "olá" ou "tudo bem" não passa e o funil pede de novo.
+export const DESAFIO_OK = 'venda,vender,comercial,cliente,marketing,gest,administra,process,organiza,planej,estrat,equipe,time,pessoa,funcion,colaborador,contrat,lideran,financ,caixa,dinheiro,lucr,fatur,custo,dívida,divida,cresc,resultado,produ,opera,tempo,todos,todas'
+
 export const FLOW_TEMPLATES = [
   // ── Empresários e consultoria ────────────────────────────────────────────
   {
@@ -38,16 +42,19 @@ export const FLOW_TEMPLATES = [
       n('t', 'triggerKeyword', 0, 0, kw('diagnóstico,diagnostico,consultoria,análise,analise')),
       n('a', 'actionSendText', 0, 1, text('Olá, {{nome}}, tudo bem?\n\nNosso diagnóstico empresarial é gratuito e mostra oportunidades de melhoria na gestão, no direcionamento e nos resultados da sua empresa.\n\nPara preparar a análise: hoje o maior desafio está em vendas, gestão, equipe ou financeiro?')),
       n('b', 'actionWaitReply', 0, 2, wait('desafio')),
-      n('c', 'actionSendText', 0, 3, text('Entendi, obrigado! E quantas pessoas trabalham na empresa hoje?')),
-      n('d', 'actionWaitReply', 0, 4, wait('equipe')),
-      n('f', 'actionApplyTag', 0, 5, tags('diagnostico-empresarial')),
-      n('g', 'actionCreateTask', 0, 6, task('Agendar diagnóstico com {{nome}} · desafio: {{desafio}} · equipe: {{equipe}}')),
-      n('h', 'actionSendText', 0, 7, text('Perfeito, {{nome}}! Um especialista vai falar com você para marcar o diagnóstico (cerca de 40 minutos, online). Prefere de manhã ou à tarde?')),
-      n('i', 'actionWaitReply', 0, 8, wait('periodo')),
-      n('j', 'actionTransfer', 0, 9, transfer('Anotado! Já vou te passar para o especialista confirmar o horário.')),
+      n('v', 'actionCondition', 0, 3, contains('desafio', DESAFIO_OK)),
+      n('r', 'actionSendText', -1, 3, text('Desculpe, não entendi. Para preparar o diagnóstico, preciso entender o momento atual da sua empresa: hoje o principal desafio está em vendas, gestão, equipe ou financeiro?')),
+      n('c', 'actionSendText', 0, 4, text('Entendi, obrigado! E quantas pessoas trabalham na empresa hoje?')),
+      n('d', 'actionWaitReply', 0, 5, wait('equipe')),
+      n('f', 'actionApplyTag', 0, 6, tags('diagnostico-empresarial')),
+      n('g', 'actionCreateTask', 0, 7, task('Agendar diagnóstico com {{nome}} · desafio: {{desafio}} · equipe: {{equipe}}')),
+      n('h', 'actionSendText', 0, 8, text('Perfeito, {{nome}}! Um especialista vai falar com você para marcar o diagnóstico (cerca de 40 minutos, online). Prefere de manhã ou à tarde?')),
+      n('i', 'actionWaitReply', 0, 9, wait('periodo')),
+      n('j', 'actionTransfer', 0, 10, transfer('Anotado! Já vou te passar para o especialista confirmar o horário.')),
       n('x', 'actionSendText', 1, 3, text('Oi, {{nome}}! Ficou alguma dúvida sobre o diagnóstico gratuito? Se preferir, me diga só o maior desafio da empresa hoje que eu sigo daqui.')),
     ],
-    edges: [e('t', 'a'), e('a', 'b'), e('b', 'c', 'replied'), e('b', 'x', 'timeout'), e('c', 'd'), e('d', 'f', 'replied'), e('d', 'f', 'timeout'), e('f', 'g'), e('g', 'h'), e('h', 'i'), e('i', 'j', 'replied'), e('i', 'j', 'timeout')],
+    // Resposta fora do assunto ("olá", "tudo bem") → pede de novo e volta a aguardar (r → b).
+    edges: [e('t', 'a'), e('a', 'b'), e('b', 'v', 'replied'), e('b', 'x', 'timeout'), e('v', 'c', 'yes'), e('v', 'r', 'no'), e('r', 'b'), e('c', 'd'), e('d', 'f', 'replied'), e('d', 'f', 'timeout'), e('f', 'g'), e('g', 'h'), e('h', 'i'), e('i', 'j', 'replied'), e('i', 'j', 'timeout')],
   },
   {
     id: 'qualifica-decisor', segment: 'empresarios', label: 'Qualificação do decisor (B2B)',

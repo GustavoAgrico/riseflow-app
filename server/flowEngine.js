@@ -67,7 +67,11 @@ function keywordMatches(data = {}, text = '') {
   const hay = ignoreCase ? text.toLowerCase() : text
   return list.some((k) => {
     const needle = ignoreCase ? k.toLowerCase() : k
-    return data.exactMatch ? hay.trim() === needle : hay.includes(needle)
+    if (data.exactMatch) return hay.trim() === needle
+    // "Contém a palavra": a palavra-chave precisa começar uma palavra da mensagem.
+    // Assim "oi" dispara com "oi, tudo bem" mas não com "foi" ou "depois".
+    const esc = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`(^|[^\\p{L}\\p{N}])${esc}`, 'u').test(hay)
   })
 }
 
@@ -542,4 +546,4 @@ async function hasMatchingFlow(jid, text, userId) {
 
 // sendText/getWaitingExecution/hasMatchingFlow também são usados pelo aiAttendant.js
 // saveSentMessage é exportado para testes diretos do writer de mensagens enviadas.
-module.exports = { applyVars, varMatches, handleIncomingMessage, sweepTimeouts, sendText, saveSentMessage, getWaitingExecution, hasMatchingFlow, setIo }
+module.exports = { applyVars, varMatches, keywordMatches, handleIncomingMessage, sweepTimeouts, sendText, saveSentMessage, getWaitingExecution, hasMatchingFlow, setIo }

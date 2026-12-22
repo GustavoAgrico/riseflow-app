@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-const { applyVars, varMatches } = require('./flowEngine')
+const { applyVars, varMatches, keywordMatches } = require('./flowEngine')
 
 describe('funil: variáveis e condições', () => {
   it('nome vazio não deixa vírgula sobrando', () => {
@@ -16,5 +16,15 @@ describe('funil: variáveis e condições', () => {
     expect(varMatches('varEquals', { opcao: '1' }, 'opcao', '1,um')).toBe(true)
     expect(varMatches('varEquals', { opcao: '12' }, 'opcao', '1')).toBe(false)
     expect(varMatches('varEquals', { opcao: 'Sim' }, 'opcao', 'sim')).toBe(true)
+  })
+  it('palavra-chave "contém" só casa no começo de uma palavra', () => {
+    const d = { keywords: 'oi, ola, olá, bom dia, diagnóstico,', exactMatch: false, ignoreCase: true }
+    expect(keywordMatches(d, 'Oi, tudo bem?')).toBe(true)
+    expect(keywordMatches(d, 'Olá!')).toBe(true)
+    expect(keywordMatches(d, 'Bom dia, pessoal')).toBe(true)
+    expect(keywordMatches(d, 'quero o diagnósticos')).toBe(true)
+    expect(keywordMatches(d, 'foi ótimo, depois te falo')).toBe(false)
+    expect(keywordMatches(d, 'oito pessoas')).toBe(true) // começa com "oi": limitação aceita
+    expect(keywordMatches({ keywords: 'oi', exactMatch: true }, 'oi tudo bem')).toBe(false)
   })
 })
