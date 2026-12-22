@@ -18,7 +18,7 @@ export const SEGMENTS = [
 
 const EDGE = { type: 'smoothstep', animated: true, style: { stroke: '#FF6B35', strokeWidth: 2 } }
 // Nó na coluna c (0 = centro, -1 esquerda, 1 direita) e linha r.
-const n = (id, type, c, r, data) => ({ id, type, position: { x: 300 + c * 360, y: 40 + r * 300 }, data })
+const n = (id, type, c, r, data) => ({ id, type, position: { x: 300 + c * 400, y: 40 + r * 480 }, data })
 const e = (source, target, sourceHandle) => ({ id: `e-${source}-${target}${sourceHandle ? `-${sourceHandle}` : ''}`, source, target, ...(sourceHandle ? { sourceHandle } : {}), ...EDGE })
 
 const kw = (keywords) => ({ keywords, exactMatch: false, ignoreCase: true })
