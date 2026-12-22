@@ -37,6 +37,17 @@ function applyVars(text, vars = {}, ctx = {}) {
     .replace(/\{\{\s*telefone\s*\}\}/gi, ctx.contact?.phone || jidToNumber(ctx.jid))
     .replace(/\{\{\s*data\s*\}\}/gi, new Date().toLocaleDateString('pt-BR'))
     .replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => (vars?.[k] != null ? String(vars[k]) : ''))
+    // Nome vazio não deixa "Olá, , tudo bem?" nem "Olá, !"
+    .replace(/,[ \t]*,/g, ',').replace(/,[ \t]*([!?])/g, '$1')
+}
+
+/* Condição sobre variável: "{{resposta}}" ou "resposta"; valor aceita lista "sim,quero,pode" (qualquer um). */
+function varMatches(op, vars = {}, varName = '', varValue = '') {
+  const key = String(varName || '').replace(/[{}\s]/g, '')
+  const got = String(vars?.[key] ?? '').trim().toLowerCase()
+  const options = String(varValue ?? '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+  if (!options.length) return op === 'varEquals' ? got === '' : false
+  return options.some(v => (op === 'varEquals' ? got === v : got.includes(v)))
 }
 
 /* Aresta de saída de um nó (handle opcional p/ nós com múltiplas saídas). */
@@ -397,14 +408,13 @@ async function runFlow(flow, execution, startNodeId, ctx) {
         const tags = ctx.contact?.tags || []
         if (op === 'hasTag') result = data.tag && tags.map(t => t.toLowerCase()).includes(data.tag.toLowerCase())
         else if (op === 'noTag') result = !data.tag || !tags.map(t => t.toLowerCase()).includes(data.tag.toLowerCase())
-        else if (op === 'varEquals') result = String(variables[data.varName] ?? '') === String(data.varValue ?? '')
-        else if (op === 'varContains') result = String(variables[data.varName] ?? '').toLowerCase().includes(String(data.varValue ?? '').toLowerCase())
+        else if (op === 'varEquals' || op === 'varContains') result = varMatches(op, variables, data.varName, data.varValue)
         else if (op === 'replied') result = !!ctx.text
         currentId = nextNodeId(edges, currentId, result ? 'yes' : 'no')
       } else if (type === 'actionAIReply') {
         try {
           const aiRespond = require('./aiAttendant')
-          const reply = await aiRespond.generateFlowReply(ctx, data, variables)
+          const reply = await aiRespond.generateFlowReply(ctx, { ...data, instructions: applyVars(data.instructions, variables, ctx) }, variables)
           if (reply) await sendText(ctx, reply)
         } catch (e) { console.warn('[flowEngine] actionAIReply falhou:', e?.message ?? e) }
         currentId = nextNodeId(edges, currentId)
@@ -532,4 +542,4 @@ async function hasMatchingFlow(jid, text, userId) {
 
 // sendText/getWaitingExecution/hasMatchingFlow também são usados pelo aiAttendant.js
 // saveSentMessage é exportado para testes diretos do writer de mensagens enviadas.
-module.exports = { handleIncomingMessage, sweepTimeouts, sendText, saveSentMessage, getWaitingExecution, hasMatchingFlow, setIo }
+module.exports = { applyVars, varMatches, handleIncomingMessage, sweepTimeouts, sendText, saveSentMessage, getWaitingExecution, hasMatchingFlow, setIo }

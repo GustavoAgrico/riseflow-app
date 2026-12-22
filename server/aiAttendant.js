@@ -248,7 +248,9 @@ async function generateFlowReply(ctx, nodeData = {}, vars = {}) {
         const { data: faqs } = await supabase.from('knowledge_base').select('question, answer').eq('user_id', userId)
         const flowPhone = String(ctx.contact?.phone || ctx.phone || String(ctx.jid || '').split('@')[0] || '').replace(/\D/g, '')
         const flowMemory = flowPhone ? await require('./insights/memory').memoryForPrompt(userId, flowPhone) : ''
+        // A configuração do atendente dá o contexto da empresa; as instruções do passo do funil vêm junto.
         systemPrompt = buildSystemPrompt(config, faqs, '', ctx.contact?.name || ctx.pushName || '', flowMemory)
+          + (nodeData.instructions ? `\n\nInstruções deste passo do funil:\n${nodeData.instructions}` : '')
       }
     }
     if (!systemPrompt) systemPrompt = 'Você é um assistente prestativo. Responda de forma breve e objetiva.'

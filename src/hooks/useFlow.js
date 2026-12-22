@@ -19,14 +19,15 @@ export function canActivate(nodes = [], edges = []) {
 /* Ignora mudanças de seleção/dimensão (não contam como "alteração não salva"). */
 const meaningful = (changes) => changes.some((c) => c.type !== 'select' && c.type !== 'dimensions')
 
-export function useFlow(flowId) {
-  const [nodes, setNodes, onNodesChangeRaw] = useNodesState([])
-  const [edges, setEdges, onEdgesChangeRaw] = useEdgesState([])
-  const [name, setNameState] = useState('Novo Funil')
+// initial: { name, nodes, edges } de um modelo pronto, para um funil novo (ainda não salvo).
+export function useFlow(flowId, initial = null) {
+  const [nodes, setNodes, onNodesChangeRaw] = useNodesState(flowId ? [] : initial?.nodes ?? [])
+  const [edges, setEdges, onEdgesChangeRaw] = useEdgesState(flowId ? [] : initial?.edges ?? [])
+  const [name, setNameState] = useState((!flowId && initial?.name) || 'Novo Funil')
   const [status, setStatus] = useState('paused')
   const [isSaving, setIsSaving] = useState(false)
   const [lastSaved, setLastSaved] = useState(null)
-  const [hasChanges, setHasChanges] = useState(false)
+  const [hasChanges, setHasChanges] = useState(!flowId && !!initial?.nodes?.length)
   const [loading, setLoading] = useState(!!flowId)
 
   const { getNodes, getEdges } = useReactFlow()

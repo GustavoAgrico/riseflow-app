@@ -78,8 +78,8 @@ function SaveStatus({ isSaving, hasChanges, lastSaved }) {
   )
 }
 
-function EditorInner({ flowId, onBack }) {
-  const flow = useFlow(flowId)
+function EditorInner({ flowId, initial, onBack }) {
+  const flow = useFlow(flowId, initial)
   const { screenToFlowPosition, getNodes, getEdges } = useReactFlow()
   const [tags, setTags] = useState([])
   const [agents] = useState([])
@@ -208,7 +208,7 @@ function EditorInner({ flowId, onBack }) {
                   <div className="text-center glass rounded-2xl px-10 py-8 max-w-xs">
                     <div className="flex justify-center mb-3"><Zap size={36} className="text-brand-orange" /></div>
                     <p className="font-display font-bold text-white text-sm mb-1">Canvas vazio</p>
-                    <p className="text-slate-500 text-xs leading-relaxed">Arraste gatilhos e ações da barra lateral para montar seu funil</p>
+                    <p className="text-slate-500 text-xs leading-relaxed">Arraste gatilhos e ações da barra lateral para montar seu funil, ou volte e escolha um modelo pronto</p>
                   </div>
                 </div>
               )}
@@ -220,10 +220,10 @@ function EditorInner({ flowId, onBack }) {
   )
 }
 
-export default function FlowEditor({ flowId, onBack }) {
+export default function FlowEditor({ flowId, initial, onBack }) {
   return (
     <ReactFlowProvider>
-      <EditorInner flowId={flowId} onBack={onBack} />
+      <EditorInner flowId={flowId} initial={initial} onBack={onBack} />
     </ReactFlowProvider>
   )
 }

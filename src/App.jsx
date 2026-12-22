@@ -44,7 +44,6 @@ import { ForgotPassword } from '@pages/ForgotPassword'
 import { ResetPassword } from '@pages/ResetPassword'
 import { Chat } from '@pages/Chat'
 import { SmartAttendant } from '@pages/SmartAttendant'
-import { FlowBuilder } from '@pages/FlowBuilder'
 import Flows from '@pages/Flows'
 import { Templates } from '@pages/Templates'
 import { Plans } from '@pages/Plans'
@@ -196,10 +195,11 @@ function App() {
               <Route path="/hoje" element={<PrivateRoute><Today /></PrivateRoute>} />
               <Route path="/chat" element={<PrivateRoute><Chat /></PrivateRoute>} />
               <Route path="/smart-attendant" element={<PrivateRoute><SmartAttendant /></PrivateRoute>} />
-              <Route path="/flow-builder" element={<PrivateRoute><FlowBuilder /></PrivateRoute>} />
-              <Route path="/flow-builder/:id" element={<PrivateRoute><FlowBuilder /></PrivateRoute>} />
-              <Route path="/flows" element={<PrivateRoute><FlowBuilder /></PrivateRoute>} />
-              <Route path="/flows/:id" element={<PrivateRoute><FlowBuilder /></PrivateRoute>} />
+              {/* Um editor só: o que o servidor executa (nodes/edges). O antigo gravava em flow_data, que nada lia. */}
+              <Route path="/flow-builder" element={<Navigate to="/flows" replace />} />
+              <Route path="/flow-builder/:id" element={<Navigate to="/flows" replace />} />
+              <Route path="/flows" element={<PrivateRoute><Flows /></PrivateRoute>} />
+              <Route path="/flows/:id" element={<PrivateRoute><Flows /></PrivateRoute>} />
               <Route path="/flows-novo" element={<PrivateRoute><Flows /></PrivateRoute>} />
               <Route path="/crm" element={<PrivateRoute><CRM /></PrivateRoute>} />
               <Route path="/crm/board" element={<PrivateRoute><PipelineBoard /></PrivateRoute>} />

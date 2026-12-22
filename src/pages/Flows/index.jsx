@@ -1,8 +1,11 @@
-// Página de funis (/flows-novo): lista os funis do usuário em cards e abre o editor.
+// Página de funis (/flows, /flows/:id): lista os funis do usuário, oferece modelos prontos e abre o editor.
 import React, { useState, useEffect, useCallback } from 'react'
+import { useParams, useNavigate } from 'react-router-dom'
 import { Plus, Pencil, Trash2, Loader2, Workflow, Circle } from 'lucide-react'
 import { flowsService } from '@services/flowsService'
 import FlowEditor from './FlowEditor'
+import { TemplatePicker } from './TemplatePicker'
+import { instantiate } from './templates'
 
 const fmtDate = (d) => {
   if (!d) return '—'
@@ -117,18 +120,29 @@ function FlowsList({ onNew, onEdit }) {
   )
 }
 
-/* ── Orquestração: alterna entre lista e editor ── */
+/* ── Orquestração: lista → modelos → editor ── */
 export default function Flows() {
-  const [view, setView] = useState('list')   // 'list' | 'editor'
-  const [editingId, setEditingId] = useState(null)
+  const { id: routeId } = useParams()
+  const navigate = useNavigate()
+  const [view, setView] = useState(routeId ? 'editor' : 'list')   // 'list' | 'editor'
+  const [editingId, setEditingId] = useState(routeId ?? null)
+  const [initial, setInitial] = useState(null)
+  const [picking, setPicking] = useState(false)
+  const [seq, setSeq] = useState(0)
 
-  const openNew = () => { setEditingId(null); setView('editor') }
-  const openEdit = (id) => { setEditingId(id); setView('editor') }
-  const backToList = () => { setView('list'); setEditingId(null) }
+  const openNew = () => setPicking(true)
+  const start = (tpl) => { setPicking(false); setInitial(tpl ? instantiate(tpl) : null); setEditingId(null); setSeq(s => s + 1); setView('editor') }
+  const openEdit = (id) => { setInitial(null); setEditingId(id); setView('editor') }
+  const backToList = () => { setView('list'); setEditingId(null); setInitial(null); if (routeId) navigate('/flows', { replace: true }) }
 
   if (view === 'editor') {
-    // key força remontagem (e recarga) ao trocar de funil.
-    return <FlowEditor key={editingId ?? 'new'} flowId={editingId} onBack={backToList} />
+    // key força remontagem (e recarga) ao trocar de funil ou de modelo.
+    return <FlowEditor key={editingId ?? `new-${seq}`} flowId={editingId} initial={initial} onBack={backToList} />
   }
-  return <FlowsList onNew={openNew} onEdit={openEdit} />
+  return (
+    <>
+      <FlowsList onNew={openNew} onEdit={openEdit} />
+      {picking && <TemplatePicker onPick={start} onClose={() => setPicking(false)} />}
+    </>
+  )
 }
