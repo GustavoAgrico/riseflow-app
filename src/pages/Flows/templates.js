@@ -23,6 +23,8 @@ const e = (source, target, sourceHandle) => ({ id: `e-${source}-${target}${sourc
 
 const kw = (keywords) => ({ keywords, exactMatch: false, ignoreCase: true })
 const text = (t) => ({ text: t, delay: 2 })
+// Mensagem com pausa maior, como alguém digitando.
+const human = (t, delay = 7) => ({ text: t, delay })
 const wait = (saveAs, waitValue = 24, waitUnit = 'hours') => ({ saveAs, waitValue, waitUnit })
 const contains = (varName, varValue) => ({ operator: 'varContains', varName, varValue })
 const tags = (...list) => ({ tags: list })
@@ -40,21 +42,29 @@ export const FLOW_TEMPLATES = [
     desc: 'Oferece o diagnóstico, descobre o maior desafio e o tamanho da empresa e cria a tarefa para agendar',
     nodes: [
       n('t', 'triggerKeyword', 0, 0, kw('diagnóstico,diagnostico,consultoria,análise,analise')),
-      n('a', 'actionSendText', 0, 1, text('Olá, {{nome}}, tudo bem?\n\nNosso diagnóstico empresarial é gratuito e mostra oportunidades de melhoria na gestão, no direcionamento e nos resultados da sua empresa.\n\nPara preparar a análise: hoje o maior desafio está em vendas, gestão, equipe ou financeiro?')),
+      // Tom de conversa entre pessoas: primeiro nome, frases curtas, pausa de "digitação" e
+      // nada de "vou te passar para o especialista" — quem assume depois continua a mesma conversa.
+      n('a', 'actionSendText', 0, 1, human('Oi, {{primeiro_nome}}, tudo bem?\n\nNosso diagnóstico empresarial é gratuito e mostra oportunidades de melhoria na gestão, no direcionamento e nos resultados da sua empresa.\n\nPra eu já ir preparando a análise: hoje o maior desafio está em vendas, gestão, equipe ou financeiro?', 5)),
       n('b', 'actionWaitReply', 0, 2, wait('desafio')),
       n('v', 'actionCondition', 0, 3, contains('desafio', DESAFIO_OK)),
-      n('r', 'actionSendText', -1, 3, text('Desculpe, não entendi. Para preparar o diagnóstico, preciso entender o momento atual da sua empresa: hoje o principal desafio está em vendas, gestão, equipe ou financeiro?')),
-      n('c', 'actionSendText', 0, 4, text('Entendi, obrigado! E quantas pessoas trabalham na empresa hoje?')),
-      n('d', 'actionWaitReply', 0, 5, wait('equipe')),
-      n('f', 'actionApplyTag', 0, 6, tags('diagnostico-empresarial')),
-      n('g', 'actionCreateTask', 0, 7, task('Agendar diagnóstico com {{nome}} · desafio: {{desafio}} · equipe: {{equipe}}')),
-      n('h', 'actionSendText', 0, 8, text('Perfeito, {{nome}}! Um especialista vai falar com você para marcar o diagnóstico (cerca de 40 minutos, online). Prefere de manhã ou à tarde?')),
-      n('i', 'actionWaitReply', 0, 9, wait('periodo')),
-      n('j', 'actionTransfer', 0, 10, transfer('Anotado! Já vou te passar para o especialista confirmar o horário.')),
-      n('x', 'actionSendText', 1, 3, text('Oi, {{nome}}! Ficou alguma dúvida sobre o diagnóstico gratuito? Se preferir, me diga só o maior desafio da empresa hoje que eu sigo daqui.')),
+      n('r', 'actionSendText', -1, 3, human('Desculpa, acho que não entendi direito 😅\nMe conta: hoje o que mais pesa aí na empresa é vendas, gestão, equipe ou financeiro?')),
+      n('b2', 'actionWaitReply', -1, 4, wait('desafio')),
+      n('v2', 'actionCondition', -1, 5, contains('desafio', DESAFIO_OK)),
+      n('r2', 'actionSendText', -2, 5, human('Pode ser numa palavra só, tipo "vendas" ou "financeiro". Qual área você sente que mais precisa de atenção agora?')),
+      n('c', 'actionSendText', 0, 6, human('Entendi, faz sentido. E hoje vocês são quantas pessoas na empresa?')),
+      n('d', 'actionWaitReply', 0, 7, wait('equipe')),
+      n('f', 'actionApplyTag', 0, 8, tags('diagnostico-empresarial')),
+      n('g', 'actionCreateTask', 0, 9, task('Agendar diagnóstico com {{nome}} · desafio: {{desafio}} · equipe: {{equipe}}')),
+      n('h', 'actionSendText', 0, 10, human('Perfeito, {{primeiro_nome}}! O diagnóstico leva uns 40 minutos, online. Pra você fica melhor de manhã ou à tarde?')),
+      n('i', 'actionWaitReply', 0, 11, wait('periodo')),
+      n('j', 'actionTransfer', 0, 12, { ...transfer('Combinado! Vou olhar a agenda aqui e já te mando o horário certinho.'), delay: 6 }),
+      n('x', 'actionSendText', 1, 3, human('Oi, {{primeiro_nome}}! Conseguiu ver minha mensagem? Se preferir, me diz só o maior desafio da empresa hoje que eu sigo daqui.')),
     ],
-    // Resposta fora do assunto ("olá", "tudo bem") → pede de novo e volta a aguardar (r → b).
-    edges: [e('t', 'a'), e('a', 'b'), e('b', 'v', 'replied'), e('b', 'x', 'timeout'), e('v', 'c', 'yes'), e('v', 'r', 'no'), e('r', 'b'), e('c', 'd'), e('d', 'f', 'replied'), e('d', 'f', 'timeout'), e('f', 'g'), e('g', 'h'), e('h', 'i'), e('i', 'j', 'replied'), e('i', 'j', 'timeout')],
+    // Resposta fora do assunto ("olá", "tudo bem") → pede de novo com outras palavras e volta a
+    // aguardar; da segunda vez em diante usa a variação r2, para não repetir a mesma frase.
+    edges: [e('t', 'a'), e('a', 'b'), e('b', 'v', 'replied'), e('b', 'x', 'timeout'), e('x', 'b2'),
+      e('v', 'c', 'yes'), e('v', 'r', 'no'), e('r', 'b2'), e('b2', 'v2', 'replied'), e('v2', 'c', 'yes'), e('v2', 'r2', 'no'), e('r2', 'b2'),
+      e('c', 'd'), e('d', 'f', 'replied'), e('d', 'f', 'timeout'), e('f', 'g'), e('g', 'h'), e('h', 'i'), e('i', 'j', 'replied'), e('i', 'j', 'timeout')],
   },
   {
     id: 'qualifica-decisor', segment: 'empresarios', label: 'Qualificação do decisor (B2B)',

@@ -6,12 +6,13 @@ import {
   useUpdateNodeData, useInsertAtCursor,
 } from './_shared'
 
-const VARS = ['{{nome}}', '{{telefone}}', '{{data}}']
+const VARS = ['{{primeiro_nome}}', '{{nome}}', '{{telefone}}', '{{data}}']
 
 /* Substitui as variáveis por valores de exemplo só para o preview. */
 const renderPreview = (text) =>
   (text || '')
-    .replace(/\{\{nome\}\}/g, 'Maria')
+    .replace(/\{\{primeiro_nome\}\}/g, 'Maria')
+    .replace(/\{\{nome\}\}/g, 'Maria Souza')
     .replace(/\{\{telefone\}\}/g, '(11) 99999-0000')
     .replace(/\{\{data\}\}/g, new Date().toLocaleDateString('pt-BR'))
 

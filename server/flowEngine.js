@@ -32,8 +32,10 @@ const DAY_ABBR = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 /* Substitui {{nome}} {{telefone}} {{data}} e quaisquer {{variaveis}} salvas. */
 function applyVars(text, vars = {}, ctx = {}) {
   if (!text) return ''
+  const nome = String(ctx.contact?.name || ctx.pushName || '').trim()
   return String(text)
-    .replace(/\{\{\s*nome\s*\}\}/gi, ctx.contact?.name || ctx.pushName || '')
+    .replace(/\{\{\s*primeiro_nome\s*\}\}/gi, nome.split(/\s+/)[0] || '')
+    .replace(/\{\{\s*nome\s*\}\}/gi, nome)
     .replace(/\{\{\s*telefone\s*\}\}/gi, ctx.contact?.phone || jidToNumber(ctx.jid))
     .replace(/\{\{\s*data\s*\}\}/gi, new Date().toLocaleDateString('pt-BR'))
     .replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => (vars?.[k] != null ? String(vars[k]) : ''))
@@ -387,6 +389,8 @@ async function runFlow(flow, execution, startNodeId, ctx) {
         await applyTags(ctx.contact, data.tags || [])
         currentId = nextNodeId(edges, currentId)
       } else if (type === 'actionTransfer') {
+        const delay = Math.min(Number(data.delay) || 0, 60)
+        if (data.notice && delay) await sleep(delay * 1000)
         if (data.notice) await sendText(ctx, applyVars(data.notice, variables, ctx))
         await transferToHuman(ctx.contact, data.assignTo, ctx.userId)
         await completeExecution(execution.id)

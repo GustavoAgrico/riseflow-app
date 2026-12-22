@@ -31,7 +31,7 @@ describe('modelos de funil', () => {
     for (const n of tpl.nodes.filter(n => !n.type.startsWith('trigger'))) expect(tpl.edges.some(e => e.target === n.id), n.id).toBe(true)
     expect(canActivate(tpl.nodes, tpl.edges)).toBe(true)
     // Variáveis usadas nos textos são salvas por um "aguardar resposta".
-    const saved = new Set(['nome', 'telefone', 'data', ...tpl.nodes.filter(n => n.type === 'actionWaitReply').map(n => n.data.saveAs)])
+    const saved = new Set(['nome', 'primeiro_nome', 'telefone', 'data',...tpl.nodes.filter(n => n.type === 'actionWaitReply').map(n => n.data.saveAs)])
     const used = JSON.stringify(tpl.nodes.map(n => n.data)).match(/\{\{\s*(\w+)\s*\}\}/g) || []
     for (const u of used) expect(saved.has(u.replace(/[{}\s]/g, '')), u).toBe(true)
     for (const c of tpl.nodes.filter(n => n.type === 'actionCondition')) expect(saved.has(c.data.varName), c.id).toBe(true)
@@ -48,9 +48,14 @@ describe('modelos de funil', () => {
     for (const t of ['Vendas', 'gestão', 'minha equipe', 'falta de caixa', 'financeiro', 'captar clientes', 'Marketing']) expect(ok(t), t).toBe(true)
     const to = (src, h) => tpl.edges.find(e => e.source === src && e.sourceHandle === h)?.target
     expect(to(cond.id, 'no')).toBe('r')
-    expect(tpl.edges.find(e => e.source === 'r').target).toBe('b') // volta a aguardar
+    expect(tpl.edges.find(e => e.source === 'r').target).toBe('b2') // volta a aguardar
+    expect(to('v2', 'no')).toBe('r2') // da 2ª vez, outra frase
+    expect(tpl.edges.find(e => e.source === 'r2').target).toBe('b2')
     expect(to(cond.id, 'yes')).toBe('c')
+    expect(to('v2', 'yes')).toBe('c')
     expect(tpl.edges.find(e => e.source === 'c').target).toBe('d') // espera o nº de pessoas antes de seguir
+    // Soa como uma pessoa: sem "especialista"/"atendente"/"robô" no que o contato lê.
+    for (const n of tpl.nodes) expect(String(n.data.text || n.data.notice || '')).not.toMatch(/especialista|atendente|robô|assistente virtual/i)
   })
 
   it('cada uso é uma cópia nova', () => {

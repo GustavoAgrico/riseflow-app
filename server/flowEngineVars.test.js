@@ -7,6 +7,11 @@ describe('funil: variáveis e condições', () => {
     expect(applyVars('Olá, {{nome}}!', {}, { contact: { name: '' } })).toBe('Olá!')
     expect(applyVars('Olá, {{nome}}! Desafio: {{desafio}}', { desafio: 'vendas' }, { contact: { name: 'Ana' } })).toBe('Olá, Ana! Desafio: vendas')
   })
+  it('{{primeiro_nome}} usa só o primeiro nome', () => {
+    expect(applyVars('Oi, {{primeiro_nome}}, tudo bem?', {}, { contact: { name: ' Gustavo Agrico ' } })).toBe('Oi, Gustavo, tudo bem?')
+    expect(applyVars('Oi, {{primeiro_nome}}, tudo bem?', {}, { contact: { name: '' } })).toBe('Oi, tudo bem?')
+    expect(applyVars('{{nome}}', {}, { contact: { name: 'Gustavo Agrico' } })).toBe('Gustavo Agrico')
+  })
   it('"contém" aceita lista e o nome da variável com chaves', () => {
     expect(varMatches('varContains', { resposta: 'Sim, sou o dono' }, '{{resposta}}', 'dono, sócio')).toBe(true)
     expect(varMatches('varContains', { resposta: 'não sei' }, 'resposta', 'sim,quero')).toBe(false)
