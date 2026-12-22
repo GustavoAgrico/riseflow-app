@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.149)
+# Avaliação de motion e interações do editor (v1.113 → v1.149.1)
 
 ## O que o editor já tinha
 
@@ -143,6 +143,22 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   travava o FFmpeg em ~1 de cada 6 renders e segurou a publicação. Agora a camada e a máscara
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
+
+## Correção (v1.149.1): timeline tremendo no zoom
+
+Medido no navegador, quadro a quadro, com um vídeo de 1:40. Na **pinça do trackpad** (e na roda
+girada rápido) chegam vários eventos de zoom entre dois quadros. A âncora do zoom (o ponto
+embaixo do mouse) era apagada por um efeito que roda depois da pintura. Quando o 2º evento
+chegava antes, a âncora nova sumia, o quadro seguinte aproximava sem âncora (às vezes pulando
+para o ponteiro) e o evento seguinte puxava de volta: o conteúdo ia e voltava até 46 px. A
+**barra de zoom** e os botões **−/+** não tinham âncora nenhuma (até 260 px por passo).
+
+Agora todo zoom passa por `zoomAround`: a âncora é aplicada e consumida no mesmo quadro
+(`useLayoutEffect`), eventos do mesmo quadro somam em cima da âncora pendente, e o efeito que
+segue o ponteiro não mexe num zoom ancorado. Roda e pinça prendem o ponto do mouse. Barra, botões
+e teclas +/− prendem o ponteiro, ou o meio da faixa se ele estiver fora da tela. Medido depois:
+pinça ≤ 3,8 px, roda ≤ 4,9 px, barra ≤ 6 px (ponto fixo no ponteiro, desvio de 4,4 px), botões
+≤ 1,7 px.
 
 ## Sound Design Engine (v1.149) — especificação "RiseFrame Sound Design Engine"
 
