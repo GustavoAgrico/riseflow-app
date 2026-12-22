@@ -468,7 +468,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   // Zoom mínimo = o vídeo inteiro cabe na largura da timeline (como o "ajustar" do CapCut).
   const [trackW, setTrackW] = useState(0);
   const fitPpsRef = useRef(PPS_MIN);
-  const zoomTl = (dir) => setPps((p) => Math.max(fitPpsRef.current, Math.min(PPS_MAX, +(p * (dir > 0 ? 1.4 : 1 / 1.4)).toFixed(2))));
+  // botões −/+ e teclas: o zoom fica preso no ponteiro (ou no meio da tela) — ver zoomAround
+  const zoomTl = (dir) => zoomAroundRef.current(ppsRef.current * (dir > 0 ? 1.4 : 1 / 1.4));
+  const zoomAroundRef = useRef((v) => setPps(v));
 
   // Enquadramento no rosto (tela dividida): 'auto' detecta o rosto no servidor;
   // 'manual' usa o foco (arrastável) + zoom escolhidos aqui.
@@ -1721,9 +1723,33 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   }
 
   const progScrollRef = useRef(-1);
-  // Ctrl/⌘ + roda do mouse: zoom da timeline (como no Premiere), mantendo parado o ponto
-  // que está embaixo do mouse.
+  // Zoom da timeline preso num ponto da tela (como no Premiere): `x` = posição na faixa que não
+  // pode sair do lugar (o mouse, na roda/pinça; sem ele, o ponteiro se estiver visível, senão o
+  // meio). A âncora fica guardada até o próximo quadro aplicar; vários eventos no mesmo quadro
+  // (pinça do trackpad manda dezenas) somam o zoom em cima da âncora pendente em vez de começar
+  // de um estado velho — era isso que fazia a timeline tremer.
   const wheelAnchorRef = useRef(null);
+  const zoomedRef = useRef(false);
+  function zoomAround(target, x = null) {
+    const el = trackRef.current;
+    const next = Math.max(fitPpsRef.current, Math.min(PPS_MAX, +Number(target).toFixed(2)));
+    if (!el || isMobile) { setPps(next); return; }
+    const p0 = ppsRef.current;
+    if (!(Math.abs(next - p0) >= 0.005)) return;
+    const pend = wheelAnchorRef.current;
+    // onde a faixa estará rolada quando o zoom pendente for aplicado
+    const sl = pend ? Math.max(0, pend.prog * p0 - pend.x) : el.scrollLeft;
+    let ax = x;
+    if (ax == null) {
+      const ph = X(curRef.current) - sl;
+      ax = ph >= 0 && ph <= el.clientWidth ? ph : el.clientWidth / 2;
+    }
+    wheelAnchorRef.current = { prog: (sl + ax) / p0, x: ax };
+    ppsRef.current = next; // o próximo evento do mesmo quadro já parte daqui
+    setPps(next);
+  }
+  zoomAroundRef.current = zoomAround;
+  // Ctrl/⌘ + roda do mouse (ou pinça do trackpad): zoom mantendo parado o ponto embaixo do mouse.
   useEffect(() => {
     const el = trackRef.current;
     if (!el || isMobile) return undefined;
@@ -1731,12 +1757,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       if (!(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
       const xIn = e.clientX - el.getBoundingClientRect().left;
-      const p0 = ppsRef.current;
       const step = Math.max(-1, Math.min(1, -e.deltaY / 100)); // 1 "clique" da roda ≈ ±1
-      const next = Math.max(fitPpsRef.current, Math.min(PPS_MAX, +(p0 * Math.pow(1.25, step)).toFixed(2)));
-      if (Math.abs(next - p0) < 0.01) return;
-      wheelAnchorRef.current = { prog: (el.scrollLeft + xIn) / p0, x: xIn };
-      setPps(next);
+      zoomAroundRef.current(ppsRef.current * Math.pow(1.25, step), xIn);
     }
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
@@ -1745,13 +1767,15 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     const a = wheelAnchorRef.current;
     const el = trackRef.current;
     if (!a || !el) return;
+    wheelAnchorRef.current = null;
     el.scrollLeft = Math.max(0, a.prog * pps - a.x);
+    zoomedRef.current = true; // o efeito de seguir o ponteiro não mexe neste zoom
   }, [pps]);
   useEffect(() => {
     const el = trackRef.current;
     if (!el) return;
-    // zoom pela roda do mouse: o ponto embaixo do mouse manda (não pula para o playhead)
-    if (wheelAnchorRef.current) { wheelAnchorRef.current = null; return; }
+    // zoom com âncora: o ponto escolhido manda (não pula para o playhead)
+    if (zoomedRef.current) { zoomedRef.current = false; return; }
     const x = X(cur);
     if (isMobile) {
       // cursor fixo no centro: a timeline anda por baixo dele
@@ -12198,7 +12222,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
             <span style={{ width: 1, height: 16, background: PR.line, flexShrink: 0 }} />
             <button onClick={() => zoomTl(-1)} disabled={pps <= fitPps} title="Afastar" style={{ ...zoomBarBtn, opacity: pps <= fitPps ? 0.35 : 1 }}>−</button>
             <button onClick={fitAll} title="Ver o vídeo inteiro" style={{ ...zoomBarBtn, width: 'auto', padding: '0 8px', fontSize: 11 }}>Vídeo inteiro</button>
-            <input type="range" min={fitPps} max={PPS_MAX} step={0.5} value={pps} onChange={(e) => setPps(Number(e.target.value))} aria-label="Zoom da timeline" style={{ flex: 1, accentColor: PR.blue, height: 4 }} />
+            <input type="range" min={fitPps} max={PPS_MAX} step={0.5} value={pps} onChange={(e) => zoomAround(Number(e.target.value))} aria-label="Zoom da timeline" style={{ flex: 1, accentColor: PR.blue, height: 4 }} />
             <button onClick={() => zoomTl(1)} disabled={pps >= PPS_MAX} title="Aproximar" style={{ ...zoomBarBtn, opacity: pps >= PPS_MAX ? 0.35 : 1 }}>+</button>
             <span style={{ fontSize: 10.5, color: PR.dim, minWidth: 64, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{pps <= fitPps + 0.01 ? 'inteiro' : `${Math.round((pps / fitPps) * 100)}%`}</span>
           </div>
