@@ -25,7 +25,15 @@ const DEMO = [
 ]
 
 const mapRow = r => ({ id:r.id, name:r.name||'', phone:r.phone||'', msg:r.msg||'', date:r.send_date, time:r.send_time||'09:00',
-  type:r.type||'unica', freq:r.freq||'diario', end:r.end_date||'', status:r.status||'agendado', business:!!r.business_hours })
+  type:r.type||'unica', freq:r.freq||'diario', end:r.end_date||'', status:r.status||'agendado', business:!!r.business_hours, error:r.error||'' })
+
+// Status com o motivo da falha logo abaixo (o servidor grava em schedules.error).
+const StatusBadge = ({ s }) => (
+  <span style={{ display:'inline-flex', flexDirection:'column', gap:4, maxWidth:220 }}>
+    <span style={S.badge(ST[s.status]?.c ?? C.mut)}>{ST[s.status]?.l ?? s.status}</span>
+    {s.status==='falhou' && s.error ? <span data-testid="schedule-error" style={{ fontSize:11, color:'#F59E0B', lineHeight:1.35 }}>{s.error}</span> : null}
+  </span>
+)
 
 // Substitui variáveis na mensagem.
 const substitute = (t, c) => String(t ?? '')
@@ -120,7 +128,7 @@ export const Schedules = () => {
     setBusy(true)
     try {
       const row = { name: f.name || 'Contato', phone, msg: f.msg, send_date: f.date, send_time: f.time,
-        type: f.type, freq: f.freq, end_date: f.end || null, business_hours: !!f.business, status: 'agendado' }
+        type: f.type, freq: f.freq, end_date: f.end || null, business_hours: !!f.business, status: 'agendado', error: null }
       if (editId) {
         await supabase.from('schedules').update(row).eq('id', editId)
       } else {
@@ -197,7 +205,7 @@ export const Schedules = () => {
                     <div style={{ fontWeight:700, fontSize:14 }}>{s.name}</div>
                     <div style={{ fontSize:12, color:C.mut }}>+{s.phone}</div>
                   </div>
-                  <span style={S.badge(ST[s.status]?.c ?? C.mut)}>{ST[s.status]?.l ?? s.status}</span>
+                  <StatusBadge s={s} />
                 </div>
                 <div style={{ fontSize:13, color:C.mut, marginBottom:10 }}>{s.msg.length>90 ? s.msg.slice(0,90)+'…' : s.msg}</div>
                 <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:8, flexWrap:'wrap' }}>
@@ -223,7 +231,7 @@ export const Schedules = () => {
               <tr><td colSpan={6} style={{ ...S.td, textAlign:'center', color:C.mut, padding:32 }}><Loader2 size={18} className="animate-spin" style={{ display:'inline' }} /> Carregando…</td></tr>
             ) : list.map(s => (
               <tr key={s.id}>
-                <td style={S.td}><span style={S.badge(ST[s.status]?.c ?? C.mut)}>{ST[s.status]?.l ?? s.status}</span></td>
+                <td style={S.td}><StatusBadge s={s} /></td>
                 <td style={S.td}><div style={{ fontWeight:600 }}>{s.name}</div><div style={{ fontSize:11, color:C.mut }}>+{s.phone}</div></td>
                 <td style={{ ...S.td, color:C.mut }}>{s.msg.length>40 ? s.msg.slice(0,40)+'…' : s.msg}</td>
                 <td style={S.td}>{fdate(s.date, s.time)}</td>

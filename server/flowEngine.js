@@ -78,9 +78,11 @@ function keywordMatches(data = {}, text = '') {
 }
 
 function scheduleMatches(data = {}, now = new Date()) {
+  // Horários do gatilho são de Brasília; a VM roda em UTC (UTC−3, sem horário de verão).
+  const b = new Date(now.getTime() - 3 * 3600_000)
   const days = Array.isArray(data.days) ? data.days : []
-  if (days.length && !days.includes(DAY_ABBR[now.getDay()])) return false
-  const cur = now.getHours() * 60 + now.getMinutes()
+  if (days.length && !days.includes(DAY_ABBR[b.getUTCDay()])) return false
+  const cur = b.getUTCHours() * 60 + b.getUTCMinutes()
   const [sH, sM] = String(data.start || '00:00').split(':').map(Number)
   const [eH, eM] = String(data.end || '23:59').split(':').map(Number)
   return cur >= sH * 60 + sM && cur <= eH * 60 + eM
