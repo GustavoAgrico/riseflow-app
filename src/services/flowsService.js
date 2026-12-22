@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase'
 
 const TABLE = 'flows'
 
-// Campos que o builder novo persiste (não tocamos em flow_data/channel do builder antigo).
+// Campos que o builder novo persiste (não tocamos em flow_data do builder antigo).
 const WRITABLE = ['name', 'description', 'status', 'nodes', 'edges', 'trigger_type']
 
 const pick = (data = {}) =>
@@ -47,6 +47,8 @@ export const flowsService = {
       nodes: data.nodes ?? [],
       edges: data.edges ?? [],
       trigger_type: data.trigger_type ?? null,
+      // Em produção a coluna é NOT NULL sem valor padrão: sem isto o funil novo não salva.
+      channel: data.channel ?? 'whatsapp',
     }
     const { data: row, error } = await supabase.from(TABLE).insert(payload).select().single()
     if (error) throw error
