@@ -18,7 +18,7 @@
 //   PATCH  /api/prospecting/saved { ids, status } | { id, notes }  DELETE /saved { ids }
 //   POST   /api/prospecting/saved/import { ids, call }   POST /saved/check-whatsapp { ids }
 //   Diagnóstico por IA (Fase 3): POST /diagnose { leads (até 10), force? } · POST /diagnoses { leads } → já feitos
-//   Abordagem (Fase 4): GET /outreach?status · GET /outreach/summary · PUT /outreach/settings · GET|PUT /outreach/identity { company, sender } · POST /outreach/prepare { ids | leads, identity }
+//   Abordagem (Fase 4): GET /outreach?status · GET /outreach/summary · PUT /outreach/settings · GET|PUT /outreach/identity { company, sender } · POST /outreach/apply-template · POST /outreach/prepare { ids | leads, identity }
 //     PATCH /outreach/:id { message } · POST /outreach/approve|cancel|retry { ids }
 //   Busca automática do Pino: GET /watches · POST /watches · PATCH|DELETE /watches/:id · POST /watches/:id/run
 //   Instagram (API oficial, conta conectada em Integrações): GET /instagram/status → conectado, @, hashtags usadas na semana (limite 30)
@@ -377,6 +377,9 @@ router.get('/outreach/identity', guard, async (req, res) => {
 })
 router.put('/outreach/identity', guard, async (req, res) => {
   try { res.json(await outreach.saveIdentity(req.user.sub, req.body || {})) } catch (e) { outFail(res, e, 'Erro ao salvar o nome da empresa.') }
+})
+router.post('/outreach/apply-template', guard, async (req, res) => {
+  try { res.json(await outreach.applyTemplate(req.user.sub)) } catch (e) { outFail(res, e, 'Erro ao aplicar o modelo.') }
 })
 router.post('/outreach/prepare', guard, async (req, res) => {
   const b = req.body || {}

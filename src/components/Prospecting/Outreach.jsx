@@ -28,6 +28,16 @@ const when = t => (t ? new Date(t).toLocaleString('pt-BR', { day: '2-digit', mon
 export const hasBlank = t => /\[[^\]\n]{2,60}\]|\{+[^}\n]{2,60}\}+|<[^>\n]{2,60}>/.test(String(t || ''))
 const hh = h => `${String(h).padStart(2, '0')}h`
 
+// Modelos prontos: preenchem os dois campos de modelo; a pessoa ajusta e salva.
+// Empresarial: quem fala e de onde · o que oferece de graça e para quê · pergunta de sim, não ou indicação.
+export const MODELS = [
+  {
+    id: 'empresarial', label: 'Empresarial', hint: 'Diagnóstico empresarial gratuito',
+    template: 'Olá{, contato}, tudo bem?\n\n{apresentacao}\n\nEstamos disponibilizando um diagnóstico empresarial gratuito para identificar oportunidades de melhoria na gestão, no direcionamento e nos resultados das empresas.\n\nGostaria de disponibilizar essa análise para a {empresa}.\n\nFaz sentido para você?',
+    followup: 'Olá{, contato}, tudo bem?\n\nPassando para saber se o diagnóstico empresarial gratuito faz sentido para a {empresa}.\n\nSe não for com você, pode me indicar quem cuida da gestão da empresa?',
+  },
+]
+
 const DEMO_SETTINGS = { daily_limit: 20, start_hour: 9, end_hour: 18, weekdays_only: true, min_gap_minutes: 4, followup_days: 3, template: '', followup_template: '', paused: false }
 const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString()
 export const DEMO_OUTREACH = [
@@ -68,17 +78,40 @@ function Rules({ settings, onSave, saving }) {
         <input type="checkbox" checked={s.weekdays_only} onChange={e => set('weekdays_only', e.target.checked)} /> Só de segunda a sexta
       </label>
       <div>
+        <span style={label}>Modelos prontos</span>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {MODELS.map(m => {
+            const on = s.template === m.template
+            return (
+              <button key={m.id} type="button" aria-pressed={on} onClick={() => setS(x => ({ ...x, template: m.template, followup_template: m.followup }))}
+                style={{ ...btn(on ? '#FF6B351A' : 'transparent', on ? '#FF6B35' : 'var(--ink-1)'), border: `1px solid ${on ? '#FF6B35' : 'var(--border)'}`, flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
+                <span>{m.label}</span><span style={{ fontSize: 11, fontWeight: 500, color: 'var(--ink-3)' }}>{m.hint}</span>
+              </button>
+            )
+          })}
+        </div>
+        <div style={{ fontSize: 11, color: 'var(--ink-4)', marginTop: 4 }}>O modelo preenche os campos abaixo. Ajuste o texto se quiser e salve.</div>
+      </div>
+      <div>
         <label style={label} htmlFor="out-tpl">Modelo da 1ª mensagem (opcional)</label>
-        <textarea id="out-tpl" rows={2} value={s.template || ''} onChange={e => set('template', e.target.value)} maxLength={1000} style={{ ...input, width: '100%', resize: 'vertical' }}
+        <textarea id="out-tpl" rows={s.template?.includes('\n') ? 8 : 2} value={s.template || ''} onChange={e => set('template', e.target.value)} maxLength={1000} style={{ ...input, width: '100%', resize: 'vertical' }}
           placeholder="Vazio = usa a abertura do Diagnóstico IA ou a IA escreve uma por lead. Ex.: Oi{, nome_curto}! Vi vocês em {cidade}…" />
       </div>
       <div>
         <label style={label} htmlFor="out-fu-tpl">Modelo do follow-up (opcional)</label>
-        <textarea id="out-fu-tpl" rows={2} value={s.followup_template || ''} onChange={e => set('followup_template', e.target.value)} maxLength={1000} style={{ ...input, width: '100%', resize: 'vertical' }}
+        <textarea id="out-fu-tpl" rows={s.followup_template?.includes('\n') ? 6 : 2} value={s.followup_template || ''} onChange={e => set('followup_template', e.target.value)} maxLength={1000} style={{ ...input, width: '100%', resize: 'vertical' }}
           placeholder="Oi{, nome_curto}! Passando só para saber se você chegou a ver minha mensagem…" />
-        <div style={{ fontSize: 11, color: 'var(--ink-4)', marginTop: 4 }}>Variáveis: {'{nome}'}, {'{nome_curto}'}, {'{cidade}'}, {'{segmento}'}, {'{oferta}'}, {'{minha_empresa}'}, {'{meu_nome}'}. Escreva {'{, nome_curto}'} para a vírgula sumir quando não houver nome.</div>
+        <div style={{ fontSize: 11, color: 'var(--ink-4)', marginTop: 4, lineHeight: 1.5 }}>
+          Variáveis: {'{empresa}'} (empresa do lead, sem "LTDA"), {'{contato}'} (nome da pessoa, quando houver), {'{apresentacao}'} ("Aqui é Ana, da sua empresa."), {'{minha_empresa}'}, {'{meu_nome}'}, {'{cidade}'}, {'{segmento}'}, {'{oferta}'}, {'{nome}'}.
+          Também vale [Nome] e [Empresa]. Escreva {'{, contato}'} para a vírgula sumir quando não houver o nome.
+        </div>
       </div>
-      <div><button type="button" onClick={() => onSave(s)} disabled={saving} style={btn('#FF6B35', '#fff', saving)}>{saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Salvar regras</button></div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button type="button" onClick={() => onSave(s)} disabled={saving} style={btn('#FF6B35', '#fff', saving)}>{saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Salvar regras</button>
+        {(s.template || s.followup_template) && (
+          <button type="button" onClick={() => onSave(s, { apply: true })} disabled={saving} title="Troca o texto das mensagens que ainda esperam aprovação" style={btn('transparent', 'var(--ink-1)', saving)}><RotateCcw size={13} /> Salvar e reescrever rascunhos</button>
+        )}
+      </div>
     </div>
   )
 }
@@ -208,8 +241,12 @@ export function Outreach({ demo = false, refreshKey = 0, flash = '', onGoLeads }
   const retry = (it) => (demo ? demoSet([it.id], { status: 'aprovado', reason: null }) : act('retry', () => api.post('/prospecting/outreach/retry', { ids: [it.id] }), 'De volta para a fila.'))
   const saveText = (it, text) => (demo ? demoSet([it.id], { message: text, origin: 'manual' })
     : act('edit', () => api.patch(`/prospecting/outreach/${it.id}`, { message: text }), 'Mensagem salva.'))
-  const saveRules = (s) => (demo ? (setDemoSettings(s), setNotice('Regras salvas.'), setShowRules(false))
-    : act('rules', () => api.put('/prospecting/outreach/settings', s), 'Regras de envio salvas.').then(() => setShowRules(false)))
+  const saveRules = (s, { apply = false } = {}) => (demo ? (setDemoSettings(s), setNotice(apply ? 'Regras salvas e rascunhos reescritos.' : 'Regras salvas.'), setShowRules(false))
+    : act('rules', async () => {
+      await api.put('/prospecting/outreach/settings', s)
+      return apply ? (await api.post('/prospecting/outreach/apply-template')).data : null
+    }, r => (!r ? 'Regras de envio salvas.' : r.updated ? `Regras salvas. ${r.updated} rascunho${r.updated !== 1 ? 's reescritos' : ' reescrito'} com o modelo: confira antes de aprovar.` : 'Regras salvas. Nenhum rascunho precisou mudar.'))
+      .then(ok => { if (ok) setShowRules(false) }))
   const saveMe = async (me) => (demo ? (setDemoMe(me), setNotice('Nome salvo.'), true)
     : act('identity', async () => (await api.put('/prospecting/outreach/identity', me)).data, r => (r.updated ? `Nome salvo. ${r.updated} mensage${r.updated !== 1 ? 'ns corrigidas' : 'm corrigida'}: confira antes de aprovar.` : 'Nome salvo. As próximas mensagens já saem com ele.')))
   const togglePause = () => (demo ? setDemoSettings(s => ({ ...s, paused: !s.paused }))

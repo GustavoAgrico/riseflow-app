@@ -62,12 +62,30 @@ const firstName = (name) => {
   const n = String(name || '').replace(/\b(ltda|me|eireli|epp|s\/?a)\b\.?/gi, '').trim()
   return n.split(/\s+/).slice(0, 3).join(' ')
 }
-// Modelo com {nome}, {nome_curto}, {cidade}, {segmento}, {oferta}, {minha_empresa}, {meu_nome}. "{, nome_curto}" → ", Fulano" (ou nada).
+// Nome da empresa do lead como se fala: nome fantasia, sem CNPJ na frente, sem "LTDA"/"ME" e sem tudo em maiúsculas.
+const LEGAL = /[\s,.-]+(?:ltda|me|epp|eireli|mei|s\/a|s\.a\.?|limitada)\.?$/i
+const SMALL = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'em'])
+function businessName(lead = {}) {
+  const raw = String(lead.data?.company?.nome_fantasia || lead.name || '').replace(/\s+/g, ' ').trim()
+  let n = raw.replace(/^[\d./-]{8,}\s*/, '')
+  for (let i = 0; i < 3 && LEGAL.test(n); i++) n = n.replace(LEGAL, '').trim()
+  if (n === n.toUpperCase() && /\p{L}{4,}/u.test(n)) n = n.toLowerCase().split(' ').map((w, i) => (i && SMALL.has(w) ? w : w.replace(/^\p{L}/u, c => c.toUpperCase()))).join(' ')
+  return n || String(lead.name || '').trim()
+}
+// Campos entre colchetes que as pessoas costumam escrever no modelo ("Olá, [Nome]"). [Nome] = pessoa do contato.
+const BRACKETS = { nome: 'contato', 'nome do contato': 'contato', contato: 'contato', empresa: 'empresa', 'nome da empresa': 'empresa', cidade: 'cidade', segmento: 'segmento', 'minha empresa': 'minha_empresa', 'sua empresa': 'minha_empresa', 'meu nome': 'meu_nome', 'seu nome': 'meu_nome' }
+// Modelo com {nome}, {nome_curto}, {empresa}, {contato}, {cidade}, {segmento}, {oferta}, {minha_empresa}, {meu_nome}, {apresentacao}.
+// "{, nome_curto}" → ", Fulano" (ou nada). Campo sem valor some sem deixar vírgula ou linha sobrando.
 function fillTemplate(tpl, lead = {}, profile = {}) {
-  const vals = { nome: String(lead.name || '').trim(), nome_curto: firstName(lead.name), cidade: String(lead.city || '').trim(), segmento: String(lead.category || '').trim().toLowerCase(), oferta: String(profile.offer || '').trim(), minha_empresa: String(profile.company || '').trim(), meu_nome: String(profile.sender || '').trim() }
+  const vals = {
+    nome: String(lead.name || '').trim(), nome_curto: firstName(lead.name), empresa: businessName(lead), contato: String(lead.contact_name || lead.data?.contact_name || '').trim(),
+    cidade: String(lead.city || '').trim(), segmento: String(lead.category || '').trim().toLowerCase(), oferta: String(profile.offer || '').trim(),
+    minha_empresa: String(profile.company || '').trim(), meu_nome: String(profile.sender || '').trim(), apresentacao: identity.intro(profile).trim(),
+  }
   return String(tpl || '')
-    .replace(/\{([,;.!?\s-]*)(nome_curto|nome|cidade|segmento|oferta|minha_empresa|meu_nome)\}/g, (_, pre, k) => (vals[k] ? `${pre}${vals[k]}` : ''))
-    .replace(/[ \t]{2,}/g, ' ').replace(/\s+([,.!?])/g, '$1').trim()
+    .replace(/\[([^\]\n]{2,30})\]/g, (m, k) => (BRACKETS[k.trim().toLowerCase()] ? `{${BRACKETS[k.trim().toLowerCase()]}}` : m))
+    .replace(/\{([,;.!?\s-]*)(nome_curto|nome|empresa|contato|cidade|segmento|oferta|minha_empresa|meu_nome|apresentacao)\}/g, (_, pre, k) => (vals[k] ? `${pre}${vals[k]}` : ''))
+    .replace(/,(?:[ \t]*,)+/g, ',').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/gm, '').replace(/\s+([,.!?])/g, '$1').replace(/\n{3,}/g, '\n\n').trim()
 }
 function defaultOpening(lead = {}, profile = {}) {
   const where = lead.city ? ` aí em ${lead.city}` : ''
@@ -251,9 +269,9 @@ async function prepare(userId, { ids = [], leads = [], source, searchLabel, useA
   }
   for (let i = 0; i < ready.length; i += 3) {
     const part = await Promise.all(ready.slice(i, i + 3).map(async ({ r, phone }) => {
-      let message = openingByKey.get(r.key), origin = 'diagnostico'
-      if (message) message = fixIdentity(message, profile)
-      if (!message && settings.template) { message = fillTemplate(settings.template, r, profile); origin = 'modelo' }
+      // O modelo que a conta escolheu vem antes da abertura do Diagnóstico IA.
+      let message = settings.template ? fillTemplate(settings.template, r, profile) : '', origin = 'modelo'
+      if (!message) { message = openingByKey.get(r.key); origin = 'diagnostico'; if (message) message = fixIdentity(message, profile) }
       if (!message && useAi) { message = await aiOpening(userId, r, profile, deps); origin = 'ia' }
       if (!message) { message = defaultOpening(r, profile); origin = 'modelo' }
       return { user_id: userId, lead_id: r.id, lead_key: r.key, name: String(r.name || '').slice(0, 200), phone, step: 1, message: message.slice(0, 1000), status: 'rascunho', origin }
@@ -321,12 +339,7 @@ async function saveIdentity(userId, body = {}, { refresh = true } = {}) {
 
   const { data: rows, error: e2 } = await supabase.from('prospect_outreach').select('id, lead_id, name, message, origin, status, step').eq('user_id', userId).in('status', ['rascunho', 'aprovado']).limit(1000)
   if (e2) throw e2
-  const leadIds = [...new Set((rows || []).map(r => r.lead_id).filter(Boolean))]
-  const leads = new Map()
-  for (let i = 0; i < leadIds.length; i += 100) {
-    const { data } = await supabase.from('prospect_leads').select('id, name, city, category').eq('user_id', userId).in('id', leadIds.slice(i, i + 100))
-    for (const l of data || []) leads.set(l.id, l)
-  }
+  const leads = await leadsById(userId, (rows || []).map(r => r.lead_id))
   let updated = 0
   for (const r of rows || []) {
     const next = refreshMessage(r, leads.get(r.lead_id) || { name: r.name }, profile, prev)
@@ -338,6 +351,37 @@ async function saveIdentity(userId, body = {}, { refresh = true } = {}) {
   }
   if (updated) emit(userId, 'outreach_update', { identity: true })
   return { identity: me, updated }
+}
+async function leadsById(userId, ids) {
+  const list = [...new Set((ids || []).filter(Boolean))], leads = new Map()
+  for (let i = 0; i < list.length; i += 100) {
+    const { data } = await supabase.from('prospect_leads').select('id, name, city, category, data').eq('user_id', userId).in('id', list.slice(i, i + 100))
+    for (const l of data || []) leads.set(l.id, l)
+  }
+  return leads
+}
+// Reescreve com o modelo da conta as mensagens que ainda esperam aprovação (1ª mensagem e follow-up).
+async function applyTemplate(userId) {
+  if (!isConfigured) throw httpError(503, 'Supabase não configurado')
+  const [settings, profile] = await Promise.all([getSettings(userId), profileOf(userId)])
+  if (settings.missing) throw Object.assign(new Error('prospect_outreach does not exist'), { code: '42P01' })
+  if (!settings.template && !settings.followup_template) throw httpError(400, 'Escolha ou escreva um modelo e salve as regras antes.')
+  if (!identity.cleanIdentity(profile).company) throw Object.assign(httpError(400, 'Informe o nome da sua empresa na aba Abordagem antes de usar o modelo.'), { code: 'company_missing' })
+  const { data: rows, error } = await supabase.from('prospect_outreach').select('id, lead_id, name, step, message').eq('user_id', userId).eq('status', 'rascunho').limit(1000)
+  if (error) throw error
+  const leads = await leadsById(userId, (rows || []).map(r => r.lead_id))
+  let updated = 0
+  for (const r of rows || []) {
+    const tpl = r.step === 2 ? settings.followup_template : settings.template
+    if (!tpl) continue
+    const message = fillTemplate(tpl, leads.get(r.lead_id) || { name: r.name }, profile).slice(0, 1000)
+    if (message.length < 5 || message === r.message) continue
+    const { data: ok, error: e2 } = await supabase.from('prospect_outreach').update({ message, origin: 'modelo', updated_at: new Date().toISOString() }).eq('user_id', userId).eq('id', r.id).eq('status', 'rascunho').select('id')
+    if (e2) throw e2
+    if (ok?.length) updated++
+  }
+  if (updated) emit(userId, 'outreach_update', { template: true })
+  return { updated }
 }
 const OUR_OPENING = /^Oi, tudo bem\? .*Vi a .*(queria te apresentar um trabalho que pode ajudar|acho que posso ajudar vocês com)/
 // Novo texto de uma mensagem parada, ou null para não mexer. O que a pessoa escreveu ou já aprovou só tem o nome trocado.
@@ -474,13 +518,16 @@ async function createFollowups(now = new Date()) {
   for (const [userId, rows] of byUser) {
     const settings = await getSettings(userId)
     if (!settings.followup_days || settings.paused) continue
+    const profile = settings.followup_template ? await profileOf(userId) : {}
     const due = rows.filter(r => new Date(r.sent_at) <= new Date(now.getTime() - settings.followup_days * 864e5))
     if (!due.length) continue
     const { data: existing } = await supabase.from('prospect_outreach').select('phone, step, status').eq('user_id', userId).in('phone', due.map(r => r.phone))
     const skip = new Set((existing || []).filter(e => e.step === 2 || e.status === 'respondeu').map(e => e.phone))
-    const fresh = due.filter(r => !skip.has(r.phone)).slice(0, 30).map(r => ({
+    const pick = due.filter(r => !skip.has(r.phone)).slice(0, 30)
+    const leads = settings.followup_template ? await leadsById(userId, pick.map(r => r.lead_id)) : new Map()
+    const fresh = pick.map(r => ({
       user_id: userId, lead_id: r.lead_id, lead_key: r.lead_key, name: r.name, phone: r.phone, step: 2, status: 'rascunho', origin: 'modelo',
-      message: fillTemplate(settings.followup_template || DEFAULT_FOLLOWUP, { name: r.name }).slice(0, 1000),
+      message: fillTemplate(settings.followup_template || DEFAULT_FOLLOWUP, leads.get(r.lead_id) || { name: r.name }, profile).slice(0, 1000),
     }))
     if (!fresh.length) continue
     const { error: e2 } = await supabase.from('prospect_outreach').insert(fresh)
@@ -530,6 +577,6 @@ async function onInbound({ userId, phone, text }) {
 }
 
 module.exports = {
-  SETTINGS_DEFAULTS, STATUSES, DEFAULT_FOLLOWUP, cleanSettings, inWindow, dayStart, fillTemplate, defaultOpening, fixIdentity, refreshMessage, eligibility, isDisconnected, processUser,
-  getSettings, saveSettings, prepare, list, summary, getIdentity, saveIdentity, editMessage, approve, cancel, retry, onInbound, sendQueued, createFollowups, tick, start, isMissing,
+  SETTINGS_DEFAULTS, STATUSES, DEFAULT_FOLLOWUP, cleanSettings, inWindow, dayStart, fillTemplate, businessName, defaultOpening, fixIdentity, refreshMessage, eligibility, isDisconnected, processUser,
+  getSettings, saveSettings, prepare, list, summary, getIdentity, saveIdentity, applyTemplate, editMessage, approve, cancel, retry, onInbound, sendQueued, createFollowups, tick, start, isMissing,
 }

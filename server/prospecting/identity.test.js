@@ -62,3 +62,27 @@ describe('mensagens que ainda não saíram', () => {
     expect(o.fillTemplate('Oi! Aqui é {meu_nome} da {minha_empresa}.', LEAD, { company: 'Studio Sol', sender: 'Ana' })).toBe('Oi! Aqui é Ana da Studio Sol.')
   })
 })
+
+describe('modelo Empresarial', () => {
+  const TPL = 'Olá, [Nome], tudo bem?\n\n{apresentacao}\n\nTemos um diagnóstico empresarial gratuito.\n\nGostaria de disponibilizar essa análise para a [Empresa].\n\nFaz sentido para você?'
+  it('sem o nome da pessoa, o cumprimento fica sem vírgula sobrando', () => {
+    expect(o.fillTemplate(TPL, { name: 'Studio Sol' }, { company: 'ECE Brasil', sender: 'Taísa' }))
+      .toBe('Olá, tudo bem?\n\nAqui é Taísa, da ECE Brasil.\n\nTemos um diagnóstico empresarial gratuito.\n\nGostaria de disponibilizar essa análise para a Studio Sol.\n\nFaz sentido para você?')
+  })
+  it('com o nome da pessoa, cumprimenta pelo nome', () => {
+    expect(o.fillTemplate('Olá{, contato}, tudo bem?', { name: 'X', contact_name: 'Ana' }, {})).toBe('Olá, Ana, tudo bem?')
+    expect(o.fillTemplate('Olá{, contato}, tudo bem?', { name: 'X' }, {})).toBe('Olá, tudo bem?')
+  })
+  it('sem a pessoa, a apresentação sai só com a empresa', () => {
+    expect(o.fillTemplate('{apresentacao} Tudo bem?', { name: 'X' }, { company: 'ECE Brasil' })).toBe('Aqui é da ECE Brasil. Tudo bem?')
+  })
+  it('nome da empresa do lead sai como se fala', () => {
+    expect(o.businessName({ name: '12.345.678 PADARIA SAO JOSE LTDA ME' })).toBe('Padaria Sao Jose')
+    expect(o.businessName({ name: 'X COMERCIO LTDA', data: { company: { nome_fantasia: 'CAFE DA PRACA' } } })).toBe('Cafe da Praca')
+    expect(o.businessName({ name: 'Studio Sol Ltda.' })).toBe('Studio Sol')
+    expect(o.businessName({ name: 'Odonto Prime' })).toBe('Odonto Prime')
+  })
+  it('campo entre colchetes que o CRM não conhece continua aparecendo (e bloqueia o envio)', () => {
+    expect(o.fillTemplate('Oi [Telefone]', { name: 'X' }, {})).toBe('Oi [Telefone]')
+  })
+})

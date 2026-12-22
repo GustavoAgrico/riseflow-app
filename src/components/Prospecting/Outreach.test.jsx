@@ -20,7 +20,7 @@ const { api, state } = vi.hoisted(() => {
 vi.mock('@services/api', () => ({ default: api, api }))
 vi.mock('@services/socket', () => { const s = { on: () => {}, off: () => {} }; return { default: s, socket: s } })
 
-import { Outreach, DEMO_OUTREACH } from './Outreach'
+import { Outreach, DEMO_OUTREACH, MODELS } from './Outreach'
 import { SenderDialog } from './SenderDialog'
 import { skippedText } from '@lib/outreach'
 
@@ -70,6 +70,17 @@ describe('Abordagem com aprovação', () => {
     fireEvent.change(screen.getByLabelText('Follow-up'), { target: { value: '0' } })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Salvar regras/ })) })
     expect(state.calls.filter(c => c.method === 'PUT').at(-1).body).toMatchObject({ daily_limit: 10, followup_days: 0, start_hour: 9 })
+  })
+
+  it('modelo Empresarial preenche os campos e reescreve os rascunhos', async () => {
+    wrap(<Outreach />)
+    fireEvent.click(await screen.findByRole('button', { name: /Regras de envio/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Empresarial/ }))
+    expect(screen.getByLabelText('Modelo da 1ª mensagem (opcional)').value).toBe(MODELS[0].template)
+    expect(screen.getByLabelText('Modelo do follow-up (opcional)').value).toMatch(/pode me indicar/)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Salvar e reescrever rascunhos/ })) })
+    expect(state.calls.filter(c => c.method === 'PUT').at(-1).body).toMatchObject({ template: MODELS[0].template })
+    expect(state.calls.some(c => c.method === 'POST' && c.url === '/prospecting/outreach/apply-template')).toBe(true)
   })
 
   it('aba Responderam mostra a resposta do lead', async () => {
