@@ -39,10 +39,21 @@ const blobToBase64 = (blob) => new Promise((resolve, reject) => {
 // Canais e grupos do WhatsApp têm id "120363…": não são clientes (o servidor já não os grava mais).
 const isChannelId = (phone) => /^120363\d{12,}$/.test(String(phone ?? ''))
 
+// Conversas de um número de WhatsApp que não está mais conectado têm wa_line preenchido e
+// ficam fora do Chat (server/waLine.js). Sem a coluna (supabase/wa_line.sql), lista tudo.
+let lineColumn = true
 export const fetchConversations = async (userId, { assignedTo } = {}) => {
-  let q = supabase.from('conversations').select('*').eq('user_id', userId)
-  if (assignedTo) q = q.eq('assigned_to', assignedTo)
-  const { data, error } = await q.order('last_message_at', { ascending: false })
+  const run = (withLine) => {
+    let q = supabase.from('conversations').select('*').eq('user_id', userId)
+    if (withLine) q = q.is('wa_line', null)
+    if (assignedTo) q = q.eq('assigned_to', assignedTo)
+    return q.order('last_message_at', { ascending: false })
+  }
+  let { data, error } = await run(lineColumn)
+  if (error && lineColumn && /wa_line/.test(error.message || '')) {
+    lineColumn = false
+    ;({ data, error } = await run(false))
+  }
   if (error) throw error
   return (data ?? []).filter(c => !isChannelId(c.contact_phone))
 }
