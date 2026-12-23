@@ -7,7 +7,7 @@ import BrollOwnSources from './BrollOwnSources.jsx';
 import Processing from './Processing.jsx';
 import { pickExportTarget, setPendingExport } from '../exportTarget.js';
 import { parseYoutubeUrl } from '../../../shared/youtubeUrl.js';
-import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, speakersApi, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl, voiceStudioApi, generateVoiceApi, processMediaApi, musicBeatsApi } from '../api.js';
+import { sourceUrl, brollScenes, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, speakersApi, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl, voiceStudioApi, generateVoiceApi, processMediaApi, musicBeatsApi } from '../api.js';
 import { MASK_SHAPES, cleanMask, maskGrid, cleanSpeed, SPEED_PRESETS } from '../../../shared/layerMask.js';
 import { reuseData, fitReuse, REUSE_KEYS } from '../../../shared/projectReuse.js';
 import CostLine, { openPlans } from './CostLine.jsx';
@@ -3393,17 +3393,77 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     }
   }
   // trocou a mídia do momento: deixa de ser cena de um vídeo da pessoa ou imagem criada
-  const NOT_OWN = { myAt: null, gemini: false };
+  const NOT_OWN = { myAt: null, gemini: false, own: false };
   /** Fala de um momento (para achar a cena certa ou descrever a imagem). */
   const saidAt = (m) => segments.flatMap((s) => s.words).filter((w) => !w.removed && w.end > m.start - 0.6 && w.start < m.end + 0.6).map((w) => w.word).join(' ').replace(/\s+/g, ' ').trim();
   /** Momentos do vídeo sem buscar imagem nenhuma (o B-roll vem de um vídeo da pessoa ou do Gemini). */
   async function ensureBrollMoments() {
     setBrollOn(true);
-    if (brollReview?.moments?.length) return brollReview.moments;
-    const list = await reviewBroll('gemini');
-    if (!list) throw new Error('não deu para achar os momentos de B-roll');
+    const had = brollReview?.moments || [];
+    // só momentos vazios criados à mão ("nova imagem") não contam: acha os da fala
+    if (had.some((m) => m.query || m.bible || m.own || m.candidates?.length)) return had;
+    const found = await reviewBroll('gemini');
+    if (!found) throw new Error('não deu para achar os momentos de B-roll');
+    const mine = had.filter((m) => m.myMediaId && !m.removed);
+    const list = [...mine, ...found.filter((m) => !mine.some((k) => m.start < k.end && m.end > k.start))].sort((a, b) => a.start - b.start);
+    setBrollReview({ source: 'gemini', moments: list });
     return list;
   }
+  // ── Vídeos de apoio da pessoa: o editor coloca cada cena na frase que ela mostra ──
+  const [ownRun, setOwnRun] = useState({ busy: null, note: '', err: '' });
+  const [ownFilm, setOwnFilm] = useState(null); // cenas achadas (para trocar com um clique)
+  const ownStop = useRef(false);
+  const OWN_LABEL = { cenas: 'Separando as cenas dos seus vídeos…', baixando: 'Baixando o modelo que olha as cenas (226 MB, só na primeira vez)…', olhando: 'Comparando cada cena com o que você fala…' };
+  /** `files`: arquivos novos; `ids`: já enviados (na criação do vídeo). */
+  async function placeOwnVideos(files = [], ids = []) {
+    ownStop.current = false;
+    const busy = (label, p) => setOwnRun({ busy: { label, p }, note: '', err: '' });
+    try {
+      const mediaIds = [...ids];
+      for (let k = 0; k < files.length; k++) {
+        if (ownStop.current) return setOwnRun({ busy: null, note: '', err: '' });
+        busy(`Enviando ${files.length > 1 ? `${k + 1} de ${files.length}: ` : ''}${files[k].name}`, (k / files.length) * 0.3);
+        const info = await addProjectMedia(files[k], (p) => busy(`Enviando ${files.length > 1 ? `${k + 1} de ${files.length}: ` : ''}${files[k].name}`, ((k + p) / files.length) * 0.3)); // eslint-disable-line no-await-in-loop
+        if (info.kind !== 'audio') mediaIds.push(info.id);
+      }
+      if (!mediaIds.length) throw new Error('escolha vídeos ou fotos');
+      const base = files.length ? 0.3 : 0;
+      busy(OWN_LABEL.cenas, base);
+      setBrollOn(true);
+      // o que a pessoa já pôs à mão fica, e as cenas entram em volta
+      const mine = (brollReview?.moments || []).filter((m) => m.myMediaId && !m.removed && !m.own && !m.gemini);
+      const r = await brollScenes({ mediaIds, segments: currentTranscript().segments, duration: durationSec, blocked: mine.map((m) => ({ start: m.start, end: m.end })) },
+        (p, what) => busy(OWN_LABEL[what] || OWN_LABEL.cenas, base + p * (1 - base)), () => ownStop.current);
+      if (!r) return setOwnRun({ busy: null, note: '', err: '' });
+      const t = Date.now();
+      const put = r.moments.map((m, i) => ({
+        key: `o${i}_${t}`, zoom: 1, start: m.start, end: m.end, term: m.term, query: '', ...(m.bible ? { bible: m.bible } : {}), candidates: [], pick: -1, removed: false,
+        own: true, myMediaId: m.mediaId, myKind: m.kind, myAt: m.kind === 'image' ? null : m.at, sceneAt: r.scenes[m.scene]?.start, myThumb: r.scenes[m.scene]?.thumb || null,
+      }));
+      setOwnFilm(r.scenes);
+      setBrollReview({ source: 'own', moments: [...mine, ...put].sort((a, b) => a.start - b.start) });
+      const n = `${put.length} ${put.length === 1 ? 'cena colocada' : 'cenas colocadas'}`;
+      const left = new Set(r.scenes.map((s) => s.mediaId)).size - new Set(r.moments.map((m) => m.mediaId)).size;
+      const out = left > 0 ? ` ${left === 1 ? '1 arquivo ficou de fora: não achei' : `${left} arquivos ficaram de fora: não achei`} uma frase que combine. Você pode colocar à mão clicando na cena.` : '';
+      const bad = r.bad?.length ? ` Não deu para ler: ${r.bad.slice(0, 3).join(', ')}.` : '';
+      setOwnRun({ busy: null, err: '', note: (r.by === 'imagem' ? `${n} na hora da fala que cada uma mostra. Para trocar, clique em um momento e depois em uma cena.` : `${n} na ordem em que você enviou, sem conferir com a fala (o modelo que olha as cenas não pôde ser baixado). Confira uma a uma.`) + out + bad });
+      flashNote(r.by === 'imagem' ? `B-roll pronto: ${n} na hora da fala. Confira na faixa B-roll.` : `B-roll: ${n} na ordem de envio. Confira na faixa B-roll.`);
+    } catch (e) {
+      setOwnRun({ busy: null, note: '', err: e.message || 'não deu para usar estes vídeos' });
+      flashNote(`Seus vídeos de apoio não entraram: ${e.message || 'tente de novo na aba B-roll'}.`);
+    }
+    return undefined;
+  }
+  // vídeos de apoio enviados na criação: entram sozinhos assim que o editor abre
+  const ownStarted = useRef(false);
+  useEffect(() => {
+    const ids = (Array.isArray(options?.brollMedia) ? options.brollMedia : []).map((m) => m?.mediaId || m).filter(Boolean);
+    if (ownStarted.current || !restored || !freshRef.current || options?.broll === false || !ids.length || brollReview || !segments.some((s) => s.words.length)) return;
+    ownStarted.current = true;
+    flashNote('Colocando os seus vídeos de apoio na hora certa da fala…');
+    placeOwnVideos([], ids);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restored, segments, brollReview]);
   const patchMoments = (patches) => setBrollReview((r) => (r ? { ...r, moments: r.moments.map((m) => (patches[m.key] ? { ...m, ...patches[m.key] } : m)) } : r));
   const setMoment = (i, patch) => setBrollReview((r) => ({ ...r, moments: r.moments.map((m, j) => (j === i ? { ...m, ...patch } : m)) }));
   const cycleCand = (i, dir) => setBrollReview((r) => ({ ...r, moments: r.moments.map((m, j) => {
@@ -10349,7 +10409,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                 </div>
               )}
               <BrollOwnSources C={C} tab={framingTab} moments={brollReview?.moments || null} sel={selBroll} ensureMoments={ensureBrollMoments} said={saidAt}
-                speech={() => segments.flatMap((s) => s.words).filter((w) => !w.removed).map((w) => w.word).join(' ')} apply={patchMoments} addMedia={addProjectMedia}
+                speech={() => segments.flatMap((s) => s.words).filter((w) => !w.removed).map((w) => w.word).join(' ')} apply={patchMoments}
+                film={ownFilm} onVideos={(files) => placeOwnVideos(files)} own={{ ...ownRun, stop: () => { ownStop.current = true; } }}
                 layout={brollLayoutSel} frameAspect={fmtAr} disabled={brollBusy} />
               <button onClick={addBrollHere} style={{ ...framingTab(false), width: '100%', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }} title="Cria um momento de B-roll onde o vídeo está agora; depois escolha a imagem (Google, Minha ou busca)">
                 <Icon name="plus" size={13} strokeWidth={2.4} /> Adicionar B-roll aqui ({fmtDuration(cur)})
@@ -10403,7 +10464,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               {brollReview && (
                 <div style={{ display: 'grid', gap: 8 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div style={{ fontSize: 11, color: C.faint }}>{brollReview.moments.length} momento(s) · fonte: {brollReview.source === 'gemini' ? 'sua escolha' : brollReview.source}</div>
+                    <div style={{ fontSize: 11, color: C.faint }}>{brollReview.moments.length} momento(s) · fonte: {['gemini', 'own'].includes(brollReview.source) ? 'sua escolha' : brollReview.source}</div>
                     <button onClick={() => reviewBroll()} disabled={brollBusy} style={{ ...zoomBtn, width: 'auto', padding: '0 8px', fontSize: 10.5, fontWeight: 600 }} title="Analisar de novo">↻ refazer</button>
                   </div>
                   {brollReview.moments.map((m, i) => {
@@ -10429,7 +10490,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 5 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                               <button onClick={() => cycleCand(i, -1)} disabled={n < 2 || m.removed} style={{ ...zoomBtn, width: 24, height: 22 }} title="Anterior">‹</button>
-                              <span style={{ fontSize: 10.5, color: C.muted, minWidth: 34, textAlign: 'center' }}>{m.removed ? '—' : m.gemini ? 'Gemini' : m.myMediaId ? (m.myKind === 'video' && m.myAt != null ? 'meu vídeo' : 'minha') : n ? `${m.pick + 1}/${n}` : '0'}</span>
+                              <span style={{ fontSize: 10.5, color: C.muted, minWidth: 34, textAlign: 'center' }}>{m.removed ? '—' : m.gemini ? 'Gemini' : m.myMediaId ? (m.own ? 'meu vídeo' : 'minha') : n ? `${m.pick + 1}/${n}` : '0'}</span>
                               {!m.removed && !m.myMediaId && m.candidates[m.pick] && (
                                 <span style={{ fontSize: 9.5, fontWeight: 700, borderRadius: 5, padding: '1px 5px', color: '#fff', background: m.candidates[m.pick].kind === 'video' ? C.purple : m.candidates[m.pick].source === 'google' ? '#1a73e8' : 'rgba(255,255,255,0.18)' }}>
                                   {m.candidates[m.pick].kind === 'video' ? '▶ vídeo' : SOURCE_LABEL[m.candidates[m.pick].source] || 'imagem'}

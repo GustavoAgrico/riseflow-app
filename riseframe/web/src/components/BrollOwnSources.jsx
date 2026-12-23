@@ -1,8 +1,8 @@
 // Duas fontes do B-roll que são da própria pessoa (v1.154):
-//  • Um vídeo meu: o editor acha as cenas, põe uma em cada momento e mostra todas para trocar com um clique.
+//  • Vídeos meus: o editor acha as cenas, põe cada uma na frase que ela mostra e deixa trocar com um clique.
 //  • Criar com Gemini: uma imagem realista por momento, com a chave da pessoa no Google AI Studio.
 import React, { useEffect, useRef, useState } from 'react';
-import { brollScenes, generateBrollImage, getSettings, mediaFileUrl, saveSettings } from '../api.js';
+import { generateBrollImage, getSettings, mediaFileUrl, saveSettings } from '../api.js';
 import { DEFAULT_GEMINI_MODEL, GEMINI_IMAGE_MODELS } from '../../../shared/imagePrompt.js';
 import Icon from './Icon.jsx';
 
@@ -13,14 +13,13 @@ const readModel = () => { try { return localStorage.getItem(MODEL_KEY) || DEFAUL
 /**
  * `moments`: os da revisão (ou null); `ensureMoments()`: acha os momentos sem buscar imagem → lista;
  * `said(m)`: a frase falada no momento; `speech()`: a fala inteira; `apply(patches)`: { chave do momento: mudança };
- * `sel`: momento selecionado; `addMedia(file, onProgress)`: envia o arquivo → { id, kind }.
+ * `sel`: momento selecionado; `film`/`onVideos(files)`/`own`: vídeos da pessoa (quem coloca é o editor).
  */
-export default function BrollOwnSources({ C, tab: tabStyle, moments, sel, ensureMoments, said, speech, apply, addMedia, layout, frameAspect, disabled }) {
+export default function BrollOwnSources({ C, tab: tabStyle, moments, sel, ensureMoments, said, speech, apply, film, onVideos, own, layout, frameAspect, disabled }) {
   const [open, setOpen] = useState(null); // 'video' | 'gemini'
   const [busy, setBusy] = useState(null); // { label, p }
   const [err, setErr] = useState('');
   const [note, setNote] = useState('');
-  const [film, setFilm] = useState(null); // { mediaId, name, scenes }
   const [hasKey, setHasKey] = useState(null);
   const [key, setKey] = useState('');
   const [model, setModel] = useState(readModel);
@@ -33,34 +32,7 @@ export default function BrollOwnSources({ C, tab: tabStyle, moments, sel, ensure
   const usable = (list) => list.map((m, i) => ({ m, i })).filter(({ m }) => !m.removed || m.autoOff);
   const info = (m) => ({ start: m.start, end: m.end, query: m.query, term: m.term, bible: m.bible, said: said(m) });
 
-  async function useVideo(file) {
-    if (!file) return;
-    setErr(''); setNote(''); stop.current = false;
-    try {
-      setBusy({ label: 'Enviando o vídeo…', p: 0 });
-      const media = await addMedia(file, (p) => setBusy({ label: 'Enviando o vídeo…', p: p * 0.3 }));
-      if (media.kind !== 'video') throw new Error('escolha um arquivo de vídeo');
-      await spreadFilm(media.id, file.name);
-    } catch (e) { setErr(e.message || 'não deu para usar este vídeo'); } finally { setBusy(null); }
-  }
-  async function spreadFilm(mediaId, name) {
-    setBusy({ label: 'Achando os momentos da sua fala…', p: 0.32 });
-    const list = await ensureMoments();
-    const go = usable(list);
-    if (!go.length) throw new Error('nenhum momento de B-roll neste vídeo: use "Adicionar B-roll aqui"');
-    const r = await brollScenes(mediaId, go.map(({ m }) => info(m)), (p) => setBusy({ label: 'Procurando as cenas do vídeo…', p: 0.35 + p * 0.65 }), () => stop.current);
-    if (!r) return;
-    if (!r.scenes.length) throw new Error('não achei cenas neste vídeo');
-    setFilm({ mediaId, name, scenes: r.scenes });
-    const patches = {};
-    let put = 0;
-    go.forEach(({ m }, k) => { const s = r.scenes[r.picks[k]]; if (s) { patches[m.key] = sceneOf(mediaId, s); put++; } });
-    apply(patches);
-    setNote(r.by === 'ia'
-      ? `${put} de ${go.length} momentos receberam uma cena que combina com a fala. Clique em um momento e depois em uma cena para trocar.`
-      : `Coloquei as cenas na ordem do vídeo, sem conferir se combinam com a fala. Clique em um momento e depois na cena certa.`);
-  }
-  const sceneOf = (mediaId, s) => ({ myMediaId: mediaId, myKind: 'video', myAt: s.start, myThumb: s.thumb, gemini: false, removed: false, autoOff: false, fx: undefined, fy: undefined, zoom: 1 });
+  const sceneOf = (s) => ({ myMediaId: s.mediaId, myKind: s.image ? 'image' : 'video', myAt: s.image ? null : s.start, myThumb: s.thumb, own: true, gemini: false, removed: false, autoOff: false, fx: undefined, fy: undefined, zoom: 1 });
 
   async function saveKey() {
     setErr('');
@@ -84,7 +56,7 @@ export default function BrollOwnSources({ C, tab: tabStyle, moments, sel, ensure
         if (stop.current) break;
         setBusy({ label: `Criando a imagem ${made + 1} de ${total}: ${m.term || ''}`, p: made / total + 0.03 });
         const img = await generateBrollImage({ moment: info(m), speech: speech(), extra: only != null ? extra : '', refMediaId: refId, model, layout, frameAspect });
-        apply({ [m.key]: { myMediaId: img.id, myKind: 'image', myAt: null, myThumb: mediaFileUrl(img.id), gemini: true, removed: false, autoOff: false, fx: undefined, fy: undefined, zoom: 1 } });
+        apply({ [m.key]: { myMediaId: img.id, myKind: 'image', myAt: null, myThumb: mediaFileUrl(img.id), gemini: true, own: false, removed: false, autoOff: false, fx: undefined, fy: undefined, zoom: 1 } });
         refId ||= img.id;
         made++;
       }
@@ -108,7 +80,7 @@ export default function BrollOwnSources({ C, tab: tabStyle, moments, sel, ensure
   return (
     <div data-broll-own style={{ marginBottom: 12 }}>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 8 }}>
-        {[['video', 'film', 'Usar um vídeo meu', 'Envie um vídeo: o editor corta as cenas e usa de B-roll'], ['gemini', 'sparkles', 'Criar com Gemini', 'Cria uma imagem realista para cada momento da sua fala']].map(([id, icon, label, hint]) => (
+        {[['video', 'film', 'Usar meus vídeos', 'Envie os vídeos de apoio: o editor coloca cada cena na hora certa da fala'], ['gemini', 'sparkles', 'Criar com Gemini', 'Cria uma imagem realista para cada momento da sua fala']].map(([id, icon, label, hint]) => (
           <button key={id} type="button" data-own={id} title={hint} disabled={disabled} aria-expanded={open === id} onClick={() => { setOpen(open === id ? null : id); setErr(''); setNote(''); }}
             style={{ ...tabStyle(open === id), minHeight: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontWeight: 700 }}>
             <Icon name={icon} size={14} strokeWidth={2} /> {label}
@@ -116,23 +88,24 @@ export default function BrollOwnSources({ C, tab: tabStyle, moments, sel, ensure
         ))}
       </div>
 
-      {open === 'video' && (
+      {(open === 'video' || own.busy) && (
         <div style={box}>
-          <input ref={fileRef} data-own-file type="file" accept="video/*" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; useVideo(f); }} />
-          <div style={small}>Envie um filme, uma gravação sua ou um vídeo que você tem permissão de usar. O editor separa as cenas e coloca uma em cada momento da sua fala, sem o som dele.</div>
-          <button type="button" style={film ? plain : main} disabled={Boolean(busy)} onClick={() => fileRef.current?.click()}>{film ? 'Trocar o vídeo' : 'Escolher o vídeo'}</button>
-          {film && !busy && (
+          <input ref={fileRef} data-own-file type="file" multiple accept="video/*,image/*" style={{ display: 'none' }} onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; if (f.length) onVideos(f); }} />
+          <div style={small}>Envie os vídeos e fotos de apoio, de uma vez. O editor olha cada cena, compara com o que você fala e coloca na hora certa, sem o som deles. Se já estiverem na ordem da fala, melhor ainda.</div>
+          <button type="button" style={film ? plain : main} disabled={Boolean(own.busy)} onClick={() => fileRef.current?.click()}>{film ? 'Enviar outros vídeos' : 'Escolher os vídeos'}</button>
+          {film && !own.busy && (
             <>
-              <div style={{ ...small, color: C.text }}><b>{film.scenes.length} cenas</b> de {film.name}. {selM ? <>Clique na cena para o momento <b>{clock(selM.start)} · {selM.term}</b>:</> : 'Selecione um momento na lista abaixo e clique na cena.'}</div>
+              <div style={{ ...small, color: C.text }}><b>{film.length} {film.length === 1 ? 'cena' : 'cenas'}</b>. {selM ? <>Clique na cena para o momento <b>{clock(selM.start)} · {selM.term}</b>:</> : 'Para trocar, selecione um momento na lista abaixo e clique na cena.'}</div>
               <div data-own-scenes style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(108px, 1fr))', gridAutoRows: 72, gap: 5, maxHeight: 236, overflowY: 'auto' }}>
-                {film.scenes.map((s) => {
-                  const on = selM && selM.myMediaId === film.mediaId && selM.myAt === s.start && !selM.removed;
-                  const used = moments?.some((m) => !m.removed && m.myMediaId === film.mediaId && m.myAt === s.start);
+                {film.map((s) => {
+                  const is = (m) => !m.removed && m.myMediaId === s.mediaId && (s.image || m.sceneAt === s.start);
+                  const on = selM && is(selM);
+                  const used = moments?.some(is);
                   return (
-                    <button key={s.start} type="button" disabled={!selM} title={`Cena em ${clock(s.start)}${used ? ' (em uso)' : ''}`} onClick={() => apply({ [selM.key]: sceneOf(film.mediaId, s) })}
+                    <button key={`${s.mediaId}-${s.start}`} type="button" disabled={!selM} title={`${s.name || 'Cena'}${s.image ? '' : ` em ${clock(s.start)}`}${used ? ' (em uso)' : ''}`} onClick={() => apply({ [selM.key]: { ...sceneOf(s), sceneAt: s.start } })}
                       style={{ position: 'relative', padding: 0, border: `2px solid ${on ? C.orange : 'transparent'}`, borderRadius: 7, overflow: 'hidden', background: '#000', cursor: selM ? 'pointer' : 'default' }}>
                       <img src={s.thumb} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', opacity: used && !on ? 0.5 : 1 }} />
-                      <span style={{ position: 'absolute', left: 3, bottom: 3, fontSize: 9.5, fontWeight: 700, background: 'rgba(0,0,0,0.7)', color: '#fff', borderRadius: 4, padding: '1px 4px' }}>{clock(s.start)}</span>
+                      {!s.image && <span style={{ position: 'absolute', left: 3, bottom: 3, fontSize: 9.5, fontWeight: 700, background: 'rgba(0,0,0,0.7)', color: '#fff', borderRadius: 4, padding: '1px 4px' }}>{clock(s.start)}</span>}
                     </button>
                   );
                 })}
@@ -174,17 +147,17 @@ export default function BrollOwnSources({ C, tab: tabStyle, moments, sel, ensure
         </div>
       )}
 
-      {busy && (
+      {(own.busy || busy) && (
         <div style={{ ...small, display: 'grid', gap: 5 }}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <span style={{ flex: 1, color: C.text }}>{busy.label}</span>
-            <button type="button" onClick={() => { stop.current = true; }} style={{ background: 'none', border: 'none', color: C.orangeSoft, fontWeight: 700, fontSize: 11, cursor: 'pointer', fontFamily: 'inherit' }}>Parar</button>
+            <span style={{ flex: 1, color: C.text }}>{(own.busy || busy).label}</span>
+            <button type="button" onClick={() => { stop.current = true; own.stop?.(); }} style={{ background: 'none', border: 'none', color: C.orangeSoft, fontWeight: 700, fontSize: 11, cursor: 'pointer', fontFamily: 'inherit' }}>Parar</button>
           </div>
-          <div style={{ height: 4, borderRadius: 4, background: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}><div style={{ height: '100%', width: `${Math.round(Math.min(1, busy.p) * 100)}%`, background: C.orange, transition: 'width .3s' }} /></div>
+          <div style={{ height: 4, borderRadius: 4, background: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}><div style={{ height: '100%', width: `${Math.round(Math.min(1, (own.busy || busy).p) * 100)}%`, background: C.orange, transition: 'width .3s' }} /></div>
         </div>
       )}
-      {note && !busy && <div data-own-note style={{ ...small, color: C.text }}>{note}</div>}
-      {err && !busy && <div data-own-err style={{ ...small, color: '#FCA5B4' }}>{err}</div>}
+      {(note || own.note) && !busy && !own.busy && <div data-own-note style={{ ...small, color: C.text }}>{note || own.note}</div>}
+      {(err || own.err) && !busy && !own.busy && <div data-own-err style={{ ...small, color: '#FCA5B4' }}>{err || own.err}</div>}
     </div>
   );
 }

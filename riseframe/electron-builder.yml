@@ -19,6 +19,12 @@ files:
   - server/node_modules/**/*
   # Atalhos dos workspaces (node_modules/@riseframe/*) não entram no pacote.
   - "!node_modules/@riseframe/**"
+  # onnxruntime-web: só a versão do Node e o .wasm dela (o resto, 80 MB, é para navegador).
+  - "!**/node_modules/onnxruntime-web/{lib,docs}/**"
+  - "!**/node_modules/onnxruntime-web/dist/*.map"
+  - "!**/node_modules/onnxruntime-web/dist/ort.{all,bundle,min,wasm,webgl,webgpu,training}*"
+  - "!**/node_modules/onnxruntime-web/dist/ort.{js,mjs}"
+  - "!**/node_modules/onnxruntime-web/dist/*.jsep.*"
 
 extraMetadata:
   main: electron/main.js

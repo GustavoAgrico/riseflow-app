@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { brollLimit } from '../../../shared/bibleStories.js';
+import { placeOwnMedia } from './ownScenes.js';
 import fs from 'node:fs';
 import { assembleSequence } from './sequence.js';
 import { downloadYoutube } from './youtube.js';
@@ -915,6 +916,20 @@ export async function runPipeline(job, onUpdate = () => {}) {
     // pede momentos a mais e fica com os da tela cheia
     const extra = scenes.length + (vsl ? vsl.splits.length + 1 : 0);
     analysis = await analyze(transcript, meta, { ...options, ...(extra ? { brollMax: brollMax + extra } : {}), _jobId: job.id });
+    // Vídeos de apoio que a pessoa enviou: cada cena entra na frase que ela mostra (ownScenes.js)
+    if (options.broll && options.brollMedia?.length && !options.brollPlan?.length) {
+      const llm = llmConfig(options);
+      try {
+        const own = await placeOwnMedia({ media: options.brollMedia, segments: transcript.segments, duration: meta.duration, cfg: llm.anthropicKey || llm.groqKey ? llm : { ...llm, ...remoteLlm(job.id) }, tmp: path.join(work, 'apoio'), onProgress: (p) => st.onProgress(p) });
+        const files = new Map(options.brollMedia.map((m) => [m.id, m.path]));
+        analysis.brollMoments = own.moments.map((m) => ({ start: m.start, end: m.end, term: m.term, query: m.term, own: true, file: files.get(m.mediaId), isImage: m.kind === 'image', at: m.at }));
+        report.ownBroll = { sent: options.brollMedia.length, placed: own.moments.length, by: own.by, ...(own.bad?.length ? { bad: own.bad.slice(0, 10) } : {}) };
+      } catch (e) {
+        log.warn(`vídeos de apoio: ${e.message}`);
+        analysis.brollMoments = [];
+        report.ownBroll = { sent: options.brollMedia.length, placed: 0, error: String(e.message).slice(0, 200) };
+      }
+    }
     if (vsl && Array.isArray(analysis.brollMoments)) {
       const before = analysis.brollMoments.length;
       analysis.brollMoments = brollOutsideVsl(analysis.brollMoments, vsl).slice(0, brollLimit(analysis.brollMoments, brollMax) + scenes.length);
@@ -1111,6 +1126,12 @@ export async function runPipeline(job, onUpdate = () => {}) {
       ...(r.inserted ? {} : { tried: r.tried ?? 0, reason: r.reason || null, source: r.source || null }),
       layout: r.layout,
       ...(r.notice ? { notice: r.notice } : {}),
+      ...(report.ownBroll ? {
+        own: report.ownBroll,
+        ...(report.ownBroll.error && !r.inserted ? { reason: report.ownBroll.error } : {}),
+        ...(report.ownBroll.by === 'ordem' ? { notice: 'Não deu para comparar os seus vídeos com a fala neste computador (faltou baixar o modelo que olha as cenas): eles entraram na ordem em que você enviou. Confira na timeline.' }
+          : report.ownBroll.bad?.length ? { notice: `Não deu para ler: ${report.ownBroll.bad.slice(0, 3).join(', ')}. Os outros vídeos entraram.` } : {}),
+      } : {}),
       ...(r.framing ? { framing: r.framing } : {}),
       items: (r.items || []).map((it) => ({ ...it, start: +toOrig(it.start).toFixed(3), end: +toOrig(it.end).toFixed(3) })),
     };

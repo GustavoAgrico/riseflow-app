@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { C, GRAD, glass, FONT_DISPLAY } from '../theme.js';
 import Icon from './Icon.jsx';
 import { Spinner } from './ui.jsx';
@@ -17,7 +17,7 @@ import { drawExplainer, EXPLAINER_FONT_FILES, previewScene } from '../../../shar
 import { FORMATS } from '../formats.js';
 import { listBrands, loadBrand, activeBrandId, setActiveBrand, brandOptions } from '../brandKit.js';
 import { readyProfiles, activeProfileId, setActiveProfile, flowOptions, FLOW_OPTION_KEYS } from '../editFlow.js';
-import { listTemplatesApi, uploadMedia } from '../api.js';
+import { addProjectMedia, listTemplatesApi, mediaFileUrl, uploadMedia } from '../api.js';
 import { VSL_THEMES } from '../../../shared/vslPlan.js';
 
 const STEPS = [
@@ -279,13 +279,13 @@ function aiTasks({ options, mode, caps }) {
     { id: 'audio', icon: 'volume', title: 'Melhorar áudio', desc: 'Remove ruído e deixa a voz clara e profissional', on: options.voiceEnhance === true, set: (v) => ({ voiceEnhance: v, ...(v && !options.voiceNoise ? { voiceNoise: 'medio' } : null) }), off: notClips },
     { id: 'color', icon: 'palette', title: 'Corrigir luz e cor', desc: 'Acerta a cor e clareia vídeo escuro', on: (options.colorLook || 'auto') !== 'none', set: (v) => ({ colorLook: v ? 'auto' : 'none' }) },
     { id: 'zoom', icon: 'zap', title: 'Zoom nos momentos-chave', desc: 'Aproxima nas frases mais fortes', on: options.videoMotion === 'dynamic', set: (v) => ({ videoMotion: v ? 'dynamic' : 'none' }), off: notClips },
-    { id: 'broll', icon: 'image', title: 'Imagens de apoio (B-roll)', desc: 'Ilustra o que você fala com imagens e vídeos', on: options.broll === true, set: (v) => ({ broll: v }), off: notClips || (!brollOk ? 'indisponível no servidor' : null) },
+    { id: 'broll', icon: 'image', title: 'Imagens de apoio (B-roll)', desc: options.brollMedia?.length ? `Seus ${options.brollMedia.length} ${options.brollMedia.length === 1 ? 'arquivo de apoio' : 'arquivos de apoio'}, cada cena na hora certa da fala` : 'Ilustra o que você fala com imagens e vídeos', on: options.broll === true, set: (v) => ({ broll: v }), off: notClips || (!brollOk ? 'indisponível no servidor' : null) },
     // cenas do YouTube (licença livre) das passagens e sentimentos citados, em cima, com a pessoa embaixo
     {
-      id: 'bible', icon: 'film', title: 'Cenas de Jesus e da Bíblia', desc: 'Reconhece a história que você conta e mostra cada momento dela com imagem real, na ordem, em cima de você. Na timeline dá para usar um vídeo seu ou criar as imagens com o Gemini',
-      on: options.broll === true && options.niche === 'faith' && options.imageSource === 'youtube',
+      id: 'bible', icon: 'film', title: 'Cenas de Jesus e da Bíblia', desc: 'Reconhece a história que você conta e mostra cada momento dela com imagem real, na ordem, em cima de você. Para usar os SEUS vídeos, envie no passo anterior',
+      on: !options.brollMedia?.length && options.broll === true && options.niche === 'faith' && options.imageSource === 'youtube',
       set: (v) => (v ? { broll: true, niche: 'faith', imageSource: 'youtube', brollLayout: 'top', brollMax: 8 } : { broll: false, niche: 'auto', imageSource: 'mix', brollLayout: 'fullscreen', brollMax: 6 }),
-      off: notClips,
+      off: notClips || (options.brollMedia?.length ? 'você enviou os seus vídeos de apoio' : null),
     },
     // um clique: o vídeo pronto já sai com o motion premium que mistura TODAS as referências
     // (cada trecho da fala ganha o estilo que combina com ele — shared/motionStyles.js mixStyleFor)
@@ -463,7 +463,8 @@ export default function CreateWizard({
   function applyRecommended() {
     let patch = {};
     for (const t of tasks) {
-      if (!t.set || t.off || t.id === 'highlight') continue;
+      // com vídeos de apoio enviados, o B-roll fica como a pessoa pediu
+      if (!t.set || t.off || t.id === 'highlight' || (options.brollMedia?.length && ['broll', 'bible'].includes(t.id))) continue;
       patch = { ...patch, ...t.set(RECOMMENDED.includes(t.id)) };
     }
     set(patch);
@@ -521,6 +522,7 @@ export default function CreateWizard({
             ? <YoutubeCard source={file} onClear={() => onFile(null)} />
             : <Uploader file={file} onFile={onFile} />}
           {!file && <YoutubeLink onFile={onFile} available={caps.youtubeImport !== false} />}
+          {file && mode !== 'clips' && <SupportVideos options={options} set={set} />}
           {!file && (
             <div style={{ textAlign: 'center', marginTop: 14 }}>
               <button onClick={onExample} disabled={loadingExample} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: loadingExample ? 'wait' : 'pointer', background: 'transparent', border: `1px solid ${C.border}`, color: C.muted, borderRadius: 20, padding: '8px 16px', fontSize: 13, fontFamily: 'inherit' }}>
@@ -840,6 +842,84 @@ function VslThemes({ options, set }) {
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Vídeos e fotos de apoio, enviados junto com o vídeo principal: o editor olha cada cena, compara com o
+ * que é dito e coloca na hora certa (server/src/pipeline/ownScenes.js).
+ */
+function SupportVideos({ options, set }) {
+  const [busy, setBusy] = useState(null); // { name, k, n, p }
+  const [err, setErr] = useState('');
+  const [over, setOver] = useState(false);
+  const list = Array.isArray(options.brollMedia) ? options.brollMedia : [];
+  const live = useRef(list);
+  live.current = list;
+  const latest = useRef(set); // o envio demora: usa as opções de quando termina
+  latest.current = set;
+  const put = (next) => {
+    live.current = next;
+    latest.current(next.length ? { brollMedia: next, broll: true } : { brollMedia: [], broll: false });
+  };
+  async function add(files) {
+    const l = [...files].filter((f) => /^(video|image)\//.test(f.type || '') || /\.(mp4|mov|m4v|webm|mkv|avi|jpe?g|png|webp)$/i.test(f.name)).slice(0, 60 - live.current.length);
+    setErr('');
+    if (!l.length) { setErr('escolha vídeos ou fotos'); return; }
+    let got = [...live.current];
+    const bad = [];
+    for (let k = 0; k < l.length; k++) {
+      try {
+        const m = await addProjectMedia(l[k], (p) => setBusy({ name: l[k].name, k: k + 1, n: l.length, p })); // eslint-disable-line no-await-in-loop
+        if (m.kind !== 'audio' && !got.some((x) => x.mediaId === m.id)) got = [...got, { mediaId: m.id, name: m.filename || l[k].name, kind: m.kind }];
+      } catch (e) { bad.push(`${l[k].name}: ${e.message || 'falhou'}`); }
+    }
+    setBusy(null);
+    if (bad.length) setErr(bad.slice(0, 2).join(' · '));
+    if (got.length) put(got);
+  }
+  const layouts = [['fullscreen', 'Tela cheia'], ['top', 'Em cima, você embaixo'], ['bottom', 'Embaixo, você em cima']];
+  return (
+    <div data-support-videos onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver(true); }} onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); add(e.dataTransfer.files); }}
+      style={{ marginTop: 16, padding: 16, borderRadius: 14, border: `1px dashed ${over ? C.orange : C.border}`, background: over ? 'rgba(255,107,53,0.08)' : 'rgba(255,255,255,0.025)', display: 'grid', gap: 11 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+        <Icon name="film" size={17} color={C.orangeSoft} />
+        <b style={{ fontSize: 14.5 }}>Vídeos de apoio (B-roll)</b>
+        <span style={{ fontSize: 12, color: C.faint }}>opcional</span>
+      </div>
+      <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.5 }}>
+        Envie os vídeos e fotos que ilustram a sua fala. O editor olha cada cena, compara com o que você diz e coloca na hora certa, sozinho. Se puder, selecione na ordem da fala: ajuda quando as cenas são parecidas.
+      </div>
+      {list.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {list.map((m, i) => (
+            <span key={m.mediaId} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12, padding: '4px 6px 4px 5px', borderRadius: 9, border: `1px solid ${C.border}`, background: 'rgba(0,0,0,0.25)', maxWidth: 230 }}>
+              {m.kind === 'image' ? <img src={mediaFileUrl(m.mediaId)} alt="" style={{ width: 34, height: 24, objectFit: 'cover', borderRadius: 5 }} /> : <Icon name="play" size={12} color={C.orangeSoft} />}
+              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{i + 1}. {m.name}</span>
+              <button type="button" onClick={() => put(list.filter((x) => x.mediaId !== m.mediaId))} aria-label={`Tirar ${m.name}`} style={{ border: 'none', background: 'transparent', color: C.muted, cursor: 'pointer', fontSize: 15, lineHeight: 1, padding: '2px 4px' }}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 650, padding: '8px 13px', borderRadius: 10, border: `1px solid ${C.borderStrong}`, cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.6 : 1 }}>
+          <Icon name="plus" size={14} strokeWidth={2.2} /> {list.length ? 'Enviar mais' : 'Escolher vídeos e fotos'}
+          <input data-support-file type="file" accept="video/*,image/*" multiple hidden disabled={Boolean(busy)} onChange={(e) => { const f = [...e.target.files]; e.target.value = ''; add(f); }} />
+        </label>
+        {busy && <span style={{ fontSize: 12.5, color: C.muted, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 320 }}>Enviando {busy.k} de {busy.n}: {busy.name} ({Math.round((busy.p || 0) * 100)}%)</span>}
+      </div>
+      {list.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12.5, color: C.muted }}>
+          Aparecem:
+          {layouts.map(([id, label]) => {
+            const on = (options.brollLayout || 'fullscreen') === id;
+            return <button key={id} type="button" aria-pressed={on} onClick={() => set({ brollLayout: id })} style={{ fontSize: 12.5, fontWeight: 650, padding: '6px 11px', borderRadius: 9, cursor: 'pointer', fontFamily: 'inherit', color: on ? C.text : C.muted, border: `1px solid ${on ? C.orange : C.border}`, background: on ? 'rgba(255,107,53,0.12)' : 'transparent' }}>{label}</button>;
+          })}
+        </div>
+      )}
+      {err && <div style={{ color: C.red, fontSize: 12.5 }}>{err}</div>}
     </div>
   );
 }
