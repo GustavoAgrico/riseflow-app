@@ -133,6 +133,8 @@ function optionsForUser(req) {
     const found = resolveMedia(o.watermark.mediaId);
     o.watermark = found && found.kind === 'image' ? { ...o.watermark, file: found.path } : null;
   }
+  // vídeos de apoio da pessoa (o editor escolhe a hora de cada um)
+  if (o.brollMedia?.length) o.brollMedia = o.brollMedia.map((id) => resolveMedia(id)).filter((f) => f && f.kind !== 'audio' && (!f.ownerId || String(f.ownerId) === String(req.user.id))).map((f) => ({ id: f.id, path: f.path, kind: f.kind, name: f.originalname }));
     // Plano de B-roll: itens com mídia própria (mediaId) viram caminho de arquivo.
   if (o.brollPlan?.length) {
     o.brollPlan = o.brollPlan.map((p) => {
@@ -808,6 +810,7 @@ export function parseOptions(raw) {
     brollEverySec: clampNum(o.brollEverySec, 4, 30, 8),
     brollMax: clampNum(o.brollMax, 1, 12, 6),
     brollPlan: sanitizeBrollPlan(o.brollPlan),
+    brollMedia: Array.isArray(o.brollMedia) ? [...new Set(o.brollMedia.map((m) => (typeof m === 'string' ? m : m?.mediaId)).filter((id) => typeof id === 'string' && id))].slice(0, 60) : [],
     zoomMoments: sanitizeZoomMoments(o.zoomMoments),
     // Quadros-chave do Transformar (escala, posição, giro) — tempo original.
     transformKeys: cleanKeys(o.transformKeys),
@@ -1261,34 +1264,42 @@ jobsRouter.post('/broll/plan', requireAuth, requireVerified, async (req, res) =>
   }
 });
 
-// ── B-roll com um VÍDEO DA PESSOA ──
-// POST /api/broll/scenes { mediaId, moments:[{ start, end, query, term, said }] } → { token }
-// GET  /api/broll/scenes/:token → { status, progress, scenes:[{ start, end, thumb }], picks, by }
-// Acha as cenas do vídeo enviado e diz qual entra em cada momento (olhando, se houver IA; senão na ordem).
+// ── B-roll com VÍDEOS DA PESSOA ──
+// POST /api/broll/scenes { mediaIds, segments, duration, blocked } → { token }
+// GET  /api/broll/scenes/:token → { status, progress, what, scenes:[{ mediaId, start, end, thumb }],
+//   moments:[{ start, end, term, scene, mediaId, kind, at }], by }
+// Acha as cenas dos vídeos enviados e põe cada uma na frase que ela mostra (pipeline/ownScenes.js).
 const sceneRuns = new Map();
 const sceneCache = new Map(); // mediaId → cenas (abrir de novo o mesmo vídeo é na hora)
 jobsRouter.post('/broll/scenes', requireAuth, requireVerified, async (req, res) => {
-  const m = resolveMedia(String(req.body?.mediaId || ''));
-  if (!m || (m.ownerId && String(m.ownerId) !== String(req.user.id))) return res.status(404).json({ error: 'vídeo não encontrado' });
-  if (m.kind !== 'video') return res.status(400).json({ error: 'escolha um vídeo' });
-  const moments = (Array.isArray(req.body?.moments) ? req.body.moments : []).slice(0, 40).map((x) => ({ query: String(x?.query || '').slice(0, 160), queryPt: String(x?.term || '').slice(0, 160), said: String(x?.said || '').slice(0, 260) }));
+  const ids = [...new Set((Array.isArray(req.body?.mediaIds) ? req.body.mediaIds : []).map(String))].slice(0, 60);
+  const media = ids.map((id) => resolveMedia(id)).filter((m) => m && m.kind !== 'audio' && (!m.ownerId || String(m.ownerId) === String(req.user.id))).map((m) => ({ id: m.id, path: m.path, kind: m.kind, name: m.originalname }));
+  if (!media.length) return res.status(404).json({ error: 'vídeo não encontrado: envie de novo' });
+  const segments = cleanSegments(req.body?.segments);
+  if (!segments.length) return res.status(400).json({ error: 'este vídeo ainda não tem a fala transcrita' });
+  const blocked = (Array.isArray(req.body?.blocked) ? req.body.blocked : []).slice(0, 80).map((b) => ({ start: Number(b?.start) || 0, end: Number(b?.end) || 0 }));
   for (const [k, r] of sceneRuns) if (Date.now() - r.at > 30 * 60_000) sceneRuns.delete(k);
   const token = nanoid(16);
-  const run = { at: Date.now(), owner: req.user.id, status: 'working', progress: 0 };
+  const run = { at: Date.now(), owner: req.user.id, status: 'working', progress: 0, what: 'cenas' };
   sceneRuns.set(token, run);
   res.status(202).json({ token });
   try {
-    const { findScenes, matchScenes } = await import('../pipeline/ownScenes.js');
+    const { placeOwnMedia, findScenes, imageScene } = await import('../pipeline/ownScenes.js');
     const { llmConfig } = await import('../pipeline/llm.js');
-    let scenes = sceneCache.get(m.id);
-    if (!scenes) {
-      scenes = await findScenes(m.path, { tmp: path.join(config.paths.uploads, `cena_${token}`), onProgress: (p) => { run.progress = p * 0.85; } });
-      sceneCache.set(m.id, scenes);
-      if (sceneCache.size > 12) sceneCache.delete(sceneCache.keys().next().value);
-    }
-    run.progress = 0.88;
-    const r = await matchScenes(moments, scenes, { cfg: seeingCfg(llmConfig({ anthropicKey: getSettings(req.user.id).anthropicKey }), req) });
-    Object.assign(run, { status: 'done', progress: 1, scenes, ...r });
+    const scenesOf = async (m, opt) => {
+      const key = `${m.id}:${opt.max}`;
+      if (!sceneCache.has(key)) {
+        sceneCache.set(key, m.kind === 'image' ? await imageScene(m.path, opt.tmp) : await findScenes(m.path, opt));
+        if (sceneCache.size > 80) sceneCache.delete(sceneCache.keys().next().value);
+      }
+      return sceneCache.get(key);
+    };
+    const last = Math.max(...segments.map((s) => Number(s.end) || 0));
+    const r = await placeOwnMedia({
+      media, segments, blocked, duration: clampNum(req.body?.duration, 1, 12 * 3600, last + 1), tmp: path.join(config.paths.uploads, `cena_${token}`), scenesOf,
+      cfg: seeingCfg(llmConfig({ anthropicKey: getSettings(req.user.id).anthropicKey }), req), onProgress: (p, what) => { run.progress = p; if (what) run.what = what; },
+    });
+    Object.assign(run, { status: 'done', progress: 1, ...r, scenes: r.scenes.map(({ file, ...s }) => s) });
   } catch (err) {
     Object.assign(run, { status: 'error', error: err.message || 'não deu para ler este vídeo' });
   }

@@ -1,0 +1,57 @@
+// O que se VÊ em cada momento das histórias da Bíblia (v1.155), em inglês e sem nomes: o modelo que
+// compara frase e imagem não sabe quem é Davi, mas reconhece "um homem corta com a faca o manto de um
+// rei". Uma linha por momento, na ordem de bibleStories.js. Também descreve a cena para o Gemini.
+export const STORY_LOOK = {
+  eden: ['a man and a woman in a lush green garden with fruit trees', 'a snake on a tree branch next to a woman', 'a woman giving a fruit to a man', 'a man and a woman hiding behind bushes, ashamed', 'a man and a woman walking away sadly from a garden, an angel with a sword of fire'],
+  caim: ['two brothers at stone altars, one with a lamb and one with vegetables', 'an angry jealous man staring at his brother', 'a man attacking his brother in a field', 'a guilty man walking alone in a wasteland'],
+  noe: ['men building a huge wooden ship with hammers', 'pairs of animals walking into a big wooden ship', 'a big wooden ship in a violent storm and flood', 'an old man holding a white dove with an olive branch', 'a rainbow over a family and a stone altar on a mountain'],
+  babel: ['workers building a very tall brick tower', 'confused people arguing in front of an unfinished tower'],
+  isaque: ['an old man with his young son looking at the sky', 'an old man and a boy carrying firewood up a mountain', 'a boy lying tied on a stone altar and an old man raising a knife', 'an angel stopping an old man with a knife', 'a ram with its horns caught in a bush'],
+  jaco: ['two brothers, one hungry hunter and one with a bowl of stew', 'a man sleeping on the ground and a ladder to heaven with angels', 'two men wrestling at night', 'two bearded men hugging each other'],
+  jose: ['a young man wearing a colorful striped coat with his old father', 'a young man telling a dream to his annoyed brothers', 'men throwing a young man into a deep pit', 'men selling a young man to merchants with camels', 'a rich woman grabbing the clothes of a young servant', 'a young man in a dark prison cell', 'a young man standing before the pharaoh on his throne', 'an egyptian ruler crying and hugging his brothers'],
+  'moises-bebe': ['a baby in a basket floating on a river among reeds', 'an egyptian princess finding a baby in a basket'],
+  exodo: ['a man kneeling in front of a burning bush', 'a bearded man with a staff confronting the pharaoh', 'water turned to blood, frogs and locusts in egypt', 'a family marking the door of their house with blood at night', 'egyptian soldiers and pharaoh riding chariots with horses', 'people walking between two giant walls of water in the sea', 'soldiers and horses drowning in the waves'],
+  mandamentos: ['a man climbing a rocky mountain with clouds and lightning', 'a bearded man holding two stone tablets', 'people dancing around a golden calf statue'],
+  jerico: ['priests carrying a golden chest across a river', 'soldiers and priests blowing horns marching around city walls', 'the stone walls of a city collapsing'],
+  gideao: ['an angel talking to a man threshing wheat', 'a man holding a wet sheep fleece on the ground', 'men drinking water from a stream with their hands', 'soldiers at night with torches, jars and trumpets'],
+  sansao: ['a strong man with long hair fighting a lion', 'a beautiful woman with a strong man with long hair', 'a woman cutting the long hair of a sleeping man', 'a blind chained man pushing a grinding stone', 'a strong man pushing two stone columns, temple falling'],
+  rute: ['two women hugging on a dirt road, one old and one young', 'a young woman picking up grain in a wheat field', 'a man talking to a young woman in a harvest field'],
+  samuel: ['a sad woman praying in a temple while a priest watches', 'a mother presenting her little boy to an old priest', 'a boy waking up in bed at night listening'],
+  'davi-ungido': ['an old prophet looking at a line of brothers', 'a young shepherd boy with sheep in a green field', 'an old man pouring oil on the head of a kneeling boy', 'a young man playing a harp for a king'],
+  golias: ['a giant warrior in armor shouting at an army', 'a young shepherd arriving at a camp of soldiers with food', 'a young man in front of a king with armor and a sword', 'a young man swinging a sling with a stone', 'a giant warrior falling to the ground, a young man with a sword'],
+  'saul-caverna': ['a king on horseback with his soldiers chasing someone', 'men running away through rocky desert hills', 'a young warrior celebrating victory in a battle, crowd cheering', 'a young man and his companions hiding inside a dark cave', 'a king in armor walking into a cave', 'men whispering to each other in the dark', 'a man secretly cutting the robe of a king with a knife', 'a man standing far away outside holding up a piece of cloth, talking to a king', 'close-up of the face of a shocked sad king', 'a young man being crowned or anointed as king, kneeling'],
+  'bate-seba': ['a king on a palace rooftop looking down at a woman bathing', 'a soldier with a letter, a battle near city walls', 'an old prophet pointing his finger at a king', 'a king on his knees praying and crying'],
+  salomao: ['a young king praying at night', 'a king with a sword, two women and a baby', 'a magnificent golden temple with columns'],
+  elias: ['a bearded man by a stream with ravens bringing bread', 'a poor widow with a jar of oil and a bearded man', 'fire falling from the sky on a stone altar, crowd kneeling', 'an exhausted man sleeping under a tree in the desert', 'a man at the entrance of a cave on a mountain', 'a chariot of fire with horses going up to the sky'],
+  naama: ['a servant girl talking to a rich lady', 'a man dipping himself in a river'],
+  jo: ['a rich man with his big happy family and animals', 'a messenger giving terrible news to a desperate man', 'a sick man covered with sores sitting in ashes', 'a suffering man sitting on the ground with three friends', 'an old man happy again with his family'],
+  ester: ['a beautiful young woman being crowned queen', 'an angry nobleman and a man refusing to bow', 'a queen praying and fasting', 'a queen before a king holding a golden scepter', 'a queen pointing at a man during a royal banquet'],
+  fornalha: ['a giant golden statue and people bowing down', 'men standing unharmed inside a burning furnace'],
+  leoes: ['an old man praying on his knees at an open window', 'a man thrown into a pit full of lions', 'a man standing calmly among lions'],
+  jonas: ['a man boarding a wooden ship at a harbor', 'sailors throwing a man into a stormy sea', 'a giant fish or whale swallowing a man', 'a man preaching to a crowd in a city'],
+  neemias: ['a sad man serving a cup to a king', 'men rebuilding a stone city wall'],
+  natal: ['an angel of light appearing to a young woman', 'a pregnant woman riding a donkey with her husband', 'a newborn baby in a manger with his mother and father', 'shepherds with sheep at night looking at angels in the sky', 'three wise men with gifts, camels and a bright star', 'a couple with a baby fleeing at night with a donkey'],
+  tentacao: ['a man with long hair alone in the desert', 'a man with long hair looking at stones in the desert', 'a man on a very high mountain looking at cities below', 'angels taking care of a tired man'],
+  cana: ['a wedding feast with guests at a table', 'servants pouring wine from big stone jars'],
+  samaritana: ['a man with long hair and a woman at a stone well', 'a man talking with a woman holding a water jar', 'a woman running to tell people in a village'],
+  paes: ['a huge crowd of people sitting on a hillside', 'a boy with a basket of bread and fish', 'men giving bread to a crowd from baskets'],
+  aguas: ['men rowing a small boat in a stormy sea at night', 'a man walking on the water, seen from a boat', 'a frightened man sinking in the waves', 'a man holding the hand of another man in the water'],
+  tempestade: ['a small boat with frightened men in huge waves', 'a man sleeping in a boat during a storm', 'a man standing in a boat with raised arms, calm sea'],
+  fluxo: ['a sick weak woman in a crowd', 'the hand of a woman touching the edge of a robe', 'a man with long hair talking kindly to a kneeling woman'],
+  lazaro: ['a sick man in bed with two worried women', 'a man with long hair crying with two women', 'a stone being rolled away from a tomb', 'a man wrapped in white bandages coming out of a tomb'],
+  zaqueu: ['a small man sitting on the branches of a tree', 'a man with long hair looking up at a man in a tree', 'a rich man giving money to poor people'],
+  prodigo: ['a father giving bags of money to his sons', 'a young man partying and wasting money', 'a poor dirty man feeding pigs', 'a poor ragged man walking home alone, regretful', 'an old father hugging his ragged son', 'a happy family feast, a man with new clothes', 'an angry brother outside the house looking at a party'],
+  samaritano: ['a wounded man lying on the side of a road, robbers', 'a priest walking past a wounded man on the ground', 'a man taking care of a wounded man, bandages', 'a wounded man on a donkey arriving at an inn'],
+  adultera: ['angry men dragging a woman through the street', 'a man writing on the sand with his finger', 'men holding stones to throw', 'a man with long hair talking gently to a woman alone'],
+  paixao: ['men sitting at a long table with bread and wine', 'a man with long hair praying alone at night among olive trees', 'a man kissing another man on the cheek, soldiers with torches', 'a prisoner with long hair standing before a roman governor', 'a man with a crown of thorns being whipped by roman soldiers', 'a man carrying a big wooden cross in the street', 'a man crucified on a wooden cross on a hill', 'men wrapping a dead body and carrying it to a tomb', 'an open empty stone tomb with light'],
+  ressurreicao: ['women at an open stone tomb with an angel', 'a crying woman kneeling before a man in white in a garden', 'a man touching the wounded hand of another man', 'three men walking together on a road', 'a man in white robes shining with light'],
+  pedro: ['fishermen pulling a net full of fish into a boat', 'a frightened man near a fire at night, a rooster', 'a bearded man crying alone', 'two men talking on a beach next to a fire with fish'],
+  pentecostes: ['people in a room with flames of fire above their heads', 'a bearded man preaching to a big crowd'],
+  saulo: ['an angry man watching people throw stones at a man', 'a man fallen on the road blinded by a bright light, horses', 'an old man putting his hands on the face of a blind man', 'a man preaching to people in an ancient city'],
+  'paulo-silas': ['two men in chains in a dark prison', 'two prisoners singing and praying in a prison', 'an earthquake shaking a prison, doors open', 'a jailer kneeling before two prisoners'],
+};
+/** O que se vê no momento `bible` ("saul-caverna-6"), em inglês, ou ''. Puro. */
+export function lookOf(bible) {
+  const m = /^(.+)-(\d+)$/.exec(String(bible || ''));
+  return (m && STORY_LOOK[m[1]]?.[Number(m[2])]) || '';
+}

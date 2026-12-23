@@ -425,16 +425,17 @@ export function uploadMedia(file, onProgress) {
 
 /** Rostos de uma imagem do B-roll (miniatura da web ou mídia própria), para o enquadramento
  *  automático pela cabeça. Resolve com { aspect, faces } (faces vazio quando não acha). */
-/** Vídeo da pessoa como B-roll: acha as cenas e diz qual combina com cada momento.
- *  → { scenes:[{ start, end, thumb }], picks:[índice ou -1], by:'ia'|'ordem' } (null se parou). */
-export async function brollScenes(mediaId, moments, onProgress, stopped = () => false) {
-  const { token } = await jsonCall('/broll/scenes', 'POST', { mediaId, moments });
+/** Vídeos e fotos da pessoa como B-roll: acha as cenas e põe cada uma na frase que ela mostra.
+ *  body: { mediaIds, segments, duration, blocked }; onProgress(0..1, 'cenas'|'baixando'|'olhando')
+ *  → { scenes:[{ mediaId, start, end, thumb }], moments:[{ start, end, term, scene, mediaId, kind, at }], by } (null se parou). */
+export async function brollScenes(body, onProgress, stopped = () => false) {
+  const { token } = await jsonCall('/broll/scenes', 'POST', body);
   for (;;) {
     if (stopped()) return null;
     const r = await jsonCall(`/broll/scenes/${token}`, 'GET');
     if (r.status === 'done') return r;
     if (r.status === 'error') throw new Error(r.error);
-    onProgress?.(r.progress || 0);
+    onProgress?.(r.progress || 0, r.what);
     await new Promise((ok) => { setTimeout(ok, 900); });
   }
 }

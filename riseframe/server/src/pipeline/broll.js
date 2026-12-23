@@ -829,7 +829,7 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
   const plan = Array.isArray(options.brollPlan) && options.brollPlan.length ? options.brollPlan : null;
   // Busca e download em paralelo (3 por vez), com prazo total: passou do prazo, os
   // momentos que faltam ficam sem B-roll — o vídeo segue em vez de travar.
-  const deadline = Date.now() + (options.brollBudgetMs ?? (source === 'youtube' || source === 'gemini' || (options.brollPlan || []).some((p) => parseYoutubeUrl(p?.url)) ? 420000 : 150000));
+  const deadline = Date.now() + (options.brollBudgetMs ?? (source === 'youtube' || source === 'gemini' || moments[0]?.own || (options.brollPlan || []).some((p) => parseYoutubeUrl(p?.url)) ? 420000 : 150000));
   const late = () => Date.now() > deadline;
   // o plano é o que a pessoa montou na faixa: entra inteiro (o limite de momentos é da escolha automática)
   const todo = plan ? plan.filter((p) => p && !p.remove).slice(0, 60) : moments;
@@ -881,6 +881,11 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
         return { start, end, query: p.query || 'mídia', term: p.query || null, file, isImage, zoom: p.zoom, fx: p.fx, fy: p.fy, link: p.url || null, credit: p.credit || null, license: p.license || null, page: p.page || null, logo: Boolean(p.logo && isImage), ...(p.drift && isImage ? { drift: true } : {}), ...(dk.offset > 0 && !isImage ? { offset: dk.offset } : {}) };
       }
       const m = item;
+      if (m.own) { // vídeo ou foto que a pessoa enviou, já com a cena escolhida
+        const file = m.isImage ? m.file : await cutScene(m.file, path.join(work, `broll_${idx}.mp4`), { at: m.at, need: m.end - m.start });
+        if (!m.isImage && !(await hasPicture(file))) throw new Error('a cena veio sem imagem');
+        return { ...m, file, link: null, credit: null, ...(m.isImage ? { drift: true } : {}) };
+      }
       if (source === 'gemini') return await makeImage(m, idx);
       const search = {
         source, apiKey, google, pixabayKey, orientation, targetH: regionH, limit: 6, unrestricted: google.unrestricted,

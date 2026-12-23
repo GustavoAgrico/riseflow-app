@@ -190,4 +190,5 @@ export function fitsScene(desc, m) {
 }
 
 /** Quantos momentos cabem: uma história contada do começo ao fim precisa de mais imagens. Puro. */
-export const brollLimit = (moments, max = 6) => (max >= 6 && (moments || []).some((m) => m.story) ? Math.max(max, 12) : max);
+export const brollLimit = (moments, max = 6) => ((moments || []).some((m) => m.own) ? moments.length // vídeos da própria pessoa: entram todos os que couberam
+  : max >= 6 && (moments || []).some((m) => m.story) ? Math.max(max, 12) : max);

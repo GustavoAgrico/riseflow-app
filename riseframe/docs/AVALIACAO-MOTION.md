@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.154)
+# Avaliação de motion e interações do editor (v1.113 → v1.155)
 
 ## O que o editor já tinha
 
@@ -143,6 +143,28 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   travava o FFmpeg em ~1 de cada 6 renders e segurou a publicação. Agora a camada e a máscara
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
+
+## v1.155 — Vídeos de apoio enviados antes: o editor sincroniza sozinho
+
+Pedido: subir os vídeos de apoio junto com o principal e o editor pôr cada um "no momento ideal de cada cena e
+fala". No passo **Envie seu vídeo** há agora **Vídeos de apoio (B-roll)**: vários vídeos e fotos de uma vez.
+
+- **Entende a imagem sem chave de IA** (`clipModel.js`, `clipWorker.js`): CLIP ViT-B/32 + texto multilíngue, em
+  WebAssembly, no computador da pessoa. Baixa 226 MB uma vez (SHA-256 conferido) e roda em thread separada; 9 cenas
+  × 10 momentos em ~3 s. Conferido também no Electron, com os mesmos arquivos do instalador (11 MB a mais).
+- **Coloca o conjunto** (`shared/brollPlace.js`): fala em pedaços de 1,6 a 6 s, melhor combinação do todo (não
+  uma cena por vez), sem atropelar, o meio da cena no meio do momento. Cena que não combina com nada fica de
+  fora, e a tela conta quantas.
+- **Ordem de envio**: se ela combina com a fala melhor que 95% de 300 ordens sorteadas (60% com arquivos numerados),
+  a sequência é respeitada; isso separa cenas quase iguais.
+- **Histórias da Bíblia** (`shared/bibleLook.js`): o que se vê em cada um dos momentos das 47 histórias, sem nomes
+  próprios. Fora delas, a IA de texto descreve as frases quando existe; senão, valem as próprias frases.
+- Automático e editor: no editor as cenas entram assim que ele abre, e continuam trocáveis com um clique.
+- Medido com 33 desenhos de 6 histórias: 31 certos na ordem da fala, ~25 embaralhados. Na fala real de Davi e
+  Saul, 9 de 9 na ordem e 5 de 9 embaralhados. Filme de verdade e fala comum ainda não foram medidos.
+- O que ensinou: recorte central da imagem derrubava o acerto (15 de 23; imagem inteira, 23 de 23); o SigLIP 2
+  compacto foi pior que o CLIP.
+- Corrigido: "Criar com Gemini" e "Usar meus vídeos" usavam só os momentos vazios feitos à mão quando eles existiam.
 
 ## v1.154 — B-roll com um vídeo da pessoa ou com imagens criadas no Gemini
 

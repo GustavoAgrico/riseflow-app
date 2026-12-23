@@ -1,9 +1,13 @@
 // UM VÍDEO DA PESSOA como fonte de B-roll (v1.154): acha as cenas (cortes de câmera), tira preto e quadro
-// vazio, escolhe qual cena mostra o que é dito em cada momento e corta só aquele pedaço no render.
+// vazio, escolhe qual cena mostra o que é dito em cada momento (clipModel.js) e corta só aquele pedaço no render.
 import fs from 'node:fs';
 import { probeSummary, runFfmpeg, x264Fast } from './ffmpeg.js';
 import { barsCrop, ffRun, inspectScene } from './youtubeScenes.js';
-import { askClaude, llmAvailable, parseJsonLoose } from './llm.js';
+import { askText, llmAvailable, parseJsonLoose } from './llm.js';
+import { clipSims } from './clipModel.js';
+import { phrasesOf, placeScenes } from '../../../shared/brollPlace.js';
+import { storyMoments, storyOf } from '../../../shared/bibleStories.js';
+import { lookOf } from '../../../shared/bibleLook.js';
 import { makeLogger } from '../logger.js';
 
 const log = makeLogger('cenas');
@@ -98,41 +102,73 @@ async function sceneBars(file, at, len, m) {
   return crops.length ? barsCrop(crops[crops.length - 1], m.width, m.height) : null;
 }
 
-/** Sem IA para olhar: as cenas entram na ordem do vídeo, espalhadas. → índice por momento. Puro. */
-export function inOrder(nMoments, nScenes) {
-  if (!nScenes) return Array(nMoments).fill(-1);
-  if (nScenes >= nMoments) return Array.from({ length: nMoments }, (_, i) => Math.floor(((i + 0.5) * nScenes) / nMoments));
-  return Array.from({ length: nMoments }, (_, i) => (i < nScenes ? i : -1)); // não repete cena
+/** Imagem enviada junto dos vídeos: uma "cena" parada. */
+export async function imageScene(file, tmp) {
+  const f = `${tmp}-img.jpg`;
+  try {
+    await runFfmpeg(['-i', file, '-frames:v', '1', '-vf', 'scale=320:-2', '-q:v', '4', '-y', f], { label: 'miniatura', quiet: true });
+    return [{ start: 0, end: 5, image: true, thumb: `data:image/jpeg;base64,${(await fs.promises.readFile(f)).toString('base64')}` }];
+  } finally { fs.rmSync(f, { force: true }); }
 }
 
-const PICK = `Você monta o B-roll de um vídeo falado usando SÓ as cenas de um outro vídeo que a pessoa enviou.
-Recebe os MOMENTOS (o que é dito em cada um e a cena desejada) e as CENAS numeradas (um quadro de cada).
-Para cada momento escolha a cena que mostra melhor o que está sendo dito ali, no contexto da história. Não repita cena.
-Use 0 quando nenhuma serve: texto grande na tela, alguém pregando ou falando para a câmera, desenho quando as outras são reais, ou nada a ver.
-Responda só com JSON: {"picks":[{"m":número do momento,"s":número da cena ou 0}]}`;
+const LOOK = `Você descreve o que se VÊ em cada trecho de um vídeo falado, para achar a imagem de apoio certa.
+Recebe as frases numeradas. Para cada uma escreva em INGLÊS uma descrição curta (6 a 14 palavras) da cena concreta que a mostra: quem aparece (sem nome próprio: "a young man", "a king in armor"), fazendo o quê e onde. Nada abstrato.
+Se a frase é só opinião, chamada ("me siga") ou não dá para filmar, use "".
+Responda só com JSON: {"looks":["...", ...]} na mesma ordem e quantidade.`;
 
-/** Qual cena vai em cada momento. → { picks: [índice da cena ou −1], by: 'ia' | 'ordem' } */
-export async function matchScenes(moments, scenes, { cfg, ask = askClaude } = {}) {
-  const fallback = { picks: inOrder(moments.length, scenes.length), by: 'ordem' };
-  if (!moments.length || !scenes.length || !(cfg?.anthropicKey || (cfg?.remoteServer && cfg?.remoteToken)) || !llmAvailable(cfg)) return fallback;
-  const idx = spread(scenes.map((_, i) => i), 24); // o servidor da conta aceita até 24 imagens
-  const content = [{ type: 'text', text: `MOMENTOS:\n${moments.map((m, i) => `${i + 1}. diz: "${String(m.said || '').slice(0, 200)}" | cena desejada: ${String(m.queryPt || m.query || '').slice(0, 120)}`).join('\n')}\n\nCENAS: ${idx.length}` }];
-  idx.forEach((s, i) => content.push({ type: 'text', text: `Cena ${i + 1}:` }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: scenes[s].thumb.split(',')[1] } }));
-  try {
-    const out = parseJsonLoose(await ask(PICK, content, cfg, { maxTokens: 1500, task: 'analyze', timeoutMs: 90_000 }));
-    if (!Array.isArray(out?.picks)) return fallback;
-    const used = new Set();
-    const picks = moments.map((_, i) => {
-      const s = Math.round(Number(out.picks.find((p) => Number(p.m) === i + 1)?.s)) - 1;
-      if (!(s >= 0) || idx[s] === undefined || used.has(s)) return -1;
-      used.add(s);
-      return idx[s];
-    });
-    return { picks, by: 'ia' };
-  } catch (e) {
-    log.warn(`escolha das cenas pela IA: ${e.message}`);
-    return fallback;
+/**
+ * Os momentos possíveis: na história da Bíblia, os dela (cada um com o que se vê); no resto, as frases da
+ * fala, descritas pela IA de texto quando existe. → [{ start, end, said, look:[textos], extra? }]
+ */
+export async function slotsFor(segments, { duration, cfg = null, nScenes = 0, ask = askText } = {}) {
+  const phrases = phrasesOf(segments).filter((p) => p.start < duration);
+  const story = storyOf(phrases.map((p) => p.text).join(' '));
+  const main = story ? storyMoments(segments, story, { duration, max: 14 }).map((m) => ({
+    start: m.start, end: m.end, term: m.queryPt, bible: m.bible, said: phrases.filter((p) => p.end > m.start && p.start < m.end).map((p) => p.text).join(' '), look: [lookOf(m.bible) || m.query],
+  })) : [];
+  if (main.length >= Math.max(3, nScenes)) return main;
+  let rest = phrases.filter((p) => !main.some((m) => p.start < m.end - 0.3 && p.end > m.start + 0.3)).map((p) => ({ start: p.start, end: p.end, term: p.text.replace(/[.,;:…]+$/, '').slice(0, 60), said: p.text, look: [p.text], ...(main.length ? { extra: true } : {}) }));
+  if (cfg && llmAvailable(cfg) && rest.length) {
+    try {
+      const part = rest.slice(0, 80);
+      const out = parseJsonLoose((await ask(LOOK, part.map((p, i) => `${i + 1}. ${p.said}`).join('\n'), cfg, { maxTokens: 4000, task: 'analyze', timeoutMs: 60_000 })).text);
+      if (Array.isArray(out?.looks) && out.looks.length === part.length) {
+        rest = rest.map((p, i) => (typeof out.looks[i] === 'string' && out.looks[i].trim() ? { ...p, look: [out.looks[i].slice(0, 200), p.said] } : i < part.length ? { ...p, extra: true } : p));
+      }
+    } catch (e) { log.info(`descrição das frases pela IA: ${e.message}; uso as próprias frases`); }
   }
+  return [...main, ...rest].sort((a, b) => a.start - b.start);
+}
+
+/**
+ * Os vídeos e fotos da pessoa viram o B-roll do vídeo: acha as cenas, compara cada uma com o que é dito e
+ * põe na hora certa. `media`: [{ id, path, kind, name }]. → { scenes, moments, by: 'imagem' | 'ordem' }
+ * `moments`: [{ start, end, term, scene, mediaId, kind, at, said }] na ordem do tempo.
+ */
+export async function placeOwnMedia({ media, segments, duration, cfg = null, blocked = [], tmp, onProgress, sims = clipSims, scenesOf = null }) {
+  // muitos vídeos: menos cenas de cada um, para caber no tempo
+  const each = Math.max(2, Math.min(48, Math.round(90 / Math.max(1, media.length))));
+  const scenes = [];
+  const bad = [];
+  for (let k = 0; k < media.length; k++) {
+    const m = media[k];
+    try {
+      const list = await (scenesOf || ((x, opt) => (x.kind === 'image' ? imageScene(x.path, opt.tmp) : findScenes(x.path, opt))))(m, { max: each, tmp: `${tmp}-${k}`, onProgress: (p) => onProgress?.(((k + p) / media.length) * 0.45, 'cenas') });
+      for (const s of list) scenes.push({ ...s, file: m.id, mediaId: m.id, kind: m.kind, name: m.name || '' });
+    } catch (e) { bad.push(m.name || m.id); log.warn(`${m.name || m.id}: ${e.message}`); }
+    onProgress?.(((k + 1) / media.length) * 0.45, 'cenas');
+  }
+  if (!scenes.length) throw new Error(bad.length ? `não deu para ler ${bad.length === 1 ? 'este arquivo' : 'estes arquivos'}: ${bad.slice(0, 3).join(', ')}` : 'nenhuma cena encontrada');
+  const slots = await slotsFor(segments, { duration, cfg, nScenes: new Set(scenes.map((s) => s.file)).size });
+  if (!slots.length) return { scenes, moments: [], by: 'ordem', bad };
+  let sim = null;
+  try { sim = await sims(slots.map((s) => s.look), scenes.map((s) => s.thumb), { onProgress: (p, what) => onProgress?.(0.45 + p * 0.53, what) }); } catch (e) {
+    log.warn(`não deu para olhar as cenas (${e.message}): entram na ordem em que vieram`);
+  }
+  const placed = placeScenes(slots, scenes, sim, { duration, blocked });
+  const moments = placed.map((p) => { const c = scenes[p.scene]; const s = slots[p.slot]; return { start: p.start, end: p.end, term: s.term, said: s.said, ...(s.bible ? { bible: s.bible } : {}), scene: p.scene, mediaId: c.mediaId, kind: c.kind, at: p.at }; });
+  log.ok(`${moments.length} cena(s) da pessoa colocada(s) na fala (${sim ? 'comparando imagem e frase' : 'na ordem'})`);
+  return { scenes, moments, by: sim ? 'imagem' : 'ordem', bad };
 }
 
 /** Corta a cena para o B-roll: a partir de `at`, `need` segundos, sem som e sem as faixas pretas. */
