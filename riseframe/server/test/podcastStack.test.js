@@ -81,6 +81,10 @@ test('gancho: a frase forte sem a muleta do começo; caixa com a palavra colorid
   const h = hookLayers('Eu não durmo mais', { end: 2.4 });
   assert.equal(h[0].kind, 'shape');
   assert.ok(h.slice(1).some((l) => l.color === PC_COLORS.neg));
+  // título de 3 linhas não encosta na legenda (que começa perto de 0,705); o curto fica onde estava
+  const tall = hookLayers('A verdade sobre o Brasil', { y: 0.62 })[0];
+  assert.ok(tall.y + tall.h / 2 <= 0.6921 && tall.y < 0.62, JSON.stringify(tall));
+  assert.equal(hookLayers('Eu voltei', { y: 0.62 })[0].y, 0.62);
   assert.ok(hookLayers('O desafio dos $5', { light: true }).slice(1).every((l) => l.color === '#0B0B0B'));
 });
 

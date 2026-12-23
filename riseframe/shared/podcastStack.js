@@ -244,6 +244,9 @@ export function autoHook(sents) {
   return ws.join(' ');
 }
 
+/** Até onde a caixa do gancho pode descer (fração da altura). */
+export const HOOK_FLOOR = 0.692;
+
 /** Caixa do gancho: 2–3 linhas da mesma largura, a palavra forte colorida. `light`: caixa branca. Puro. */
 export function hookLayers(text, { aspect = 9 / 16, end = 2.4, light = false, y = 0.64 } = {}) {
   const words = String(text || '').trim().split(/\s+/).filter(Boolean).slice(0, 10);
@@ -271,6 +274,8 @@ export function hookLayers(text, { aspect = 9 / 16, end = 2.4, light = false, y 
   const hOf = (l) => l.size * (light ? 1.15 : 0.98);
   const total = sized.reduce((a, l) => a + hOf(l), 0);
   const bw = Math.max(...sized.map((l) => textWidthEm(l.t, l.tbl, -10) * l.size));
+  // a base da caixa nunca encosta na legenda normal (2 linhas começam perto de 0,705): 3 linhas sobem
+  y = Math.min(y, HOOK_FLOOR - (total + 0.022) / 2);
   const out = [{ kind: 'shape', shape: 'rect', x: 0.5, y: r4(y), w: r4(bw / aspect + 0.055), h: r4(total + 0.022), color: light ? '#FFFFFF' : '#000000', opacity: light ? 1 : 0.92, radius: light ? 0 : 0.06, start: 0, end: r3(end), animIn: 'none', animOut: 'fade', animOutDur: 0.25, pc: 'gancho', group: 'pcgancho' }];
   let yy = y - total / 2;
   sized.forEach((l, i) => {
