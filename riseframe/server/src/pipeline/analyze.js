@@ -4,6 +4,7 @@ import { analyzeWithClaude, analyzeWithOpenAI, analyzeWithGroq, analyzeWithRemot
 import { remoteLlm } from './llm.js';
 import { resolveNiche, NICHES } from './niche.js';
 import { withEntityMoments } from './entities.js';
+import { bibleMoments, bibleSceneFor } from '../../../shared/bibleScenes.js';
 import { sceneFor, isAbstract, isSensitive, snapBrollMoments, eventOf, eventQuery } from '../../../shared/brollAnchor.js';
 
 const log = makeLogger('analyze');
@@ -377,6 +378,27 @@ export function alignToSpeech(moments, segments, duration) {
 }
 
 /**
+ * Vídeo de fé: as passagens citadas (shared/bibleScenes.js) entram primeiro; o resto da análise só
+ * onde sobra espaço. Nome bíblico que a IA marcou como pessoa vira a cena, não uma foto. Puro.
+ */
+export function withBible(moments, segments, { duration, max = 6, lang = 'en' } = {}) {
+  const own = bibleMoments(segments, { duration, max, faith: true }).map(({ queryPt, ...m }) => ({ ...m, query: lang === 'pt' ? queryPt : m.query }));
+  const used = new Set(own.map((m) => m.bible));
+  const out = [...own];
+  for (const m0 of moments || []) {
+    if (out.length >= max) break;
+    const hit = m0.entity ? bibleSceneFor(m0.entity) : null;
+    if (hit && used.has(hit.scene.id)) continue;
+    const { entity, entityKind, ...rest } = m0;
+    const m = hit ? { ...rest, query: lang === 'pt' ? hit.scene.pt : hit.scene.en, bible: hit.scene.id } : m0;
+    if (out.some((o) => m.start < o.end + 2 && m.end > o.start - 2)) continue;
+    if (hit) used.add(hit.scene.id);
+    out.push(m);
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/**
  * @returns {Promise<{provider,themes:Array,brollMoments:Array}>}
  */
 export async function analyze(transcript, meta, options) {
@@ -389,6 +411,9 @@ export async function analyze(transcript, meta, options) {
   // B-roll casar com o tema (liderança, médico, mentor...).
   const niche = resolveNiche(options.niche, transcript.text);
   if (niche) log.info(`nicho do vídeo: ${niche.id}${options.niche && options.niche !== 'auto' ? ' (definido)' : ' (detectado)'}`);
+
+  const faith = niche?.id === 'faith';
+  const bible = (list) => (faith ? withBible(list, transcript.segments, { duration: meta.duration, max: options.brollMax ?? 6, lang: options.imageSource === 'google' ? 'pt' : 'en' }) : list);
 
   // Camada por IA (opcional): melhora a relevância dos momentos/queries.
   // A chave da Anthropic do USUÁRIO (options.anthropicKey, vinda das Configurações)
@@ -416,7 +441,7 @@ export async function analyze(transcript, meta, options) {
       if (llm?.brollMoments?.length) {
         // nomes que a IA deixou passar (marcas da lista, nomes compostos) também entram
         llm.brollMoments = withEntityMoments(llm.brollMoments, transcript.segments, { duration: meta.duration, max: options.brollMax ?? 6 });
-        llm.brollMoments = alignToSpeech(llm.brollMoments, transcript.segments, meta.duration);
+        llm.brollMoments = alignToSpeech(bible(llm.brollMoments), transcript.segments, meta.duration);
         log.ok(`análise por IA (${provider}): ${llm.brollMoments.length} momentos${llm.topic ? ` · assunto: ${llm.topic}` : ''}${niche ? ` · nicho ${niche.id}` : ''}`);
         return { provider, themes: llm.themes?.length ? llm.themes : themes, brollMoments: llm.brollMoments, niche: niche?.id || null, topic: llm.topic || null };
       }
@@ -426,7 +451,7 @@ export async function analyze(transcript, meta, options) {
   }
 
   const brollMoments = options.broll
-    ? alignToSpeech(withEntityMoments(pickBrollMoments(transcript.segments, themes, meta.duration, { ...options, niche }), transcript.segments, { duration: meta.duration, max: options.brollMax ?? 6 }), transcript.segments, meta.duration)
+    ? alignToSpeech(bible(withEntityMoments(pickBrollMoments(transcript.segments, themes, meta.duration, { ...options, niche }), transcript.segments, { duration: meta.duration, max: options.brollMax ?? 6 })), transcript.segments, meta.duration)
     : [];
   return { provider: 'heuristic', themes, brollMoments, niche: niche?.id || null };
 }

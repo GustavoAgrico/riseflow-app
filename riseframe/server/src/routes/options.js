@@ -110,6 +110,7 @@ optionsRouter.get('/options', async (_req, res) => {
     ],
     imageSources: [
       { id: 'mix', label: 'Tudo: vídeos + fotos de todos os bancos ✨' },
+      { id: 'youtube', label: 'YouTube (cenas com licença Creative Commons)' },
       { id: 'pexels', label: 'Pexels (vídeos + fotos livres)' },
       { id: 'pixabay', label: 'Pixabay (vídeos + fotos livres)' },
       { id: 'unsplash', label: 'Unsplash (fotos livres)' },

@@ -244,7 +244,7 @@ const HIGHLIGHT = ['premium', 'reel', 'vsl', 'keyword', 'duo', 'karaoke', 'marke
 const TASK_GROUPS = [
   ['Cortes e fala', ['cut', 'clean', 'short', 'moments']],
   ['Legendas', ['captions', 'highlight']],
-  ['Imagem', ['reframe', 'stabilize', 'color', 'zoom', 'broll']],
+  ['Imagem', ['reframe', 'stabilize', 'color', 'zoom', 'broll', 'bible']],
   ['Som e trilha', ['audio', 'music', 'sfx']],
   ['Motion e destaques', ['premiumAll', 'kinetic', 'textBehind', 'vsl']],
   ['Depois de criar', ['review']],
@@ -280,6 +280,13 @@ function aiTasks({ options, mode, caps }) {
     { id: 'color', icon: 'palette', title: 'Corrigir luz e cor', desc: 'Acerta a cor e clareia vídeo escuro', on: (options.colorLook || 'auto') !== 'none', set: (v) => ({ colorLook: v ? 'auto' : 'none' }) },
     { id: 'zoom', icon: 'zap', title: 'Zoom nos momentos-chave', desc: 'Aproxima nas frases mais fortes', on: options.videoMotion === 'dynamic', set: (v) => ({ videoMotion: v ? 'dynamic' : 'none' }), off: notClips },
     { id: 'broll', icon: 'image', title: 'Imagens de apoio (B-roll)', desc: 'Ilustra o que você fala com imagens e vídeos', on: options.broll === true, set: (v) => ({ broll: v }), off: notClips || (!brollOk ? 'indisponível no servidor' : null) },
+    // cenas do YouTube (licença livre) das passagens e sentimentos citados, em cima, com a pessoa embaixo
+    {
+      id: 'bible', icon: 'film', title: 'Cenas de Jesus e da Bíblia', desc: 'Cenas do YouTube com licença livre, em cima de você, na hora em que a fala cita a passagem',
+      on: options.broll === true && options.niche === 'faith' && options.imageSource === 'youtube',
+      set: (v) => (v ? { broll: true, niche: 'faith', imageSource: 'youtube', brollLayout: 'top', brollMax: 8 } : { broll: false, niche: 'auto', imageSource: 'mix', brollLayout: 'fullscreen', brollMax: 6 }),
+      off: notClips || (caps.youtubeImport === false ? 'o YouTube não está disponível neste servidor' : null),
+    },
     // um clique: o vídeo pronto já sai com o motion premium que mistura TODAS as referências
     // (cada trecho da fala ganha o estilo que combina com ele — shared/motionStyles.js mixStyleFor)
     { id: 'premiumAll', icon: 'star', title: 'Estilo premium no vídeo pronto', desc: 'Motion com todas as referências: cada trecho ganha o visual que combina com a fala (holofote, número com foto, neon, colagem, editorial…), com sons', on: options.kinetic === true && options.kineticTheme === 'premium-total', set: (v) => (v ? { kinetic: true, kineticTheme: 'premium-total', vsl: false } : { kinetic: false }), off: notClips },

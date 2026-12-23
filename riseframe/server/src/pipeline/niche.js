@@ -77,6 +77,12 @@ export const NICHES = {
     fallback: 'real estate property house apartment keys',
     kw: ['imovel', 'imoveis', 'apartamento', 'casa', 'aluguel', 'corretor', 'financiamento', 'construtora', 'terreno', 'condominio'],
   },
+  faith: {
+    label: 'Fé / Jesus e a Bíblia',
+    core: 'jesus bible',
+    fallback: 'person praying light rays church',
+    kw: ['jesus', 'cristo', 'deus', 'senhor', 'biblia', 'evangelho', 'salmo', 'versiculo', 'oracao', 'orar', 'igreja', 'pecado', 'graca', 'salvacao', 'espirito santo', 'discipulo', 'apostolo', 'profeta', 'cruz', 'milagre'],
+  },
 };
 
 const AUTO = 'auto';

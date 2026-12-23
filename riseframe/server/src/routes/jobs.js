@@ -611,6 +611,11 @@ function sanitizeBrollPlan(raw) {
     // sem o B-roll revisado. Endereço interno (localhost, rede privada) continua recusado.
     const okUrl = (u) => typeof u === 'string' && u.length < 2048 && /^https?:\/\/[^\s]+$/i.test(u) && isPublicUrl(u);
     if (okUrl(p.url)) item.url = p.url;
+    // cena do YouTube: onde começa (s) e se foi a pessoa que indicou o vídeo
+    if (item.kind === 'video' && parseYoutubeUrl(p.url)) {
+      if (Number.isFinite(Number(p.at)) && p.at !== null && p.at !== '') item.at = clampNum(p.at, 0, 6 * 3600, 0);
+      if (p.own === true) item.own = true;
+    }
     // Miniatura: reserva quando o site da imagem original recusa o download.
     if (okUrl(p.thumb)) item.thumb = p.thumb;
     // Sem a original mas com a miniatura: usa a miniatura (melhor que perder o momento).
@@ -778,11 +783,11 @@ export function parseOptions(raw) {
       },
     } : {}),
     // Fonte das imagens de B-roll: pexels | pixabay | wikimedia | google | mix (tudo).
-    imageSource: ['pexels', 'pixabay', 'unsplash', 'wikimedia', 'google', 'mix'].includes(o.imageSource) ? o.imageSource : 'mix',
+    imageSource: ['pexels', 'pixabay', 'unsplash', 'wikimedia', 'google', 'youtube', 'mix'].includes(o.imageSource) ? o.imageSource : 'mix',
     // Título fixo no vídeo e capa (quadro + título em JPG; opcional no início do vídeo).
     headline: sanitizeHeadline(o.headline),
     cover: sanitizeCover(o.cover),
-    niche: ['auto', 'leadership', 'mentor', 'medical', 'fitness', 'finance', 'business', 'marketing', 'education', 'tech', 'mindset', 'law', 'realestate'].includes(o.niche) ? o.niche : 'auto',
+    niche: ['auto', 'leadership', 'mentor', 'medical', 'fitness', 'finance', 'business', 'marketing', 'education', 'tech', 'mindset', 'law', 'realestate', 'faith'].includes(o.niche) ? o.niche : 'auto',
     // Chave do Pexels vinda da interface (opcional). Sanitiza: só o formato esperado
     // (alfanumérico, 20–80 chars) é aceito; qualquer outra coisa é descartada.
     pexelsKey: typeof o.pexelsKey === 'string' && /^[A-Za-z0-9]{20,80}$/.test(o.pexelsKey.trim()) ? o.pexelsKey.trim() : '',
@@ -1198,6 +1203,8 @@ jobsRouter.post('/broll/plan', requireAuth, requireVerified, async (req, res) =>
     const src = resolveSource(options.imageSource, { apiKey, pixabayKey, googleReady: googleReady(google) });
 
     const out = [];
+    let ytError = '';
+    const picked = new Set();
     const { visionRank, visionReady, momentText } = await import('../pipeline/brollVision.js');
     const { llmConfig } = await import('../pipeline/llm.js');
     const llmCfg = llmConfig(options);
@@ -1211,16 +1218,21 @@ jobsRouter.post('/broll/plan', requireAuth, requireVerified, async (req, res) =>
       });
       // os mais coerentes com a busca primeiro (o 1º já vem escolhido na revisão); com a visão
       // do Claude, o 1º é o que ele escolheu olhando a imagem com a frase falada
-      let sorted = m.entity ? candidates : sortByRelevance(candidates, m.query);
+      if (candidates.ytError) ytError = candidates.ytError;
+      let sorted = m.entity || candidates[0]?.source === 'youtube' ? candidates : sortByRelevance(candidates, m.query);
       let noMatch = false;
       if (!m.entity && visCfg && sorted.length) {
         const v = await visionRank(sorted, { text: momentText(transcript.segments, m), query: m.query, cfg: visCfg });
         if (v.used && v.none) noMatch = true;
         else if (v.used) sorted = v.cands;
       }
+      // cada momento começa numa mídia diferente (a repetida vai para o fim da lista)
+      const fresh = sorted.findIndex((c) => !picked.has(c.id));
+      if (fresh > 0 && !m.entity) sorted = [...sorted.slice(fresh), ...sorted.slice(0, fresh)];
+      if (sorted[0]) picked.add(sorted[0].id);
       out.push({ start: m.start, end: m.end, term: m.term || m.query, query: m.query, candidates: sorted, ...(noMatch ? { noMatch: true } : {}), ...(m.entity ? { entity: m.entity, entityKind: m.entityKind } : {}) });
     }
-    res.json({ source: src, moments: out });
+    res.json({ source: src, moments: out, ...(ytError ? { notice: `As cenas do YouTube não vieram (${ytError}). Usei os acervos livres.` } : {}) });
   } catch (err) {
     res.status(500).json({ error: err.message || 'falha ao planejar o B-roll' });
   }
@@ -1254,6 +1266,15 @@ jobsRouter.post('/broll/faces', requireAuth, async (req, res) => {
 jobsRouter.post('/broll/search', requireAuth, requireVerified, async (req, res) => {
   const query = String(req.body?.query || '').trim().slice(0, 80);
   if (query.length < 2) return res.status(400).json({ error: 'digite o que buscar' });
+  // colou um link do YouTube: aquele vídeo (a pessoa responde pelo direito de usar)
+  if (parseYoutubeUrl(req.body?.query)) {
+    try {
+      const { youtubeOwnCandidate } = await import('../pipeline/youtubeScenes.js');
+      return res.json({ source: 'youtube', query, candidates: [await youtubeOwnCandidate(req.body.query)] });
+    } catch (err) {
+      return res.status(502).json({ error: err.message || 'não deu para abrir este vídeo do YouTube' });
+    }
+  }
   const s = getSettings(req.user.id);
   const apiKey = s.pexelsKey || config.broll.pexelsKey;
   const google = googleConfig();
@@ -1264,7 +1285,7 @@ jobsRouter.post('/broll/search', requireAuth, requireVerified, async (req, res) 
   const brand = brandIn(query);
   try {
     const candidates = await brollCandidates(brand ? entityQuery(brand, 'brand') : query, { source, apiKey, google, pixabayKey, orientation, targetH: 1280, limit: source === 'mix' ? 9 : 8, unrestricted: google.unrestricted, lang: 'pt', ...(brand ? { entity: 'brand' } : {}) });
-    res.json({ source, query, candidates });
+    res.json({ source, query, candidates, ...(candidates.ytError ? { notice: candidates.ytError } : {}) });
   } catch (err) {
     res.status(500).json({ error: err.message || 'falha na busca' });
   }

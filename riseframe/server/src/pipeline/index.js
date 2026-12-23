@@ -1109,6 +1109,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
       inserted: r.inserted,
       ...(r.inserted ? {} : { tried: r.tried ?? 0, reason: r.reason || null, source: r.source || null }),
       layout: r.layout,
+      ...(r.notice ? { notice: r.notice } : {}),
       ...(r.framing ? { framing: r.framing } : {}),
       items: (r.items || []).map((it) => ({ ...it, start: +toOrig(it.start).toFixed(3), end: +toOrig(it.end).toFixed(3) })),
     };

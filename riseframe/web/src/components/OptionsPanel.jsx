@@ -301,14 +301,14 @@ export default function OptionsPanel({ catalog, options, onChange, disabled, vid
           const pexelsReady = !!caps.brollReady || keyValid;
           // Só aparecem as fontes que o servidor tem configuradas (o cliente nunca precisa de chave).
           const pixabayReady = !!caps.pixabayReady;
-          const srcOpts = catalog.imageSources.filter((o) => (o.id !== 'google' || googleReady) && (o.id !== 'pexels' || pexelsReady) && (o.id !== 'pixabay' || pixabayReady));
+          const srcOpts = catalog.imageSources.filter((o) => (o.id !== 'google' || googleReady) && (o.id !== 'youtube' || caps.youtubeImport !== false) && (o.id !== 'pexels' || pexelsReady) && (o.id !== 'pixabay' || pixabayReady));
           // Se a fonte escolhida não está disponível, mostra "Tudo" (os acervos livres sempre funcionam).
           let value = options.imageSource || 'mix';
           if (!srcOpts.some((o) => o.id === value)) value = 'mix';
           return (
             <Row
               label="Fonte das imagens"
-              hint="Tudo (padrão): mistura vídeos e fotos de todos os bancos, sempre ligados ao que você fala. Pexels e Pixabay: vídeos e fotos livres. Wikimedia: acervo de licença livre. Google: mais opções, porém muitas têm copyright."
+              hint="Tudo (padrão): mistura vídeos e fotos de todos os bancos, sempre ligados ao que você fala. YouTube: cenas de vídeos com licença Creative Commons. Pexels e Pixabay: vídeos e fotos livres. Wikimedia: acervo de licença livre. Google: mais opções, porém muitas têm copyright."
             >
               <Select value={value} options={srcOpts} onChange={(v) => set({ imageSource: v })} />
             </Row>

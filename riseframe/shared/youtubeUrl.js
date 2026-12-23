@@ -34,3 +34,12 @@ export function parseYoutubeUrl(raw) {
 
 /** Miniatura do vídeo (para mostrar o link colado). */
 export const youtubeThumb = (id) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+
+/** Ponto marcado no link (?t=83, &t=1m23s, &start=83) em segundos; 0 = sem ponto. Puro. */
+export function youtubeStart(raw) {
+  const m = /[?&#](?:t|start)=([0-9hms]+)/i.exec(String(raw || ''));
+  if (!m) return 0;
+  if (/^\d+$/.test(m[1])) return Number(m[1]);
+  const p = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/i.exec(m[1]);
+  return p ? (Number(p[1]) || 0) * 3600 + (Number(p[2]) || 0) * 60 + (Number(p[3]) || 0) : 0;
+}
