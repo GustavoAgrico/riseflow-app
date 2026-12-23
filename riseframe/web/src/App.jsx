@@ -6,6 +6,7 @@ import Icon, { Logo } from './components/Icon.jsx';
 import OptionsPanel, { Row, Toggle, Select, Swatches } from './components/OptionsPanel.jsx';
 import Result from './components/Result.jsx';
 import { bindPendingExport, setPendingExport } from './exportTarget.js';
+import { clipModelOf } from './components/ClipModels.jsx';
 import ClipsResult from './components/ClipsResult.jsx';
 import TimelineEditor from './components/TimelineEditor.jsx';
 
@@ -355,6 +356,8 @@ export default function App({ embedded = false, onHome, onSettings, intent = nul
       ...o,
       aspect: clip?.aspect || cj.options?.clipAspect || o.aspect,
       captionTemplate: cj.options?.captionTemplate || 'pop',
+      // corte feito num estilo de podcast: o editor abre e já monta o mesmo estilo
+      ...(clip?.model ? { captionTemplate: 'clean', kinetic: true, kineticTheme: 'podcast', podcastStyle: clip.model, podcastHook: clip.podcastHook || '', podcastNames: cj.options?.podcastNames, podcastCta: cj.options?.podcastCta || '' } : { kinetic: false }),
     }));
     openTimeline(j);
   }
@@ -559,7 +562,9 @@ function ClipsOptions({ catalog, options, onChange }) {
   const count = options.clipsCount ?? 3;
   const aspect = options.clipAspect ?? '9:16';
   const cap = catalog || {};
-  const captionsOn = options.captions !== false;
+  // com um modelo de podcast, a legenda é a do modelo
+  const simple = clipModelOf(options) === 'simples';
+  const captionsOn = simple && options.captions !== false;
   const aspects = [
     { id: '9:16', label: 'Vertical 9:16' },
     { id: '1:1', label: 'Quadrado' },
@@ -574,7 +579,7 @@ function ClipsOptions({ catalog, options, onChange }) {
           <div style={{ color: C.faint, fontSize: 12, marginTop: 3 }}>Os {count} melhores trechos</div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <input type="range" min={1} max={6} value={count} onChange={(e) => set({ clipsCount: Number(e.target.value) })} />
+          <input type="range" min={1} max={8} value={count} onChange={(e) => set({ clipsCount: Number(e.target.value) })} />
           <span style={{ fontWeight: 700, width: 18, textAlign: 'center' }}>{count}</span>
         </div>
       </div>
@@ -636,9 +641,9 @@ function ClipsOptions({ catalog, options, onChange }) {
       </div>
 
       {/* Legenda — igual ao modo automático */}
-      <Row label="Legendas nos clipes" hint="Transcrição queimada no vídeo (palavra a palavra por padrão)">
+      {simple && <Row label="Legendas nos clipes" hint="Transcrição queimada no vídeo (palavra a palavra por padrão)">
         <Toggle on={captionsOn} onChange={(v) => set({ captions: v })} />
-      </Row>
+      </Row>}
       {captionsOn && cap.captionTemplates && (
         <>
           <div style={{ padding: '12px 0', borderBottom: `1px solid ${C.border}` }}>

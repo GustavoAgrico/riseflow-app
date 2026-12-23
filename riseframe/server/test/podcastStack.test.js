@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import ffmpegPath from 'ffmpeg-static';
 import { podcastPlan, podcastDefaults, sentencesOf, PODCAST_STYLES, PC_SHADE } from '../../shared/podcastCut.js';
-import { stackBlocks, stackLines, stackLayers, joinTokens, autoHook, hookLayers, nameSlots, stampsOf, stepsOf, stackOutside, cleanNames, PC_COLORS } from '../../shared/podcastStack.js';
+import { stackBlocks, stackLines, stackLayers, joinTokens, autoHook, hookLayers, nameSlots, nameLayers, stampsOf, stepsOf, stackOutside, cleanNames, PC_COLORS } from '../../shared/podcastStack.js';
 import { textWidthEm } from '../../shared/kinetic.js';
 import { splitHidden, CAPTION_FONTS } from '../../shared/captionStyle.js';
 import { cleanTextLayers } from '../../shared/textLayers.js';
@@ -77,6 +77,8 @@ test('camadas da pilha: cada linha entra na fala, todas saem juntas, cabem na te
 });
 
 test('gancho: a frase forte sem a muleta do começo; caixa com a palavra colorida', () => {
+  assert.equal(autoHook(sentencesOf(speech(['One of the most memorable ones that people love to talk about is the $5 challenge.', 'It was a number of years ago and I was asked to teach a whole week there.']))), 'the $5 challenge', 'só frases compridas: o fecho forte');
+  assert.equal(autoHook(sentencesOf(speech(['Hoje a gente vai conversar sobre como organizar a mesa do escritório inteiro.']))), '', 'sem nada forte, sem caixa');
   assert.equal(autoHook(sentencesOf(speech(['Bom dia a todos aqui.', 'E você já matou alguém?', 'Sim.']))), 'você já matou alguém?');
   const h = hookLayers('Eu não durmo mais', { end: 2.4 });
   assert.equal(h[0].kind, 'shape');
@@ -85,7 +87,18 @@ test('gancho: a frase forte sem a muleta do começo; caixa com a palavra colorid
   const tall = hookLayers('A verdade sobre o Brasil', { y: 0.62 })[0];
   assert.ok(tall.y + tall.h / 2 <= 0.6921 && tall.y < 0.62, JSON.stringify(tall));
   assert.equal(hookLayers('Eu voltei', { y: 0.62 })[0].y, 0.62);
+  // close fechado (queixo a 0,64): a caixa desce para não cobrir a boca, dentro da área segura
+  const close = hookLayers('A verdade sobre o Brasil', { y: 0.62, chin: 0.64 })[0];
+  assert.ok(close.y - close.h / 2 > 0.58 && close.y + close.h / 2 <= 0.791, JSON.stringify(close));
+  assert.equal(hookLayers('A verdade sobre o Brasil', { y: 0.62, chin: 0.52 })[0].y, tall.y, 'plano normal: no lugar de sempre');
   assert.ok(hookLayers('O desafio dos $5', { light: true }).slice(1).every((l) => l.color === '#0B0B0B'));
+});
+
+test('cartão de nome: com o rosto baixo, a função termina antes da legenda', () => {
+  const L = nameLayers({ who: 'guest', name: 'Ana Souza', role: 'Economista', start: 3, end: 6 }, { face: { x: 0.6, y: 0.5, h: 0.4 } });
+  const role = L[L.length - 1];
+  assert.equal(role.text, 'Economista');
+  assert.ok(role.y + role.size / 2 <= 0.693, `${role.y} ${role.size}`);
 });
 
 test('cartão de nome: na 1ª fala longa da pessoa, depois do gancho; data e etapas', () => {

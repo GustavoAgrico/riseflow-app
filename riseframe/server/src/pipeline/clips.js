@@ -8,7 +8,9 @@ import { finalRender, convertAspect } from './render.js';
 import { extractThemes } from './analyze.js';
 import { selectClips } from './clipSelect.js';
 import { llmConfig } from './llm.js';
+import { PODCAST_STYLES, cleanClipModel, clipModelOptions, pickClipStyle } from '../../../shared/podcastCut.js';
 import { makeLogger } from '../logger.js';
+import { jobStopped } from '../jobContext.js';
 
 const log = makeLogger('clips');
 
@@ -146,6 +148,43 @@ export function joinTranscripts(hookT, mainT, offset) {
   return { ...mainT, segments, text: segments.map((sg) => sg.text || (sg.words || []).map((w) => w.word).join(' ')).join(' ') };
 }
 
+/** Só as palavras que começam dentro do corte (a vizinha encostada piscava na legenda). Puro. */
+export function wordsWithin(transcript, a, b) {
+  const inn = (x) => Number(x.start) >= a - 0.02 && Number(x.start) < b - 0.02;
+  const segments = (transcript?.segments || []).flatMap((s) => {
+    if (!s.words?.length) return inn(s) ? [s] : [];
+    const words = s.words.filter(inn);
+    if (!words.length) return [];
+    return [words.length === s.words.length ? s : { ...s, words, start: words[0].start, end: words[words.length - 1].end, text: words.map((w) => w.word).join(' ') }];
+  });
+  return { ...transcript, segments };
+}
+
+/**
+ * Trecho a recortar, com a folga de antes e de depois sem entrar na palavra vizinha (a 1ª palavra da
+ * frase seguinte aparecia no fim do corte). Puro.
+ */
+export function clipRange(transcript, w, duration, { leadIn = 0.4, leadOut = 0.35 } = {}) {
+  const words = (transcript?.segments || []).flatMap((s) => (s.words?.length ? s.words : [s])).filter((x) => !x.removed);
+  const before = Math.max(-1, ...words.filter((x) => Number(x.start) < w.start - 0.02).map((x) => Math.min(Number(x.end), w.start)));
+  const after = Math.min(Infinity, ...words.filter((x) => Number(x.start) >= w.end - 0.02).map((x) => Number(x.start)));
+  return {
+    start: Math.max(0, w.start - leadIn, Math.min(before + 0.02, w.start)),
+    end: Math.max(w.end, Math.min(duration, w.end + leadOut, after - 0.03)),
+  };
+}
+
+/**
+ * Quem fala em cada momento do corte já montado (gancho + trecho), a partir dos turnos do episódio.
+ * `parts`: [{ start, end, at }] pedaço do episódio e onde ele começa no corte. Puro.
+ */
+export function clipTurns(turns, parts) {
+  return parts.flatMap((p) => (turns || [])
+    .map((t) => ({ who: t.who, start: Math.max(t.start, p.start) - p.start + p.at, end: Math.min(t.end, p.end) - p.start + p.at }))
+    .filter((t) => t.end - t.start > 0.05)
+    .map((t) => ({ who: t.who, start: +t.start.toFixed(3), end: +t.end.toFixed(3) })));
+}
+
 /**
  * Gera os clipes curtos: para cada janela, corta a fonte, remapeia a transcrição,
  * queima legendas, aplica o grade e reframe. Reutiliza os módulos do pipeline.
@@ -160,6 +199,15 @@ export async function generateClips(ctx, onProgress = () => {}) {
 
   const aspect = options.clipAspect || '9:16';
   const results = [];
+  // Cortes no estilo do podcast: cada um passa pela edição completa (câmeras, legenda, cartões,
+  // sons e trilha do estilo). Quem fala é achado uma vez só, para a pessoa ter a mesma cor em todos.
+  const model = ctx.edit ? cleanClipModel(options.clipModel) : 'simples';
+  let turns = [];
+  if (model !== 'simples' && (model === 'auto' || PODCAST_STYLES[model].hook) && ctx.speakers) {
+    ctx.say?.('Ouvindo as vozes para saber quem fala');
+    const inWin = (x) => windows.some((w) => x.start < w.end && x.end > w.start);
+    turns = (await ctx.speakers((transcript.segments || []).filter(inWin)).catch(() => null))?.turns || [];
+  }
 
   for (let i = 0; i < windows.length; i++) {
     const w = windows[i];
@@ -174,11 +222,17 @@ export async function generateClips(ctx, onProgress = () => {}) {
     //    não decepar a 1ª/última palavra e dar um respiro de contexto.
     const leadIn = 0.4;
     const leadOut = 0.35;
-    const keep = [{ start: Math.max(0, w.start - leadIn), end: Math.min(meta.duration, w.end + leadOut) }];
+    const keep = [clipRange(transcript, w, meta.duration, { leadIn, leadOut })];
     const cut = await remuxByKeepSegments(source, cwork, meta, keep, () => {}, 'clipcut');
     let input = cut.output;
     // 2) transcrição local (remapeada para 0..dur, palavras da janela)
-    let localTranscript = remapTranscript(transcript, keep);
+    let localTranscript = remapTranscript(wordsWithin(transcript, w.start, w.end), keep);
+    const parts = [{ start: keep[0].start, end: keep[0].end, at: 0 }];
+    if (model !== 'simples') {
+      ctx.say?.(`Editando o corte ${i + 1} de ${windows.length}`);
+      // muletas e frases refeitas saem ANTES de juntar o gancho (a frase dele se repete de propósito)
+      if (options.autoClean && ctx.clean) localTranscript = (await ctx.clean(localTranscript)).transcript;
+    }
 
     // 1b) gancho na abertura: a frase mais forte do corte vem primeiro (até ~6 s) e depois o
     //     corte inteiro — quem rola decide nos primeiros segundos (clipSelect.pickColdOpen)
@@ -190,10 +244,71 @@ export async function generateClips(ctx, onProgress = () => {}) {
         const joined = await joinParts([hcut.output, input], cwork, meta.hasAudio);
         hookSec = (await probeSummary(hcut.output)).duration || (hk[0].end - hk[0].start);
         input = joined;
-        localTranscript = joinTranscripts(remapTranscript(transcript, hk), localTranscript, hookSec);
+        localTranscript = joinTranscripts(remapTranscript(wordsWithin(transcript, w.hook.start, w.hook.end), hk), localTranscript, hookSec);
+        parts[0].at = hookSec;
+        parts.unshift({ start: hk[0].start, end: hk[0].end, at: 0 });
       } catch (err) {
         log.warn(`gancho do clipe ${i + 1} não entrou (${err.message}); segue sem`);
         hookSec = 0;
+      }
+    }
+    const clipId = `${jobId}_clip${i}`;
+    const info = {
+      index: i,
+      start: Math.round(w.start * 10) / 10,
+      end: Math.round(w.end * 10) / 10,
+      title: w.title,
+      score: w.score, // 0–100
+      type: w.type, // gancho | historia | opiniao | ensinamento | conclusao
+      typeLabel: w.typeLabel,
+      reason: w.reason, // por que este trecho foi escolhido
+      by: w.by, // IA (claude/groq) ou regras
+      goal: w.goal,
+      // gancho que abre o clipe (a frase repetida depois, no lugar dela)
+      ...(hookSec ? { hook: { text: w.hook.text, seconds: Math.round(hookSec * 10) / 10 } } : {}),
+      // Janela exata no vídeo original (com as folgas): o "Editar" do clipe recorta daqui.
+      srcStart: keep[0].start,
+      srcEnd: keep[0].end,
+      wordsFrom: w.start,
+      wordsTo: w.end,
+      aspect,
+    };
+
+    // 3') edição completa no estilo do podcast
+    let modelError = '';
+    if (model !== 'simples') {
+      const style = model === 'auto' ? pickClipStyle(localTranscript.segments, { type: w.type }) : model;
+      // título: o digitado (vídeo inteiro), o da IA, ou a frase mais forte do corte (vazio)
+      const title = options.clipWhole ? options.podcastHook || '' : /^IA/.test(w.by || '') ? w.title : '';
+      const workDir = path.join(cwork, 'edicao');
+      await fs.mkdir(workDir, { recursive: true });
+      try {
+        const own = clipModelOptions(options, style, { hook: title, turns: clipTurns(turns, parts) });
+        // o formato final vem ANTES: o estilo mede o rosto já no quadro vertical (legenda abaixo do
+        // queixo, zoom no rosto) e a reação de quem ouve entra no enquadramento
+        const ar = await convertAspect(input, cwork, await probeSummary(input), own, input, (p) => prog(p * 0.2));
+        const r = await ctx.edit({
+          id: clipId, inputPath: ar.output, workDir,
+          options: { ...own, podcastHeard: true }, // as vozes já foram ouvidas no episódio
+          readyTranscript: { ...localTranscript, provider: transcript.provider, language: transcript.language },
+        }, (p) => prog(0.2 + p * 0.8));
+        results.push({
+          ...info,
+          model: style, modelLabel: PODCAST_STYLES[style].label,
+          podcastHook: r.podcast?.title || title,
+          face: r.podcast?.face || null, // rosto no quadro final: o editor abre sem medir de novo
+          // sem IA, o nome do corte é o título que aparece no vídeo (não o começo solto da fala)
+          ...(!/^IA/.test(w.by || '') && r.podcast?.title ? { title: r.podcast.title[0].toUpperCase() + r.podcast.title.slice(1) } : {}),
+          durationSec: Math.round((r.output?.duration || w.end - w.start + hookSec) * 10) / 10,
+          file: r.output.file,
+        });
+        await fs.rm(cwork, { recursive: true, force: true });
+        log.ok(`corte ${i + 1}/${windows.length} (${PODCAST_STYLES[style].label}): "${w.title}"`);
+        continue;
+      } catch (err) {
+        if (jobStopped(jobId)) throw err; // pausado/cancelado
+        modelError = String(err.message || err).slice(0, 200);
+        log.warn(`corte ${i + 1}: o estilo não entrou (${modelError}); sai só com legenda e cor`);
       }
     }
     const trackInput = input; // corte limpo (antes das legendas) para o tracker de reframe
@@ -252,29 +367,14 @@ export async function generateClips(ctx, onProgress = () => {}) {
     const { vf: colorVf } = await colorFilter(input, { ...options, colorLook });
 
     // 6) cor + render final → outputs/<jobId>_clipN.mp4 (já no formato: só a resolução)
-    const clipId = `${jobId}_clip${i}`;
     const r = await finalRender(input, outputsDir, clipId, cmeta, { ...options, aspect, trackInput, colorVf, reframe: ar.reframe }, () => {});
     prog(1);
 
     results.push({
-      index: i,
-      start: Math.round(w.start * 10) / 10,
-      end: Math.round(w.end * 10) / 10,
-      title: w.title,
-      score: w.score, // 0–100
-      type: w.type, // gancho | historia | opiniao | ensinamento | conclusao
-      typeLabel: w.typeLabel,
-      reason: w.reason, // por que este trecho foi escolhido
-      by: w.by, // IA (claude/groq) ou regras
-      goal: w.goal,
+      ...info,
       durationSec: Math.round((w.end - w.start + hookSec) * 10) / 10,
-      // gancho que abre o clipe (a frase repetida depois, no lugar dela)
-      ...(hookSec ? { hook: { text: w.hook.text, seconds: Math.round(hookSec * 10) / 10 } } : {}),
-      // Janela exata no vídeo original (com as folgas): o "Editar" do clipe recorta daqui.
-      srcStart: keep[0].start,
-      srcEnd: keep[0].end,
       file: path.basename(r.output),
-      aspect,
+      ...(modelError ? { modelError } : {}),
     });
     await fs.rm(cwork, { recursive: true, force: true });
     log.ok(`clipe ${i + 1}/${windows.length}: "${w.title}" (${results[i].durationSec}s)`);

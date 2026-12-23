@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.150)
+# Avaliação de motion e interações do editor (v1.113 → v1.151)
 
 ## O que o editor já tinha
 
@@ -143,6 +143,16 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   travava o FFmpeg em ~1 de cada 6 renders e segurou a publicação. Agora a camada e a máscara
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
+
+## Cortes de podcast prontos no modelo (v1.151) — `docs/ANALISE-PODCAST-REF.md`
+
+- **Podcast / Cortes** virou uma tela só de cortes: escolhe o modelo (automático, 8 estilos das
+  referências ou só legenda), quantos cortes, a duração e os nomes. Cada corte sai com a edição completa.
+- Módulos: `clipModelOptions` e `pickClipStyle` (`shared/podcastCut.js`), `generateClips`
+  (`server/src/pipeline/clips.js`, chama o pipeline inteiro por corte), `web/src/components/ClipModels.jsx`.
+- Correções: a 1ª palavra da frase seguinte não aparece mais no fim do corte; com o rosto baixo, a função
+  do cartão de nome não encosta na legenda; título automático também quando só há frases compridas.
+- Testes: `server/test/clipModels.test.js` (contas, turnos, falha do estilo e o vídeo pelos pixels).
 
 ## Corte de podcast: as 6 entrevistas (v1.150) — `docs/ANALISE-PODCAST-REF.md`
 

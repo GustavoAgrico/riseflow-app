@@ -6440,7 +6440,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       ...(brollOn !== false ? (brollReview?.moments || []) : []).filter((m) => !m.removed).map((m) => ({ start: Number(m.start), end: Number(m.end) }))].filter((c) => c.end > c.start);
     const aspect = (FMT_WH[aspectSel]?.[0] || vdim?.w || 1080) / (FMT_WH[aspectSel]?.[1] || vdim?.h || 1920);
     const keep = textLayers.filter((l) => !l.smart);
-    const pc = podcastPlan({ segments: smartSegments(), dur, style: pcStyle, aspect, face: vslFace, available: sfxAvailable(), cta: pcCta, turns, names: pcNames, hook: pcHook, covers });
+    const pc = podcastPlan({ segments: smartSegments(), dur, style: pcStyle, aspect, face: pcFace, available: sfxAvailable(), cta: pcCta, turns, names: pcNames, hook: pcHook, covers });
     const now = Date.now();
     // legenda do estilo (dá para trocar depois na aba Legenda)
     setCapField({ captionTemplate: pc.caption.captionTemplate, captionColor: pc.caption.captionColor || 'white', captionFont: pc.caption.captionFont || 'auto', captionPosition: pc.caption.captionPosition || 'auto',
@@ -6567,6 +6567,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   // posição do card: o rosto achado no vídeo (como o automático); foco arrastado à mão na tela
   // dividida decide; o foco do Enquadramento é o ponto do zoom, não o rosto — não serve aqui
   const srcAr = vdim?.w && vdim?.h ? vdim.w / vdim.h : null;
+  // Corte de podcast: o rosto MEDIDO (com a altura dele), mesmo com o enquadramento manual
+  const pcFace = subject?.h && srcAr && Math.abs(srcAr - vslAr) < 0.03 ? { x: subject.x, y: subject.y, h: subject.h } : null;
   const vslFace = splitManual ? { x: focus.x, y: focus.y } : subject && srcAr && Math.abs(srcAr - vslAr) < 0.03 ? { x: subject.x, y: subject.y, ...(subject.h ? { h: subject.h } : {}) } : null;
   // prints de prova (perfil, resultados): os do assistente de criação + os escolhidos aqui
   const [vslProofs, setVslProofs] = useState(() => (Array.isArray(options?.vslProofs) ? options.vslProofs.filter((p) => p && p.mediaId).slice(0, 8) : []));
@@ -6665,11 +6667,13 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   const kinAutoRef = useRef(false);
   useEffect(() => {
     if (!restored || kinAutoRef.current) return;
+    // o corte de podcast põe a legenda e o título abaixo do queixo: espera a busca do rosto
+    if (options?.kinetic === true && options?.kineticTheme === 'podcast' && sourceId && (!subjectDone || !vdim)) return;
     kinAutoRef.current = true;
     if (options?.vsl === true) return; // o VSL monta no efeito abaixo (espera o rosto)
     if (options?.kinetic === true && freshRef.current && !textLayers.some((l) => l.smart)) placeKinetic();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restored]);
+  }, [restored, subjectDone, vdim]);
   // "Reel VSL" marcado no começo: monta quando o projeto abriu e a busca do rosto terminou
   const vslAutoRef = useRef(false);
   useEffect(() => {

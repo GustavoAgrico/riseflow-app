@@ -10,6 +10,7 @@ import CostLine from './CostLine.jsx';
 import { KINETIC_THEMES } from '../../../shared/kinetic.js';
 import { PODCAST_STYLES } from '../../../shared/podcastCut.js';
 import PodcastPeople from './PodcastPeople.jsx';
+import { ClipModelGrid, ClipSettings, clipModelOf } from './ClipModels.jsx';
 import { SOUNDTRACK_STYLES } from '../../../shared/soundtrack.js';
 import { MUSIC_MOODS } from '../../../shared/freeMusic.js';
 import { drawExplainer, EXPLAINER_FONT_FILES, previewScene } from '../../../shared/motionEngine.js';
@@ -460,6 +461,9 @@ export default function CreateWizard({
     }
     set(patch);
   }
+  // Podcast / Cortes: só os modelos de edição e os ajustes dos cortes (as outras melhorias são do modelo)
+  const clipsMode = mode === 'clips';
+  const clipSimple = clipsMode && clipModelOf(options) === 'simples';
   const previewAspect = mode === 'clips' ? options.clipAspect || '9:16' : options.aspect || 'original';
   const ctaLabel = mode === 'clips' ? 'Gerar meus cortes' : mode === 'editor' ? 'Abrir no editor' : 'Criar meu vídeo';
 
@@ -541,9 +545,23 @@ export default function CreateWizard({
 
       {step === 2 && (
         <div className="rf-anim">
-          <h2 style={h2}>O que você quer que a IA faça?</h2>
-          <p style={lead}>Escolha as melhorias. Dá para ajustar cada detalhe em “Ajustes avançados”.</p>
-          {templates.length > 0 && (
+          <h2 style={h2}>{clipsMode ? 'Como você quer os cortes?' : 'O que você quer que a IA faça?'}</h2>
+          <p style={lead}>{clipsMode ? 'Escolha o modelo: cada corte já sai editado, com câmeras, legenda, título e som.' : 'Escolha as melhorias. Dá para ajustar cada detalhe em “Ajustes avançados”.'}</p>
+          {clipsMode && (
+            <div className="rf-ai-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) minmax(0, 1fr)', gap: 26, alignItems: 'start' }}>
+              <ClipModelGrid options={options} set={set} />
+              <div style={{ display: 'grid', gap: 18 }}>
+                <ClipSettings options={options} set={set} />
+                {clipSimple && (
+                  <>
+                    <CaptionPreview options={{ ...options, aspect: previewAspect }} videoUrl={videoUrl} />
+                    <CaptionGallery options={options} onApply={(p) => set(p)} compact />
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+          {!clipsMode && templates.length > 0 && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 16, padding: '10px 12px', borderRadius: 12, background: 'rgba(255,255,255,0.04)', border: `1px solid ${C.border}` }}>
               <span style={{ fontSize: 13, color: C.muted }}>Usar um modelo salvo:</span>
               <select value={templateId} onChange={(e) => pickTemplate(e.target.value)} aria-label="Modelo salvo"
@@ -554,7 +572,7 @@ export default function CreateWizard({
               <span style={{ fontSize: 12, color: C.faint }}>Legenda, cor, efeitos e marca já entram no vídeo novo.</span>
             </div>
           )}
-          <div className="rf-ai-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) minmax(0, 1fr)', gap: 22, alignItems: 'start' }}>
+          {!clipsMode && <div className="rf-ai-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) minmax(0, 1fr)', gap: 22, alignItems: 'start' }}>
             <div style={{ display: 'grid', gap: 14 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', padding: '10px 12px', borderRadius: 12, background: 'rgba(255,255,255,0.04)', border: `1px solid ${C.border}` }}>
                 <span style={{ fontSize: 13, color: C.muted }}><b style={{ color: C.text }}>{activeCount}</b> de {selectableCount} melhorias ativas</span>
@@ -633,7 +651,7 @@ export default function CreateWizard({
                 </div>
               )}
             </div>
-          </div>
+          </div>}
 
           {mode !== 'clips' && (
             <div style={{ marginTop: 18, padding: '14px 16px', borderRadius: 14, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.03)' }}>
@@ -683,11 +701,11 @@ export default function CreateWizard({
                   );
                 })}
               </div>
-              <div style={{ fontSize: 12, color: C.faint, marginTop: 8 }}>A legenda, as cores, a fonte e o logo da marca entram neste vídeo. Cadastre outras marcas no <b>Brand Kit</b>.</div>
+              <div style={{ fontSize: 12, color: C.faint, marginTop: 8 }}>{clipsMode && !clipSimple ? 'O logo da marca entra nos cortes; a legenda é a do modelo.' : 'A legenda, as cores, a fonte e o logo da marca entram neste vídeo.'} Cadastre outras marcas no <b>Brand Kit</b>.</div>
             </div>
           )}
 
-          {flows.length > 0 && (
+          {!clipsMode && flows.length > 0 && (
             <div style={{ marginTop: 18 }}>
               <div style={{ fontSize: 12, color: C.faint, fontWeight: 700, letterSpacing: 0.8, marginBottom: 8 }}>ESTILO DE EDIÇÃO (MEU FLUXO)</div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -745,7 +763,7 @@ export default function CreateWizard({
             </div>
           )}
 
-          {mode === 'clips' && catalog?.clipGoals && (
+          {mode === 'clips' && options.clipWhole !== true && catalog?.clipGoals && (
             <div style={{ marginTop: 18 }}>
               <div style={{ fontSize: 12, color: C.faint, fontWeight: 700, letterSpacing: 0.8, marginBottom: 8 }}>OBJETIVO DOS CORTES</div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
