@@ -9,6 +9,7 @@ import CaptionGallery, { presetPatch, currentPreset, CAPTION_PRESETS } from './C
 import CostLine from './CostLine.jsx';
 import { KINETIC_THEMES } from '../../../shared/kinetic.js';
 import { PODCAST_STYLES } from '../../../shared/podcastCut.js';
+import PodcastPeople from './PodcastPeople.jsx';
 import { SOUNDTRACK_STYLES } from '../../../shared/soundtrack.js';
 import { MUSIC_MOODS } from '../../../shared/freeMusic.js';
 import { drawExplainer, EXPLAINER_FONT_FILES, previewScene } from '../../../shared/motionEngine.js';
@@ -155,14 +156,15 @@ function StabilizePick({ options, set }) {
   );
 }
 
-/** Corte de podcast: os 5 estilos tirados das referências (legenda, câmera, gráficos e som). */
+/** Corte de podcast: os 8 estilos tirados das referências (legenda, câmera, gráficos e som). */
 function PodcastStylePick({ options, set }) {
   const cur = PODCAST_STYLES[options.podcastStyle] ? options.podcastStyle : 'dinamico';
   const choose = (id) => {
     const st = PODCAST_STYLES[id];
     // a legenda e a trilha do estilo entram já (a prévia mostra); dá para trocar depois
     set({ podcastStyle: id, captionTemplate: st.caption.captionTemplate, captionColor: st.caption.captionColor || 'white',
-      captionFont: st.caption.captionFont || 'auto', captionPosition: st.caption.captionPosition || 'auto', soundtrack: st.soundtrack || '' });
+      captionFont: st.caption.captionFont || 'auto', captionPosition: st.caption.captionPosition || 'auto', soundtrack: st.soundtrack || '',
+      captionScale: st.caption.captionScale || 1, captionLines: st.caption.captionLines || 2, captionMaxChars: st.caption.captionMaxChars || 0 });
   };
   return (
     <div data-podcast-pick style={{ display: 'grid', gap: 8 }}>
@@ -173,6 +175,7 @@ function PodcastStylePick({ options, set }) {
         ))}
       </div>
       <div style={{ fontSize: 11, color: C.faint, lineHeight: 1.4 }}>{PODCAST_STYLES[cur].hint}</div>
+      {PODCAST_STYLES[cur].hook && <PodcastPeople hook={options.podcastHook || ''} onHook={(v) => set({ podcastHook: v })} names={options.podcastNames} onNames={(v) => set({ podcastNames: v })} />}
       <input data-podcast-cta value={options.podcastCta || ''} maxLength={60} onChange={(e) => set({ podcastCta: e.target.value })}
         placeholder="Chamada na tela final (opcional): ex. Siga para mais cortes"
         style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 9, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.04)', color: C.text, fontFamily: 'inherit', fontSize: 12.5 }} />

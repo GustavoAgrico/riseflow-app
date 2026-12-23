@@ -5,6 +5,7 @@ import { runFfmpeg, x264Fast, x264Final } from './ffmpeg.js';
 import { faceCropGeometry } from './broll.js';
 import { geoVf } from './frame.js';
 import { smartReframeVf, TARGETS } from './reframe.js';
+import { PODCAST_STYLES } from '../../../shared/podcastCut.js';
 import { makeLogger } from '../logger.js';
 
 const log = makeLogger('render');
@@ -102,7 +103,7 @@ export async function aspectVf(input, meta, target, options = {}, trackInput = i
     };
   }
   if (options.reframeTrack !== false || mode === 'split') {
-    const smart = await smartReframeVf(input, meta, target, trackInput, { split: mode === 'split', swap: Boolean(options.splitSwap) });
+    const smart = await smartReframeVf(input, meta, target, trackInput, { split: mode === 'split', swap: Boolean(options.splitSwap), reactions: options.kinetic === true && options.kineticTheme === 'podcast' && PODCAST_STYLES[options.podcastStyle]?.reactions === true });
     if (smart) return smart;
   }
   return {

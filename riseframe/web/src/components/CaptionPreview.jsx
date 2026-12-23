@@ -6,8 +6,7 @@ import { pickKeyword, premiumChunks, layoutCaption, autoMaxChars, stripPunct, ca
 import { shadowParams, shadowGeometry } from '../../../shared/captionShadow.js';
 import {
   CAPTION_TEMPLATES, CAPTION_FONTS, CAPTION_COLOR_LIST, fontById, fontBold, colorHex, isLightHex, isWhiteish, HIGHLIGHT_IDS, LINE_HEIGHT, resolveFontFace, fontStyles,
-  SAFE_ZONE, isVerticalFrame, safeCaptionBox,
-} from '../../../shared/captionStyle.js';
+  SAFE_ZONE, isVerticalFrame, safeCaptionBox, splitHidden } from '../../../shared/captionStyle.js';
 
 // Fontes, cores, estilos e destaques: os MESMOS do render (shared/captionStyle.js).
 export const COLOR_HEX = Object.fromEntries(CAPTION_COLOR_LIST.map((c) => [c.id, c.hex]));
@@ -389,7 +388,7 @@ export function CaptionOverlay({ videoRef, clock, segments, options, box, sample
   // Remover pontuação, duração mínima e intervalo entre legendas — a mesma conta do render.
   const timedSegs = useMemo(() => {
     const tm = captionTiming(options);
-    let segs = segments || [];
+    let segs = splitHidden(segments);
     if (tm.noPunct) segs = segs.map((s) => (s.words?.length ? { ...s, words: s.words.map((w) => ({ ...w, word: stripPunct(w.word) })) } : s));
     if (captionLook(options).mode === 'word') return segs;
     return timeSegments(segs, { minDur: tm.minDur, gap: tm.gap }, (s) => wordsOf(s).length > 0);

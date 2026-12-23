@@ -203,6 +203,23 @@ export function speakerShots(people, duration, opts = {}) {
 }
 
 /**
+ * Reação de quem ouve (cortes de entrevista): num plano longo da mesma pessoa, mostra a outra por
+ * ~1 s — nas referências de entrevista, a cada 9–20 s, nunca logo depois de uma troca. Puro.
+ */
+export function withReactions(shots, { every = 12, len = 1.1, lead = 6 } = {}) {
+  const out = [];
+  for (const s of shots) {
+    let a = s.start;
+    for (let t = s.start + lead; t + len + 2.5 <= s.end; t += every) {
+      out.push({ start: a, end: r1(t), who: s.who }, { start: r1(t), end: r1(t + len), who: 1 - s.who });
+      a = r1(t + len);
+    }
+    out.push({ start: a, end: s.end, who: s.who });
+  }
+  return out;
+}
+
+/**
  * Expressão FFmpeg em degraus (valor constante por trecho): [{t, val}]. Puro.
  * Soma "achatada" (valor da 1ª tomada + o salto de cada troca a partir do seu instante, com
  * gte(t,…)) em vez de if() aninhados: com muitas tomadas o FFmpeg recusava a expressão
@@ -425,6 +442,7 @@ export async function smartReframeVf(input, meta, target, trackInput = input, op
       let minShot = 2;
       let shots = speakerShots(two, duration, { minShot });
       while (shots.length > 150 && minShot < 30) shots = speakerShots(two, duration, { minShot: (minShot *= 1.6) });
+      if (opts.reactions && shots.length <= 60) shots = withReactions(shots);
       const steps = shots.map((sh) => ({ t: sh.start, val: two[sh.who].x * scaledW - cropAxis / 2 }));
       expr = buildStepExpr(steps, 0, maxOffset);
       reframe = { tracked: true, axis: 'horizontal', source: 'speaker', people: 2, shots: shots.length, keyframes: steps.length };

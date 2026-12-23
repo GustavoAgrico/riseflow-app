@@ -150,6 +150,7 @@ optionsRouter.get('/options', async (_req, res) => {
       stabilize: '',
       podcastStyle: 'dinamico',
       podcastCta: '',
+      podcastHook: '',
       captions: true,
       captionTemplate: 'clean',
       captionColor: 'white',
