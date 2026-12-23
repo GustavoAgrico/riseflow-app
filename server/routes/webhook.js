@@ -131,6 +131,12 @@ module.exports = function createWebhookRouter(io) {
         // Caiu de verdade (removido no celular, restrito ou fora do ar): avisa a pessoa.
         require('../waConnection').onUpdate({ userId, state: body.data?.state, reason: body.data?.reason })
           .catch((err) => console.warn('[webhook] conexão WhatsApp:', err?.message ?? err))
+        // Conectou um número diferente do anterior: as conversas do anterior saem do Chat.
+        if (body.data?.state === 'open' && body.data?.phone) {
+          require('../waLine').onConnected({ userId, phone: body.data.phone })
+            .then((r) => { if (r?.changed) emit('history_synced', { lineChanged: true }) })
+            .catch((err) => console.warn('[webhook] troca de número:', err?.message ?? err))
+        }
       }
     } catch (err) {
       console.error('[webhook] erro ao processar evento:', err.message)

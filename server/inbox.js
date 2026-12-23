@@ -21,6 +21,8 @@ async function saveIncomingMessage({ userId, phone, name, text, channel = 'chat'
       updated_at: nowIso(),
     }, { onConflict: 'user_id,contact_phone' }).select('id').single()
     conversationId = conv?.id || null
+    // Contato de um número de WhatsApp anterior falou com o atual: a conversa volta ao Chat.
+    if (conversationId && channel === 'whatsapp') await require('./waLine').revive({ userId, phones: [phone] })
     await supabase.from('messages').insert({
       user_id: userId,
       conversation_id: conv?.id,
@@ -139,6 +141,9 @@ async function importHistory({ userId, messages, missed = false }) {
     if (error) { console.warn('[history] falha ao gravar mensagens:', error.message); break }
     inserted += Math.min(500, rows.length - i)
   }
+  // O histórico é do número que acabou de conectar: essas conversas ficam no Chat mesmo que
+  // o contato também tenha falado com o número anterior.
+  await require('./waLine').revive({ userId, phones })
   return { conversations: byPhone.size, newConversations: newConvs, messages: inserted }
 }
 
