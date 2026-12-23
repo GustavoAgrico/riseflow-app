@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.152)
+# Avaliação de motion e interações do editor (v1.113 → v1.153)
 
 ## O que o editor já tinha
 
@@ -143,6 +143,23 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   travava o FFmpeg em ~1 de cada 6 renders e segurou a publicação. Agora a camada e a máscara
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
+
+## v1.153 — Bíblia: a imagem é da história contada, e é real
+
+Um vídeo sobre Davi e Saul na caverna saiu com mulher na praia, militar e celular: a busca vinha de
+palavras soltas ("sozinho", "chefe", "escolheu").
+
+- `shared/bibleStories.js`: 47 histórias. A fala é reconhecida como UMA passagem (personagens + pistas),
+  mesmo num vídeo de liderança, e cada frase vira um momento dela, na ordem. Na parte em que a pessoa fala
+  com quem assiste ("quando o chefe for injusto") fica o rosto. História inteira: até 12 momentos.
+- Só imagem REAL: `shared/bibleReal.js` recusa desenho, pintura, animação, boneco e coisa moderna. Ordem:
+  cena da passagem na fonte escolhida (YouTube com licença livre) → filmagem/foto de época da coisa concreta
+  daquele momento (adaga, caverna, exército antigo, coroa). Sem resultado que passe, fica o rosto.
+- Ilustrações da Sweet Publishing foram avaliadas e descartadas a pedido (são em quadrinhos).
+- Foto parada aproxima devagar (`stillDrift`, a mesma conta na prévia e no render).
+- O plano montado na faixa entra inteiro no vídeo (antes parava no limite de momentos automáticos).
+- Limites: a busca real no YouTube e no Pexels não foi testada neste ambiente (rede bloqueada, sem chave);
+  os testes usam respostas simuladas. OpenArt não está integrado: gera imagem (não busca), exige créditos.
 
 ## Cenas de Jesus e da Bíblia no B-roll, pelo YouTube (v1.152)
 

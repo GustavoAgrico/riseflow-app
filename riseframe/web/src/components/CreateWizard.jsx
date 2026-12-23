@@ -282,10 +282,10 @@ function aiTasks({ options, mode, caps }) {
     { id: 'broll', icon: 'image', title: 'Imagens de apoio (B-roll)', desc: 'Ilustra o que você fala com imagens e vídeos', on: options.broll === true, set: (v) => ({ broll: v }), off: notClips || (!brollOk ? 'indisponível no servidor' : null) },
     // cenas do YouTube (licença livre) das passagens e sentimentos citados, em cima, com a pessoa embaixo
     {
-      id: 'bible', icon: 'film', title: 'Cenas de Jesus e da Bíblia', desc: 'Cenas do YouTube com licença livre, em cima de você, na hora em que a fala cita a passagem',
+      id: 'bible', icon: 'film', title: 'Cenas de Jesus e da Bíblia', desc: 'Reconhece a história que você conta e mostra cada momento dela com imagem real, na ordem, em cima de você. Onde não há cena da passagem, fica o seu rosto',
       on: options.broll === true && options.niche === 'faith' && options.imageSource === 'youtube',
       set: (v) => (v ? { broll: true, niche: 'faith', imageSource: 'youtube', brollLayout: 'top', brollMax: 8 } : { broll: false, niche: 'auto', imageSource: 'mix', brollLayout: 'fullscreen', brollMax: 6 }),
-      off: notClips || (caps.youtubeImport === false ? 'o YouTube não está disponível neste servidor' : null),
+      off: notClips,
     },
     // um clique: o vídeo pronto já sai com o motion premium que mistura TODAS as referências
     // (cada trecho da fala ganha o estilo que combina com ele — shared/motionStyles.js mixStyleFor)

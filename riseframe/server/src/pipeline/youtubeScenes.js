@@ -27,7 +27,7 @@ const YT_LICENSE = 'Creative Commons Atribuição (CC BY 3.0), pelo YouTube';
 const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 // gente falando para a câmera ou letra na tela: não serve de cena por cima da fala
 const TALK = /\b(pregacao|sermao completo|sermon|podcast|react|reacao|reaction|ao vivo|live|letra|lyrics?|karaoke|playback|entrevista|interview|explicacao|explained|estudo biblico|bible study|aula|lesson|audiobook|audio|news|noticia|tutorial|how to|como fazer|unboxing|review|gameplay|trailer|teaser|webinar|meditacao guiada|slideshow)\b/;
-const SCENE = /\b(scene|cena|movie|filme|film|footage|b-?roll|cinematic|animation|animacao|animated|4k|hd|short film|curta|stock|no copyright|free|visual|background|epic|historical|reenactment|drama|worship background|timelapse)\b/;
+const SCENE = /\b(scene|cena|movie|filme|film|footage|b-?roll|cinematic|4k|hd|short film|curta|stock|no copyright|free|visual|background|epic|historical|reenactment|drama|worship background|timelapse)\b/;
 const EMPTY = new Set('scene cena movie the and of in on for his her com dos das que uma'.split(' '));
 
 /** Nota de um resultado da busca: título que combina, cara de cena, duração boa. −1 = não serve. Puro. */

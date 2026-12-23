@@ -60,3 +60,11 @@ export function faceFocus(det, regionAspect, zoom = 1) {
   }
   return { fx: +fx.toFixed(3), fy: +fy.toFixed(3) };
 }
+
+/** Aproximação lenta da imagem parada: quanto ela cresce até o fim do momento. */
+export const STILL_DRIFT = 0.07;
+/** Escala extra em `t` (s) da imagem parada de um momento start–end; 1 sem movimento. Puro. */
+export function stillDrift(t, start, end) {
+  const d = Math.max(0.6, Number(end) - Number(start));
+  return 1 + STILL_DRIFT * clamp01((Number(t) - Number(start)) / d || 0);
+}

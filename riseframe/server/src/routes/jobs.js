@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { brollLimit } from '../../../shared/bibleStories.js';
 import { VSL_THEMES } from '../../../shared/vslPlan.js';
 import { SOUNDTRACK_STYLES } from '../../../shared/soundtrack.js';
 import { isFreeMusicChoice } from '../../../shared/freeMusic.js';
@@ -34,7 +35,7 @@ import { cleanNames } from '../../../shared/podcastStack.js';
 import { musicBeats } from '../pipeline/beats.js';
 import { sanitizeHeadline, sanitizeCover, makeCover } from '../pipeline/headline.js';
 import { outputTarget, cleanFitRanges } from '../pipeline/render.js';
-import { brollCandidates, sortByRelevance, rankByRelevance, resolveSource, googleConfig, googleReady, download } from '../pipeline/broll.js';
+import { bibleCandidates, brollCandidates, sortByRelevance, rankByRelevance, resolveSource, googleConfig, googleReady, download } from '../pipeline/broll.js';
 import { detectFaces, detectFacesAtUrl, isPublicUrl } from '../pipeline/brollFaces.js';
 import { realPool } from '../pipeline/realSfx.js';
 import { reverseVideo, stabilizeVideo, cleanStabilize, STABILIZE_LEVELS } from '../pipeline/clipOps.js';
@@ -624,6 +625,7 @@ function sanitizeBrollPlan(raw) {
     // Ajuste do quadro do B-roll: zoom 1–2.5 e ponto de foco X/Y (0–1) dentro da imagem.
     // Logo de marca: entra inteiro e centralizado (sem cortar para preencher).
     if (p.logo === true) item.logo = true;
+    if (p.drift === true && item.kind === 'image') item.drift = true; // aproximação lenta da imagem parada
     item.zoom = clampNum(p.zoom, 1, 2.5, 1);
     // Sem ponto de foco: o render enquadra pelo rosto de quem aparece (pipeline/broll.js).
     const fx = p.fx == null || p.fx === '' ? NaN : Number(p.fx);
@@ -1194,7 +1196,7 @@ jobsRouter.post('/broll/plan', requireAuth, requireVerified, async (req, res) =>
     const options = optionsForUser(req);
     const meta = await probeSummary(source.inputPath);
     const analysis = await analyze(transcript, meta, options);
-    const moments = (analysis.brollMoments || []).slice(0, options.brollMax ?? 6);
+    const moments = (analysis.brollMoments || []).slice(0, brollLimit(analysis.brollMoments, options.brollMax ?? 6));
 
     const orientation = (meta.height || 1920) >= (meta.width || 1080) ? 'portrait' : 'landscape';
     const apiKey = options.pexelsKey || config.broll.pexelsKey;
@@ -1210,16 +1212,18 @@ jobsRouter.post('/broll/plan', requireAuth, requireVerified, async (req, res) =>
     const llmCfg = llmConfig(options);
     const visCfg = visionReady(llmCfg) ? llmCfg : null;
     for (const m of moments) {
-      const candidates = await brollCandidates(m.query, {
+      const search = {
         source: src, apiKey, google, pixabayKey, orientation,
         ...(m.entity ? { entity: m.entityKind || 'other' } : {}),
         targetH: meta.height || 1920,
         limit: src === 'mix' ? 9 : 8, unrestricted: google.unrestricted,
-      });
+      };
+      // momento da Bíblia: só imagem real da passagem ou de época (bibleReal.js)
+      const candidates = m.must ? await bibleCandidates(m, search) : await brollCandidates(m.query, search);
       // os mais coerentes com a busca primeiro (o 1º já vem escolhido na revisão); com a visão
       // do Claude, o 1º é o que ele escolheu olhando a imagem com a frase falada
       if (candidates.ytError) ytError = candidates.ytError;
-      let sorted = m.entity || candidates[0]?.source === 'youtube' ? candidates : sortByRelevance(candidates, m.query);
+      let sorted = m.entity || m.must || candidates[0]?.source === 'youtube' ? candidates : sortByRelevance(candidates, m.query);
       let noMatch = false;
       if (!m.entity && visCfg && sorted.length) {
         const v = await visionRank(sorted, { text: momentText(transcript.segments, m), query: m.query, cfg: visCfg });
@@ -1230,7 +1234,7 @@ jobsRouter.post('/broll/plan', requireAuth, requireVerified, async (req, res) =>
       const fresh = sorted.findIndex((c) => !picked.has(c.id));
       if (fresh > 0 && !m.entity) sorted = [...sorted.slice(fresh), ...sorted.slice(0, fresh)];
       if (sorted[0]) picked.add(sorted[0].id);
-      out.push({ start: m.start, end: m.end, term: m.term || m.query, query: m.query, candidates: sorted, ...(noMatch ? { noMatch: true } : {}), ...(m.entity ? { entity: m.entity, entityKind: m.entityKind } : {}) });
+      out.push({ start: m.start, end: m.end, term: m.queryPt || m.term || m.query, query: m.query, candidates: sorted, ...(noMatch ? { noMatch: true } : {}), ...(m.entity ? { entity: m.entity, entityKind: m.entityKind } : {}) });
     }
     res.json({ source: src, moments: out, ...(ytError ? { notice: `As cenas do YouTube não vieram (${ytError}). Usei os acervos livres.` } : {}) });
   } catch (err) {

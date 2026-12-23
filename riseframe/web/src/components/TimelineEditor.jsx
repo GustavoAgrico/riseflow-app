@@ -55,7 +55,7 @@ import ColorField from './ColorPicker.jsx';
 import { customFontFamily, useCustomFonts } from '../customFonts.js';
 import { shadowParams } from '../../../shared/captionShadow.js';
 import { CAPTION_FONT_LIST, CAPTION_COLOR_LIST, fontById, fontStyles } from '../../../shared/captionStyle.js';
-import { faceFocus, brollRegionAspect } from '../../../shared/brollFocus.js';
+import { faceFocus, stillDrift, brollRegionAspect } from '../../../shared/brollFocus.js';
 import { splitPersonCrop, splitFaceInWindow, fullFaceCrop } from '../../../shared/splitFrame.js';
 import { layoutCaption } from '../../../shared/captionKeyword.js';
 import { captionCues, toSrt, toVtt, toTxt, skipMapper } from '../../../shared/captionExport.js';
@@ -3499,7 +3499,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       if (m.myMediaId) return { start: m.start, end: m.end, mediaId: m.myMediaId, kind: m.myKind, query: m.term, ...frame };
       const c = m.candidates[m.pick];
       if (!c) return { start: m.start, end: m.end, remove: true };
-      return { start: m.start, end: m.end, url: c.link, thumb: c.thumb || undefined, kind: c.kind, ...(c.logo ? { logo: true } : {}), query: m.term, credit: c.credit || null, ...(c.license ? { license: c.license } : {}), ...(c.page ? { page: c.page } : {}), ...(c.ping ? { ping: c.ping } : {}), ...(c.source === 'youtube' ? { query: m.query || m.term, ...(Number.isFinite(m.ytAt) ? { at: m.ytAt } : Number.isFinite(c.at) ? { at: c.at } : {}), ...(c.own ? { own: true } : {}) } : {}), ...frame };
+      return { start: m.start, end: m.end, url: c.link, thumb: c.thumb || undefined, kind: c.kind, ...(c.logo ? { logo: true } : {}), ...(c.drift && c.kind !== 'video' ? { drift: true } : {}), query: m.term, credit: c.credit || null, ...(c.license ? { license: c.license } : {}), ...(c.page ? { page: c.page } : {}), ...(c.ping ? { ping: c.ping } : {}), ...(c.source === 'youtube' ? { query: m.query || m.term, ...(Number.isFinite(m.ytAt) ? { at: m.ytAt } : Number.isFinite(c.at) ? { at: c.at } : {}), ...(c.own ? { own: true } : {}) } : {}), ...frame };
     });
   }
 
@@ -5463,7 +5463,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   } : {
     width: '100%', height: '100%', objectFit: 'cover', display: 'block',
     objectPosition: `${brollFocusOf(m).fx * 100}% ${brollFocusOf(m).fy * 100}%`,
-    transform: `scale(${m?.zoom || 1})`, transformOrigin: `${brollFocusOf(m).fx * 100}% ${brollFocusOf(m).fy * 100}%`,
+    transform: `scale(${((m?.zoom || 1) * (!m?.myMediaId && m?.candidates?.[m.pick]?.drift ? stillDrift(cur, m.start, m.end) : 1)).toFixed(4)})`, transformOrigin: `${brollFocusOf(m).fx * 100}% ${brollFocusOf(m).fy * 100}%`,
     filter: videoFilterFx,
   });
 
