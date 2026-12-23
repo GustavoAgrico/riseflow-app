@@ -43,7 +43,8 @@ import { explainerPlan, MOTION_STYLES, MIX_STYLE } from '../../../shared/motionE
 import { explainerLayers } from './motionRender.js';
 import { vslPlan, vslProofMedia, brollOutsideVsl } from '../../../shared/vslPlan.js';
 import { designPlan } from '../../../shared/designMotion.js';
-import { podcastPlan, applyEmphasis } from '../../../shared/podcastCut.js';
+import { podcastPlan, applyEmphasis, PODCAST_STYLES } from '../../../shared/podcastCut.js';
+import { stackOutside } from '../../../shared/podcastStack.js';
 import { creatorPlan } from '../../../shared/creatorMotion.js';
 import { SOUNDTRACK_STYLES, soundtrackPlan, renderSoundtrack, wavBytes } from '../../../shared/soundtrack.js';
 import { isFreeMusicChoice, musicCredit, musicHitSfx } from '../../../shared/freeMusic.js';
@@ -51,7 +52,7 @@ import { momentText } from './brollVision.js';
 import { applyVslCamera } from './vsl.js';
 import { averageSubjectCenter } from './reframe.js';
 import { cleanTextLayers } from '../../../shared/textLayers.js';
-import { CAPTION_FONTS } from '../../../shared/captionStyle.js';
+import { CAPTION_FONTS, splitHidden } from '../../../shared/captionStyle.js';
 import { transitionVf, motionTransitionVf, cutJoins } from './transitions.js';
 import { applyVideoFx } from './videofx.js';
 import { burnTexts, textsVf } from './texts.js';
@@ -234,7 +235,7 @@ function buildPlan(mode, options) {
  */
 export function visibleCaptions(transcript) {
   const segments = [];
-  for (const seg of transcript?.segments || []) {
+  for (const seg of splitHidden(transcript?.segments)) {
     const src = seg.words?.length ? seg.words : null;
     if (!src) { segments.push(seg); continue; }
     const shown = src.filter((w) => !w.hidden);
@@ -780,12 +781,22 @@ export async function runPipeline(job, onUpdate = () => {}) {
       // gráficos na palavra, transições e sons do estilo — camadas normais do editor
       const sameFrame = Math.abs((meta.width || W) / (meta.height || H) - W / H) < 0.02;
       const s = sameFrame ? await averageSubjectCenter(input).catch(() => null) : null;
-      const pc = podcastPlan({ segments: transcript.segments, dur: meta.duration, style: options.podcastStyle, aspect: W / H, face: s?.face || null, available: new Set(Object.keys(SFX_LIBRARY)), cta: options.podcastCta });
+      // quem fala (pela voz): cor da legenda por pessoa e cartões de nome (estilos de entrevista)
+      let turns = Array.isArray(options.podcastTurns) ? options.podcastTurns : [];
+      if (!turns.length && PODCAST_STYLES[options.podcastStyle]?.hook) turns = (await (await import('./speakers.js')).detectSpeakers(input, transcript.segments, work)).turns;
+      const pc = podcastPlan({ segments: transcript.segments, dur: meta.duration, style: options.podcastStyle, aspect: W / H, face: s?.face || null, available: new Set(Object.keys(SFX_LIBRARY)), cta: options.podcastCta, turns, names: options.podcastNames, hook: options.podcastHook });
       if (pc.keys.length && !(Array.isArray(options.transformKeys) && options.transformKeys.length)) options.transformKeys = pc.keys;
       if (pc.fx.length) options.fxMoments = [...(options.fxMoments || []), ...pc.fx];
-      if (pc.layers.length) options.textLayers = cleanTextLayers([...(options.textLayers || []), ...pc.layers], Object.keys(CAPTION_FONTS), 400);
+      if (pc.layers.length) options.textLayers = cleanTextLayers([...(options.textLayers || []), ...pc.layers], Object.keys(CAPTION_FONTS), 900);
       if (pc.sfx.length) options.sfxMoments = [...(options.sfxMoments || []), ...pc.sfx];
       transcript = { ...transcript, segments: applyEmphasis(transcript.segments, pc.emphasis) };
+      const pcEls = pc.elements.map((e) => ({ ...e, file: elementFile(e.element) })).filter((e) => e.file);
+      if (pcEls.length) options.userMedia = [...(options.userMedia || []), ...pcEls];
+      if (pc.hide.length) {
+        // a frase está na legenda empilhada: a legenda normal some ali (volta embaixo do B-roll)
+        const hid = (w) => pc.hide.some((h) => (w.start + w.end) / 2 >= h.start && (w.start + w.end) / 2 <= h.end);
+        transcript = { ...transcript, segments: transcript.segments.map((sg) => (sg.words?.length ? { ...sg, words: sg.words.map((w) => (!w.hidden && hid(w) ? { ...w, hidden: true, khid: true } : w)) } : sg)) };
+      }
       soundHits.push(...pc.hits);
       report.podcast = pc.report;
       log.info(`corte de podcast (${pc.style}): ${pc.shots.length} planos, gancho ${pc.report.hook}, arco ${pc.report.arc}, fim ${pc.report.ending}${pc.report.graphics.length ? `, gráficos: ${pc.report.graphics.join(', ')}` : ''}`);
@@ -1069,6 +1080,16 @@ export async function runPipeline(job, onUpdate = () => {}) {
     input = r.output;
     // só na tela dividida: a legenda centraliza na linha entre as duas metades
     brollWindows = r.layout && r.layout !== 'fullscreen' ? (r.items || []).map((it) => ({ start: it.start, end: it.end })) : [];
+    // Corte de podcast (entrevista): com a imagem cobrindo o vídeo, a legenda empilhada dá lugar à
+    // legenda pequena embaixo, como nas referências
+    if (r.items?.length && Array.isArray(options.textLayers) && !brollWindows.length) {
+      const so = stackOutside(options.textLayers, r.items.map((it) => ({ start: Number(it.start), end: Number(it.end) })));
+      if (so.freed.length) {
+        options.textLayers = so.layers;
+        const back = (w) => w.khid && so.freed.some((g) => (w.start + w.end) / 2 >= g.start - 0.05 && (w.start + w.end) / 2 <= g.end + 0.05);
+        transcript = { ...transcript, segments: transcript.segments.map((sg) => (sg.words?.length ? { ...sg, words: sg.words.map((w) => (back(w) ? { ...w, hidden: false } : w)) } : sg)) };
+      }
+    }
     // Tempos do B-roll de volta na timeline ORIGINAL (para o simulador da página inicial).
     const toOrig = (t) => (cutKeep ? unmapTime(t, cutKeep) : t);
     report.broll = {
@@ -1103,7 +1124,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
   // 5z. Efeitos de vídeo nos momentos (P&B, retrô, desfoque…) — no vídeo e no B-roll,
   // ANTES das mídias por cima (logo, PiP), das legendas e dos textos: nenhum deles é
   // pintado nem desfocado (como os efeitos do CapCut, que valem para o que está embaixo).
-  if (has('vfx')) {
+  if (has('vfx') && options.fxMoments?.length) {
     const st = enter('vfx');
     const r = await applyVideoFx(input, work, meta, options.fxMoments, st.onProgress);
     if (r.applied) input = r.output;

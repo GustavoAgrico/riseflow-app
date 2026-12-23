@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.149.1)
+# Avaliação de motion e interações do editor (v1.113 → v1.150)
 
 ## O que o editor já tinha
 
@@ -143,6 +143,22 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   travava o FFmpeg em ~1 de cada 6 renders e segurou a publicação. Agora a camada e a máscara
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
+
+## Corte de podcast: as 6 entrevistas (v1.150) — `docs/ANALISE-PODCAST-REF.md`
+
+- 3 estilos novos no **🎙️ Corte de podcast** (assistente e editor): **Entrevista cinematográfica**,
+  **Relato íntimo** e **Explicação em etapas**. Agora são 8.
+- **Legenda empilhada**: a frase acumula em escada no ritmo da fala; cada linha é um texto editável na
+  timeline. A legenda normal some ali e volta, pequena, embaixo de B-roll, gancho e cartão.
+- **Cor por quem fala**, achada pela voz (95–96% do tempo certo nas referências), com botão para trocar
+  apresentador ⇄ convidado.
+- **Gancho em caixa** (escrito por você ou a frase mais forte), **cartão de nome** em neon com a função
+  datilografada e a câmera abrindo espaço, **data** na tela, **painel de etapas** com os números ditos,
+  sombra embaixo e **reação de quem ouve** no vídeo aberto com duas pessoas.
+- **Correções junto:** a edição automática quebrava nos estilos sem transição (Autoridade 3D, Conselho
+  íntimo, Documentário); a legenda juntava palavras de antes e depois de um trecho oculto e ficava na
+  tela por cima da cena (`splitHidden`, prévia e render).
+- Testes: `server/test/podcastStack.test.js` (11).
 
 ## Correção (v1.149.1): timeline tremendo no zoom
 

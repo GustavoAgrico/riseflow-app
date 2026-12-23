@@ -5,7 +5,7 @@ import { PrimaryButton, GhostButton } from './ui.jsx';
 import Icon from './Icon.jsx';
 import Processing from './Processing.jsx';
 import { pickExportTarget, setPendingExport } from '../exportTarget.js';
-import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl, voiceStudioApi, generateVoiceApi, processMediaApi, musicBeatsApi } from '../api.js';
+import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, speakersApi, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl, voiceStudioApi, generateVoiceApi, processMediaApi, musicBeatsApi } from '../api.js';
 import { MASK_SHAPES, cleanMask, maskGrid, cleanSpeed, SPEED_PRESETS } from '../../../shared/layerMask.js';
 import { reuseData, fitReuse, REUSE_KEYS } from '../../../shared/projectReuse.js';
 import CostLine, { openPlans } from './CostLine.jsx';
@@ -35,6 +35,8 @@ import { MUSIC_MOODS, musicHitSfx } from '../../../shared/freeMusic.js';
 import { creatorPlan } from '../../../shared/creatorMotion.js';
 import { designPlan } from '../../../shared/designMotion.js';
 import { podcastPlan, applyEmphasis, PODCAST_STYLES } from '../../../shared/podcastCut.js';
+import { cleanNames } from '../../../shared/podcastStack.js';
+import PodcastPeople from './PodcastPeople.jsx';
 import { gridBeats, snapItems } from '../../../shared/beatSync.js';
 import { VSL_THEMES, VSL_CARD, VSL_SPLIT_SCALE, VSL_SWITCH, vslPlan, vslEditorParts, vslProofMedia, vslSplitPoses, nudgeVslSplit, restyleVslMedia, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
 import { explainerPlan, drawExplainer, EXPLAINER_FONT_FILES, MOTION_STYLES, MIX_STYLE } from '../../../shared/motionEngine.js';
@@ -6304,6 +6306,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   // Corte de podcast: estilo (referências) e a chamada da tela final
   const [pcStyle, setPcStyle] = useState(() => (PODCAST_STYLES[options?.podcastStyle] ? options.podcastStyle : 'dinamico'));
   const [pcCta, setPcCta] = useState(() => String(options?.podcastCta || '').slice(0, 60));
+  // entrevista: gancho escrito, nome/função de cada pessoa e quem fala (pela voz)
+  const [pcHook, setPcHook] = useState(() => String(options?.podcastHook || '').slice(0, 80));
+  const [pcNames, setPcNames] = useState(() => cleanNames(options?.podcastNames));
+  const [pcTurns, setPcTurns] = useState(null); // { people, turns } | null = ainda não perguntou
+  const [pcSwap, setPcSwap] = useState(false); // apresentador ⇄ convidado
   const [kinSfx, setKinSfx] = useState(true);
   // fundos próprios das cenas (mídias da biblioteca): { ref, kind, ar, light, name }
   const [kinBgs, setKinBgs] = useState([]);
@@ -6416,13 +6423,28 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   /** Motion tipográfico: cenas de tipografia cinética nos momentos da fala (com os sons). */
   // a ênfase que o Corte de podcast pôs nas palavras sai (a sua fica)
   const dropPcEm = (segs) => segs.map((sg) => (sg.words.some((w) => w.pcEm) ? { ...sg, words: sg.words.map((w) => { if (!w.pcEm) return w; const { emColor, emBig, pcEm, ...rest } = w; return rest; }) } : sg));
-  function placePodcast() {
+  async function placePodcast({ swap = pcSwap } = {}) {
+    const st = PODCAST_STYLES[pcStyle];
+    let turns = [];
+    if (st.hook) {
+      let sp = pcTurns;
+      if (!sp && sourceId) {
+        setKinBusy(true);
+        sayAuto('Ouvindo as vozes para saber quem fala em cada trecho…');
+        try { sp = await speakersApi(sourceId, smartSegments()); setPcTurns(sp); } catch { sp = null; } finally { setKinBusy(false); }
+      }
+      turns = (sp?.turns || []).map((t) => (!swap ? t : { ...t, who: t.who === 'host' ? 'guest' : t.who === 'guest' ? 'host' : t.who }));
+    }
+    // onde outra imagem cobre o vídeo, a legenda empilhada dá lugar à pequena
+    const covers = [...media.filter((m) => m.kind !== 'audio' && !m.under && !m.kinetic && (m.mode || 'cover') === 'cover').map((m) => ({ start: m.start, end: m.start + m.duration })),
+      ...(brollOn !== false ? (brollReview?.moments || []) : []).filter((m) => !m.removed).map((m) => ({ start: Number(m.start), end: Number(m.end) }))].filter((c) => c.end > c.start);
     const aspect = (FMT_WH[aspectSel]?.[0] || vdim?.w || 1080) / (FMT_WH[aspectSel]?.[1] || vdim?.h || 1920);
     const keep = textLayers.filter((l) => !l.smart);
-    const pc = podcastPlan({ segments: smartSegments(), dur, style: pcStyle, aspect, face: vslFace, available: sfxAvailable(), cta: pcCta });
+    const pc = podcastPlan({ segments: smartSegments(), dur, style: pcStyle, aspect, face: vslFace, available: sfxAvailable(), cta: pcCta, turns, names: pcNames, hook: pcHook, covers });
     const now = Date.now();
     // legenda do estilo (dá para trocar depois na aba Legenda)
-    setCapField({ captionTemplate: pc.caption.captionTemplate, captionColor: pc.caption.captionColor || 'white', captionFont: pc.caption.captionFont || 'auto', captionPosition: pc.caption.captionPosition || 'auto' });
+    setCapField({ captionTemplate: pc.caption.captionTemplate, captionColor: pc.caption.captionColor || 'white', captionFont: pc.caption.captionFont || 'auto', captionPosition: pc.caption.captionPosition || 'auto',
+      ...(st.hook || cap.captionScale === 0.6 ? { captionScale: pc.caption.captionScale || 1, captionLines: pc.caption.captionLines || 2, captionMaxChars: pc.caption.captionMaxChars || 0 } : {}) });
     setTransformKeys((ks) => {
       const own = ks.filter((k) => !k.cri);
       if (own.length) return own;
@@ -6430,20 +6452,31 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     });
     setFxMoments((l) => [...l.filter((f) => !f.cri), ...pc.fx.map((f, i) => ({ key: `f${now}_p${i}`, ...f, cri: true }))].sort((a, b) => a.start - b.start));
     setTextLayers([...keep, ...pc.layers.map((l, i) => ({ key: `t${now}_${i}`, ...l, smart: true }))]);
-    setMedia((prev) => prev.filter((m) => !m.kinetic));
+    // sombra de baixo e fundo do painel de etapas (camadas de imagem, embaixo dos textos)
+    setMedia((prev) => {
+      const rest = prev.filter((m) => !m.kinetic);
+      const top = rest.reduce((a, m) => Math.max(a, Number(m.layer) || 0), 0) + 1;
+      return [...rest, ...pc.elements.map((e, i) => ({
+        key: `k${now}_p${i}`, filename: e.element.startsWith('overlays/') ? 'sombra da legenda' : 'fundo do painel', previewUrl: elementUrl(e.element), srcDuration: 600, volume: 0, opacity: 1, blend: 'normal', offset: 0, fadeIn: 0, fadeOut: 0, px: 0.5, py: 0.5,
+        ...e, layer: top + (e.element.startsWith('overlays/') ? 0 : 1), kinetic: true,
+      }))];
+    });
     const keepSfx = sfxMoments.filter((m) => !(m.smart && m.motion));
     const sfx = kinSfx ? pc.sfx.filter((m) => !keepSfx.some((x) => Math.abs(x.t - m.t) < 0.12)).map((m, i) => ({ key: `s${now}_p${i}`, t: m.t, type: m.type, volume: m.volume, smart: true, motion: true, why: m.why })) : [];
     setSfxMoments([...keepSfx, ...sfx].sort((a, b) => a.t - b.t));
-    setSegments((prev) => applyEmphasis(dropPcEm(prev), pc.emphasis));
+    // a legenda normal some onde a frase está na legenda empilhada (e volta ao tirar)
+    const inPile = (w) => pc.hide.some((h) => (w.start + w.end) / 2 >= h.start && (w.start + w.end) / 2 <= h.end);
+    setSegments((prev) => applyEmphasis(dropPcEm(prev), pc.emphasis).map((sg) => ({ ...sg, words: sg.words.map((w) => (w.khid && !inPile(w) ? { ...w, hidden: false, khid: false } : !w.hidden && inPile(w) ? { ...w, hidden: true, khid: true } : w)) })));
+    if (laneHide.txt) setLaneHide((h) => ({ ...h, txt: false }));
     // trilha do estilo, se ainda não há (na abertura, a trilha escolhida no assistente já vem)
     if (pc.soundtrack && !media.some((m) => m.soundtrack) && !(freshRef.current && options?.soundtrack)) makeSoundtrack(pc.soundtrack);
     const r = pc.report;
     const fim = { eco: 'eco da tese', punchline: 'punchline', reacao: 'reação muda', tese: 'tese' }[r.ending];
-    sayAuto(`Corte de podcast "${PODCAST_STYLES[pc.style].label}": ${r.shots} plano(s) de câmera${r.closeups ? ` (${r.closeups} close extremo)` : ''}, gancho de ${r.hook}, arco ${r.arc}, fim com ${fim}${r.graphics.length ? `; gráficos: ${r.graphics.join(', ')}` : ''} — dê play`);
+    sayAuto(`Corte de podcast "${PODCAST_STYLES[pc.style].label}": ${st.hook ? `${r.people > 1 ? `${r.people} pessoas (cor por quem fala)` : 'uma voz'}${r.title ? `, gancho “${r.title}”` : ''}, ` : ''}${r.shots} plano(s) de câmera${r.closeups ? ` (${r.closeups} close extremo)` : ''}, gancho de ${r.hook}, arco ${r.arc}, fim com ${fim}${r.graphics.length ? `; gráficos: ${r.graphics.join(', ')}` : ''} — dê play`);
   }
   function placeKinetic() {
     if (kinTheme === 'premium-ia') { placePremiumIa(); return; }
-    if (kinTheme === 'podcast') { placePodcast(); return; }
+    if (kinTheme === 'podcast') { placePodcast().catch((e) => sayAuto(`Não deu para montar o corte: ${e.message}`)); return; }
     const keep = textLayers.filter((l) => !l.smart);
     if (Object.hasOwn(MOTION_STYLES, kinTheme) || kinTheme === MIX_STYLE) {
       // motion desenhado (explicativo / estratégia): cada cena é uma camada (mesmo desenho na prévia e no render)
@@ -7184,6 +7217,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
             <span style={{ fontSize: 10.5, color: C.faint, fontWeight: 700 }}>Estilo do corte (das suas referências)</span>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{Object.entries(PODCAST_STYLES).map(([id, st]) => chip(pcStyle === id, () => setPcStyle(id), st.label, `pc-${id}`))}</div>
             <span style={{ fontSize: 10.5, color: C.muted, lineHeight: 1.4 }}>{PODCAST_STYLES[pcStyle].hint} Câmeras trocam no fim da frase, a legenda ganha cor pelo sentido e os gráficos entram na palavra.</span>
+            {PODCAST_STYLES[pcStyle].hook && <PodcastPeople hook={pcHook} onHook={setPcHook} names={pcNames} onNames={setPcNames} people={pcTurns?.people}
+              swapped={pcSwap} onSwap={pcTurns?.people > 1 ? () => { setPcSwap(!pcSwap); placePodcast({ swap: !pcSwap }).catch(() => {}); } : null} />}
             <input data-podcast-cta value={pcCta} maxLength={60} onChange={(e) => setPcCta(e.target.value)} placeholder="Chamada na tela final (opcional)"
               style={{ height: 28, padding: '0 8px', borderRadius: 7, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.04)', color: C.text, fontSize: 11.5, fontFamily: 'inherit' }} />
           </div>
@@ -7230,7 +7265,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         <button type="button" data-kinetic-apply onClick={placeKinetic} disabled={kinBusy} style={{ ...miniBtn(true, kinBusy) }}>{kinBusy ? 'O Claude está criando…' : kinTheme === 'podcast' ? (kineticN || pcOn ? 'Refazer o corte de podcast' : 'Aplicar o corte de podcast') : kineticN ? 'Refazer o motion' : 'Criar motion'}</button>
-        {(kineticN > 0 || pcOn) && <button type="button" data-kinetic-clear onClick={clearKinetic} style={{ ...miniBtn(false, false) }}>{kineticN > 0 ? `Tirar (${kineticN} ${kineticN === 1 ? 'cena' : 'cenas'})` : 'Tirar o corte de podcast'}</button>}
+        {(kineticN > 0 || pcOn) && <button type="button" data-kinetic-clear onClick={clearKinetic} style={{ ...miniBtn(false, false) }}>{textLayers.some((l) => l.smart && l.pc) || !kineticN ? 'Tirar o corte de podcast' : `Tirar (${kineticN} ${kineticN === 1 ? 'cena' : 'cenas'})`}</button>}
       </div>
       {autoNote && <span style={{ fontSize: 11.5, color: C.text }}>{autoNote}</span>}
       {media.filter((m) => m.motionScene && m.motionScene.style !== 'prompt').map((m) => (

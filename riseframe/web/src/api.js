@@ -682,6 +682,17 @@ export async function getSubject(id) {
   // sem rosto: { unavailable: 'python' | 'opencv' | 'sem-rosto' | 'erro' }
   return d && d.unavailable ? { unavailable: String(d.unavailable) } : null;
 }
+/** Quem fala em cada trecho, pela voz: { people, turns: [{ start, end, who }] } (espera o cálculo). */
+export async function speakersApi(id, segments, { tries = 30 } = {}) {
+  const body = JSON.stringify({ segments: segments.map((s) => ({ words: (s.words || []).filter((w) => !w.removed).map((w) => ({ word: w.word, start: w.start, end: w.end })) })) });
+  for (let i = 0; i < tries; i += 1) {
+    const r = await fetch(`${BASE}/jobs/${id}/speakers`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+    if (!d.pending) return d;
+  }
+  throw new Error('a separação das vozes demorou demais');
+}
 /** Cópia do vídeo para editar (quadro-chave a cada 0,5 s: a prévia não trava nos cortes). */
 export const editSourceUrl = (id) => `${BASE}/jobs/${id}/edit-source`;
 export async function editSourceStatus(id) {

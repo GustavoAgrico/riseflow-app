@@ -239,3 +239,33 @@ export function safeCaptionBox({ w, h, kind, marginV, safe = true }) {
   // centralizada, mas sem invadir a coluna de botões (largura simétrica)
   return { marginV: m, widthFrac: 1 - 2 * SAFE_ZONE.right };
 }
+
+/**
+ * Frase com um trecho de legenda oculta no meio (a fala está numa cena de motion ou na legenda
+ * empilhada) vira duas: sem isso, a legenda juntava o começo e o fim e ficava na tela por cima da
+ * cena. Um trecho curtinho (< 0,6 s) não separa. Usada na prévia e no render. Puro.
+ */
+export function splitHidden(segments) {
+  const out = [];
+  for (const seg of segments || []) {
+    const ws = seg.words;
+    if (!ws?.length || !ws.some((w) => w.hidden)) { out.push(seg); continue; }
+    const parts = [];
+    let cur = null;
+    for (const w of ws) {
+      if (w.hidden) { if (cur) cur.open = false; continue; }
+      const last = cur?.words[cur.words.length - 1];
+      if (!cur || (cur.open === false && w.start - last.end >= 0.6)) { cur = { words: [] }; parts.push(cur); }
+      cur.open = true;
+      cur.words.push(w);
+    }
+    const tailHidden = ws[ws.length - 1].hidden;
+    parts.forEach((p, i) => {
+      const a = p.words[0];
+      const b = p.words[p.words.length - 1];
+      const lastPart = i === parts.length - 1 && !tailHidden;
+      out.push({ ...seg, start: i || ws[0].hidden ? a.start : seg.start, end: lastPart ? seg.end : b.end, text: p.words.map((w) => w.word).join(' '), words: p.words });
+    });
+  }
+  return out;
+}

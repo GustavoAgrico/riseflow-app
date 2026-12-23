@@ -12,8 +12,12 @@
 // Tudo vira camadas normais do editor (legenda, quadros-chave do vídeo, efeitos, textos, sons):
 // editável e igual na prévia e no render. Puro.
 import { pickKeyword } from './captionKeyword.js';
+import {
+  PC_COLORS, whoAt, stackBlocks, stackLayers, autoHook, hookLayers, cleanNames, nameSlots, nameLayers, nameCamera, stampsOf, stampLayers, stepsOf, stepsLayers, stepsWindows,
+} from './podcastStack.js';
+import { sceneBackground } from './kinetic.js';
 
-/** Os 5 estilos (um por referência). */
+/** Os estilos (5 da v1.141 + 3 da v1.150, tirados das 11 referências). */
 export const PODCAST_STYLES = {
   dinamico: {
     label: 'Dinâmico premium', hint: 'Preto e vermelho, algo novo na tela a cada 2 s, gráficos e efeitos em todas as entradas.',
@@ -40,7 +44,28 @@ export const PODCAST_STYLES = {
     caption: { captionTemplate: 'elegant', captionFont: 'garamond', captionColor: 'white' }, colors: { pos: null, neg: null, alert: null, kw: null, asker: 'gold' },
     shot: 0, close: 1, extreme: 1, push: 0, transition: '', soundtrack: '', sfx: 'nenhum', graphics: false,
   },
+  // ── v1.150: as 6 referências de entrevista (docs/ANALISE-PODCAST-REF.md) ──
+  entrevista: {
+    label: 'Entrevista cinematográfica', hint: 'A frase se empilha em escada no ritmo da fala, cor por quem fala, gancho em caixa e nome em neon.',
+    caption: { captionTemplate: 'clean', captionFont: 'inter', captionColor: 'white', captionPosition: 'bottom', captionScale: 0.6 }, colors: { pos: 'green', neg: 'red', alert: 'red', kw: null },
+    shot: 1.9, close: 1.12, extreme: 1.24, push: 0, transition: 'blursoft', soundtrack: 'pulso', sfx: 'medio', graphics: false,
+    stack: 'mix', hook: 'dark', shade: true, stamps: true, reactions: true,
+  },
+  relato: {
+    label: 'Relato íntimo', hint: 'Fundo escuro, minúsculas em escada que saem do desfoque devagar, vermelho só na dor e o plano que segura.',
+    caption: { captionTemplate: 'clean', captionFont: 'inter', captionColor: 'white', captionPosition: 'bottom', captionScale: 0.6 }, colors: { pos: null, neg: 'red', alert: 'red', kw: null },
+    shot: 4, close: 1.1, extreme: 1.22, push: 1.06, transition: '', soundtrack: 'lofi', sfx: 'pouco', graphics: false,
+    stack: 'calm', hook: 'dark', shade: true, stamps: true, reactions: true,
+  },
+  etapas: {
+    label: 'Explicação em etapas', hint: 'Título em caixa branca, legenda de 2 palavras no centro e painel com os números que se acendem um a um.',
+    caption: { captionTemplate: 'clean', captionFont: 'inter', captionColor: 'white', captionScale: 0.85, captionLines: 1, captionMaxChars: 14 }, colors: { pos: null, neg: null, alert: null, kw: null },
+    shot: 5.5, close: 1.08, extreme: 1.16, push: 0, transition: 'goldlight', soundtrack: 'tech', sfx: 'medio', graphics: false,
+    hook: 'light', steps: true, plain: true,
+  },
 };
+/** Sombra de baixo (degradê preto) que segura a legenda nas referências. */
+export const PC_SHADE = 'overlays/sombra-baixo';
 export const PODCAST_STYLE_IDS = Object.keys(PODCAST_STYLES);
 export const cleanPodcastStyle = (v) => (Object.hasOwn(PODCAST_STYLES, v) ? v : 'dinamico');
 
@@ -359,7 +384,7 @@ export function graphicsPlan(sents, dur, st, { aspect = 9 / 16, snd }) {
  * (opcional). Puro.
  * @returns {{ style, caption, emphasis, keys, fx, layers, sfx, soundtrack, scenes:[], hits:number[], report }}
  */
-export function podcastPlan({ segments, dur, style, aspect = 9 / 16, face = null, available = null, cta = '' } = {}) {
+export function podcastPlan({ segments, dur, style, aspect = 9 / 16, face = null, available = null, cta = '', turns = [], names = null, hook = '', covers = [] } = {}) {
   const id = cleanPodcastStyle(style);
   const st = PODCAST_STYLES[id];
   const D = Number(dur) || 0;
@@ -368,9 +393,29 @@ export function podcastPlan({ segments, dur, style, aspect = 9 / 16, face = null
   const has = (t) => !available || available.has(t);
   const snd = (t, type, volume, why) => { if (st.sfx !== 'nenhum' && type && has(type) && !sfx.some((x) => Math.abs(x.t - t) < 0.25)) sfx.push({ t: r3(Math.max(0, t)), type, volume: r3(volume), why }); };
   const shots = shotPlan(sentencesOf(segments, { clauses: true, maxLen: st.shot * 2 }), D, st);
-  const keys = cameraKeys(shots, st, face);
-  const emphasis = emphasisPlan(sents, st);
+  let keys = cameraKeys(shots, st, face);
+  let emphasis = st.plain ? [] : emphasisPlan(sents, st);
   const layers = st.graphics ? graphicsPlan(sents, D, st, { aspect, snd }) : [];
+  const elements = [];
+  const hide = []; // onde a legenda normal some (a frase está na legenda empilhada)
+  let extra = null;
+  if (st.hook) {
+    extra = interviewLayers({ sents, D, st, aspect, face, turns, names, hook, covers, snd, shots, keys, layers });
+    keys = extra.keys;
+    hide.push(...extra.hide);
+    elements.push(...extra.elements);
+    // cor por quem fala na legenda pequena (B-roll, gancho, cartão) e nas etapas
+    if (turns.length) {
+      const byWho = sents.flatMap((s) => s.words).map((w) => ({ t: r3(w.start), who: whoAt(turns, (w.start + w.end) / 2) })).filter((x) => x.who !== 'guest').map((x) => ({ t: x.t, emColor: x.who === 'host' ? 'yellow' : 'green' }));
+      const own = new Set(byWho.map((e) => e.t));
+      emphasis = [...byWho, ...emphasis.filter((e) => !own.has(e.t)).map(({ emBig, ...e }) => e)].filter((e) => e.emColor);
+    } else emphasis = emphasis.map(({ emBig, ...e }) => e).filter((e) => e.emColor);
+    if (st.shade) {
+      // a imagem é 9:16: cobre a largura e encosta embaixo em qualquer formato
+      const h = (aspect * 16) / 9;
+      elements.push({ kind: 'image', mode: 'pip', element: PC_SHADE, cx: 0.5, cy: r4(1 - h / 2), scale: 1, start: 0, duration: r3(D), animIn: 'none', animOut: 'none', layer: 12, opacity: 1 });
+    }
+  }
   // transições do estilo nas trocas de plano (efeito curtinho sobre o corte)
   const fx = [];
   if (st.transition) {
@@ -407,12 +452,64 @@ export function podcastPlan({ segments, dur, style, aspect = 9 / 16, face = null
     ending: endingOf(sents, D),
     shots: shots.length,
     closeups: shots.filter((s) => s.framing === 'extremo').length,
-    graphics: [...new Set(layers.map((l) => l.pc).filter(Boolean))],
+    graphics: [...new Set(layers.map((l) => l.pc).filter((x) => x && x !== 'pilha'))],
+    ...(extra ? extra.report : {}),
     cuts: shots.map((sh) => ({ t: sh.start, framing: sh.framing })),
   };
   return {
     style: id, caption: { ...st.caption }, emphasis, keys, fx, layers, sfx, shots,
-    soundtrack: st.soundtrack, scenes: [], elements: [], hits: shots.slice(1).map((s) => s.start), report,
+    soundtrack: st.soundtrack, scenes: [], elements, hide, hits: shots.slice(1).map((s) => s.start), report,
+  };
+}
+
+/** Gancho, cartões de nome, carimbo, painel de etapas e legenda empilhada (estilos v1.150). Puro. */
+function interviewLayers({ sents, D, st, aspect, face, turns, names, hook, covers, snd, shots, keys, layers }) {
+  const hide = [];
+  const skip = [];
+  const title = String(hook || '').trim() || autoHook(sents);
+  // a caixa sai no fim de uma frase (perto dos 2,4 s das referências; 5 s na caixa branca)
+  const hookLen = Math.min(st.hook === 'light' ? 5 : 2.4, D * 0.35);
+  const edge = sents.slice(1).map((s) => s.start - 0.06).filter((t) => t >= hookLen * 0.65 && t <= hookLen * 1.35).sort((a, b) => Math.abs(a - hookLen) - Math.abs(b - hookLen))[0];
+  const hookEnd = title && D > 5 ? r3(edge ?? hookLen) : 0;
+  if (hookEnd) {
+    layers.push(...hookLayers(title, { aspect, end: hookEnd, light: st.hook === 'light', y: 0.62 }));
+    skip.push({ start: 0, end: hookEnd });
+  }
+  // cartões de nome, com a câmera abrindo espaço (a pessoa vai para o lado mais perto dela)
+  const slots = nameSlots(names, turns, sents, { after: hookEnd || 0.8, dur: D });
+  const side = (face?.x ?? 0.5) >= 0.45 ? 'left' : 'right';
+  let cam = keys;
+  for (const slot of slots) {
+    layers.push(...nameLayers(slot, { aspect, side, face }));
+    skip.push({ start: slot.start - 0.05, end: slot.end });
+    snd(slot.start + 0.1, 'swoosh', 0.35, 'cartão de nome');
+    if (slot.role) snd(slot.start + 0.6, 'typing', 0.25, 'função datilografada');
+    const at = [...cam].reverse().find((k) => k.t <= slot.end + 0.01);
+    const back = at ? { scale: at.scale, x: at.x, y: at.y } : { scale: 1, x: 0, y: 0 };
+    cam = [...cam.filter((k) => k.t < slot.start - 0.05 || k.t > slot.end + 0.05), ...nameCamera(slot, back, { face, side })].sort((a, b) => a.t - b.t);
+    if (cam[0].t > 0) cam = [{ t: 0, scale: back.scale, x: back.x, y: back.y, rot: 0, hold: true }, ...cam];
+  }
+  const stamps = st.stamps ? stampsOf(sents, { skip, dur: D }) : [];
+  for (const s of stamps) { layers.push(...stampLayers(s)); snd(s.start, 'typing', 0.22, 'data na tela'); }
+  const steps = st.steps ? stepsOf(sents, { skip, dur: D }) : [];
+  const elements = stepsWindows(steps).map((w) => ({ ...sceneBackground('escuro', w.start, w.end, aspect), animDur: 0.15, layer: 13 }));
+  if (steps.length) {
+    layers.push(...stepsLayers(steps, title, { aspect }));
+    steps.forEach((s, i) => snd(s.start, i ? 'pop' : 'swoosh', 0.35, 'etapa na tela'));
+  }
+  let blocks = [];
+  if (st.stack) {
+    blocks = stackBlocks(sents, { turns, skip: [...skip, ...(covers || [])], dur: D });
+    // legenda logo abaixo do queixo
+    const top = face?.h ? clampN((face.y ?? 0.4) + face.h * 0.55 + 0.04, 0.55, 0.64) : 0.585;
+    blocks.forEach((b, i) => {
+      layers.push(...stackLayers({ ...b, id: `pcb-${i}` }, { aspect, n: i, calm: st.stack === 'calm', top, color: PC_COLORS[b.who] || '#FFFFFF' }));
+      hide.push({ start: r3(b.words[0].start - 0.01), end: r3(b.words[b.words.length - 1].end + 0.01) });
+    });
+  }
+  return {
+    keys: cam, hide, elements,
+    report: { title, people: turns.length ? new Set(turns.map((t) => t.who)).size : 1, names: slots.map((s) => s.name), blocks: blocks.length, stamps: stamps.map((s) => s.text), steps: steps.map((s) => s.label) },
   };
 }
 
@@ -444,6 +541,10 @@ export function podcastDefaults(opts, raw = {}) {
   if (c.captionFont && (!raw.captionFont || raw.captionFont === 'auto')) out.captionFont = c.captionFont;
   if (c.captionPosition && (!raw.captionPosition || raw.captionPosition === 'auto')) out.captionPosition = c.captionPosition;
   if (c.captionColor && (!raw.captionColor || raw.captionColor === 'white')) out.captionColor = c.captionColor;
+  if (c.captionScale && (!raw.captionScale || Number(raw.captionScale) === 1)) out.captionScale = c.captionScale;
+  if (c.captionLines && (!raw.captionLines || Number(raw.captionLines) === 2)) out.captionLines = c.captionLines;
+  if (c.captionMaxChars && !Number(raw.captionMaxChars)) out.captionMaxChars = c.captionMaxChars;
+  out.podcastNames = cleanNames(opts.podcastNames);
   if (raw.soundtrack === undefined && st.soundtrack) out.soundtrack = st.soundtrack;
   return out;
 }

@@ -28,6 +28,7 @@ import { markFillers } from '../pipeline/cleanup.js';
 import { preciseRemovals, audioAnalysis, detectNoises } from '../pipeline/cutRefine.js';
 import { CLIP_GOALS } from '../pipeline/clipSelect.js';
 import { podcastDefaults, cleanPodcastStyle } from '../../../shared/podcastCut.js';
+import { cleanNames } from '../../../shared/podcastStack.js';
 import { musicBeats } from '../pipeline/beats.js';
 import { sanitizeHeadline, sanitizeCover, makeCover } from '../pipeline/headline.js';
 import { outputTarget, cleanFitRanges } from '../pipeline/render.js';
@@ -683,6 +684,8 @@ export function parseOptions(raw) {
     // Corte de podcast: estilo (dinamico | autoridade | ensinamento | conselho | documentario) e a
     // chamada da tela final (opcional)
     podcastStyle: cleanPodcastStyle(o.podcastStyle),
+    podcastHook: typeof o.podcastHook === 'string' ? o.podcastHook.replace(/[\r\n]+/g, ' ').trim().slice(0, 80) : '',
+    podcastNames: cleanNames(o.podcastNames),
     podcastCta: typeof o.podcastCta === 'string' ? o.podcastCta.replace(/[\r\n]+/g, ' ').trim().slice(0, 60) : '',
     // trilha sonora original gerada para o vídeo (shared/soundtrack.js); '' = sem trilha
     // ('livre:<clima>' = música de verdade do acervo livre, Openverse)
@@ -789,7 +792,7 @@ export function parseOptions(raw) {
     transformKeys: cleanKeys(o.transformKeys),
     // Efeitos de vídeo nos momentos e textos livres (tempo original).
     fxMoments: cleanFxMoments(o.fxMoments),
-    textLayers: cleanTextLayers(o.textLayers, Object.keys(CAPTION_FONTS), 400),
+    textLayers: cleanTextLayers(o.textLayers, Object.keys(CAPTION_FONTS), 900),
     // Legendas adicionadas à mão na timeline (tempo original), no estilo das automáticas.
     extraCaptions: cleanExtraCaptions(o.extraCaptions),
     // ── Restaurados (tinham sumido numa atualização e o servidor descartava: cortes da
@@ -2399,6 +2402,27 @@ jobsRouter.get('/jobs/:id/edit-source', (req, res) => {
   const ext = path.extname(job.inputPath).toLowerCase();
   res.type(MIME_BY_EXT[ext] || 'application/octet-stream');
   res.sendFile(path.resolve(job.inputPath));
+});
+
+// POST /api/jobs/:id/speakers { segments } → { people, turns } (quem fala, pela voz) ou { pending: true }
+// enquanto calcula (o editor pergunta de novo): cor da legenda por pessoa no Corte de podcast.
+const speakerCache = new Map();
+jobsRouter.post('/jobs/:id/speakers', requireAuth, async (req, res) => {
+  const job = queue.get(req.params.id);
+  if (!job || (job.ownerId && job.ownerId !== req.user?.id)) return res.status(404).json({ error: 'job não encontrado' });
+  if (!job.inputPath || !fs.existsSync(job.inputPath)) return res.status(410).json({ error: 'o vídeo de origem expirou' });
+  const segments = (Array.isArray(req.body?.segments) ? req.body.segments.slice(0, 5000) : []).map((s) => ({
+    words: (Array.isArray(s?.words) ? s.words.slice(0, 400) : []).filter((w) => Number.isFinite(Number(w?.start)) && Number.isFinite(Number(w?.end))).map((w) => ({ word: String(w.word || '').slice(0, 60), start: Number(w.start), end: Number(w.end) })),
+  })).filter((s) => s.words.length);
+  if (!segments.length) return res.json({ people: 1, turns: [] });
+  const key = `${job.id}:${crypto.createHash('sha1').update(JSON.stringify(segments)).digest('hex')}`;
+  if (!speakerCache.has(key)) {
+    if (speakerCache.size > 200) speakerCache.delete(speakerCache.keys().next().value);
+    const { detectSpeakers } = await import('../pipeline/speakers.js');
+    speakerCache.set(key, detectSpeakers(job.inputPath, segments).then((r) => { if (r.error) speakerCache.delete(key); return r; }));
+  }
+  const r = await Promise.race([speakerCache.get(key), new Promise((ok) => { setTimeout(() => ok({ pending: true }), 20_000).unref?.(); })]);
+  res.json(r);
 });
 
 // GET /api/jobs/:id/subject → { x, y, h } do rosto no vídeo de origem (ou { unavailable } sem rosto).

@@ -9,10 +9,8 @@ Base da nova habilidade **Corte de podcast** do editor. Fonte: pasta `REFERENCE 
 - medido em **cortes de câmera** (detecção de cena do FFmpeg, cruzada com as frases) e em **som**
   (volume de fala × pausas, picos fora da fala, LUFS).
 
-> **Analisados: 5 de 11.** Os outros 6 passam de 10 MB, o limite de download do conector do
-> Drive: HOW DID A SPY GET INTO NVIDIA, HOW TO MAKE YOUR OWN LUCK, KATT WILLIAMS OPENS UP ABOUT HIS
-> ABUSIVE CHILDHOOD, COULD 5 CHANGE YOUR LIFE, ZELENSKYY OPENS UP ABOUT THE WAR, CAN AMERICA BE
-> FIXED. Entram nesta análise assim que chegarem em arquivos menores (exportar em 720p ou dividir).
+> **Analisados: 11 de 11.** Os 5 primeiros na v1.141; os 6 de entrevista (que o Drive não entregava)
+> chegaram depois e estão em **"As 6 entrevistas (v1.150)"**, no fim.
 
 ## Resumo em números
 
@@ -333,3 +331,70 @@ palavra, vira cena filmável e fica de fora em relato sensível. Testes em
 `server/test/podcastCut.test.js` (contas, os trechos reais das referências e o vídeo final pelos
 pixels). Fica para quando chegarem os 6 vídeos que faltam: cartão com o nome da pessoa (precisa do
 nome), reação do outro participante (precisa de duas câmeras/pessoas no quadro) e contador animado.
+
+---
+
+## As 6 entrevistas (v1.150)
+
+Cinco são da mesma escola de edição (Nvidia, Luck, America, Katt Williams, Zelenskyy). A do desafio
+dos $5 é outra: explicativa.
+
+| Vídeo | Duração | Planos | s/plano | Fala (pal/s) | Apresentador fala | Volume |
+|---|---|---|---|---|---|---|
+| 06 Spy into Nvidia (3 pessoas) | 94 s | 41 | 2,2 | 3,4 | 29% | −20,0 LUFS |
+| 07 Make your own luck | 106 s | 51 | 2,1 | 3,6 | 23% | −16,7 LUFS |
+| 08 Can America be fixed | 92 s | 51 | 1,8 | 4,0 | 20% | −17,5 LUFS |
+| 09 Katt Williams | 100 s | 46 | 2,1 | 3,1 | 22% | −17,4 LUFS |
+| 10 $5 change your life | 97 s | 16 | 6,1 | 3,6 | 15% | −18,4 LUFS |
+| 11 Zelenskyy | 119 s | 28 | 4,1 | 2,5 | 16% | −14,2 LUFS |
+
+128 de 227 cortes (56%) caem a até 0,35 s do fim de uma frase; os outros são entradas de B-roll,
+gráfico ou reação no meio da fala.
+
+### O que se repete (medido quadro a quadro)
+
+1. **Legenda que ACUMULA em escada.** Não troca palavra: cada uma entra no instante da fala (do
+   desfoque ao nítido, ~0,2 s; no Zelenskyy ~0,35 s) e fica até o fim da frase, quando o bloco some
+   inteiro. 3 a 5 linhas quase encostadas, de 57% a 78% da altura. A 1ª linha encosta na esquerda, a
+   última na direita. Palavras de ligação finas; a palavra forte grande, alternando grossa larga,
+   itálica e serifa Garamond. Alterna blocos em MAIÚSCULAS justificadas e em minúsculas em escada; no
+   relato (Zelenskyy) quase só minúsculas.
+2. **Cor = quem fala.** Apresentador sempre amarelo (#FFC64A); convidado branco; com 3 pessoas, cada
+   uma tem a sua. Por cima disso, vermelho na dor/negação ("sickness", "impossible", "war", "death") e
+   verde no bem ("luckier", "help", "economy").
+3. **Duas legendas.** Com a pessoa na tela, a empilhada. Com B-roll, gráfico ou cartão, uma legenda
+   pequena de 2 linhas a ~75%, na cor de quem fala.
+4. **Gancho em caixa** nos primeiros 2,3–2,9 s: 2–3 linhas da mesma largura, a palavra forte
+   colorida, muitas vezes sobre a tela dividida das duas pessoas com uma linha de luz.
+5. **Cartão de nome** na 1ª fala longa: a câmera empurra a pessoa para o lado, o nome acende em neon
+   no espaço vazio (inclinado, em escada) e a função é **datilografada** com cursor.
+6. **Degradê preto** embaixo o tempo todo (de ~42% da altura até quase preto).
+7. **Reação de quem ouve**: ~1 s, calado, a cada 9–20 s.
+8. **B-roll escurecido e dessaturado** (preto e branco no relato); data/lugar em neon datilografado
+   ("KYIV, UKRAINE 24/02/2022").
+9. **Explicativo ($5)**: título em caixa branca por 5 s, legenda de até 2 palavras no centro, clarão
+   de luz na virada e um **painel escuro** que mostra cada número quando é dito (14 TEAMS → $5 → 2
+   HOURS → 3 MINUTES) com as etapas se acendendo embaixo.
+
+### O que entrou no editor
+
+| Referência | Virou |
+|---|---|
+| 06–09 | Estilo **Entrevista cinematográfica** |
+| 11 | Estilo **Relato íntimo** |
+| 10 | Estilo **Explicação em etapas** |
+
+Módulos: `shared/podcastStack.js` (peças), `shared/podcastCut.js` (estilos e plano),
+`server/src/pipeline/speakers.js` + `speaker_embed.py` (quem fala), `withReactions` em `reframe.js`.
+
+**Quem fala, pela voz.** Impressão da voz de cada fala (CAM++ do WeSpeaker, Apache-2.0, 29 MB, baixado
+na 1ª vez e conferido por SHA-256) e agrupamento em 1 a 3 pessoas. O gabarito foi a cor da legenda das
+próprias referências: **95,2%** do tempo na cor certa nos vídeos inteiros e **96,3%** em trechos de 30 s;
+a 2ª voz passou despercebida em 2 de 62 trechos e nenhuma pessoa foi inventada em 6 trechos de uma
+voz só. O apresentador (quem fala menos e pergunta mais) saiu certo nos 6. Uma primeira versão só com
+MFCC, sem o modelo, acertava 56–85% e foi descartada. Sem Python ou sem o modelo, a edição segue com
+uma cor só; dá para trocar apresentador ⇄ convidado no editor.
+
+**Diferenças em relação às referências:** o nome fica na frente da pessoa (lá ele é encaixado no
+cenário); a tela dividida do gancho e as colagens/ilustrações sob medida não são geradas; a reação de
+quem ouve só entra quando o vídeo aberto mostra as duas pessoas.

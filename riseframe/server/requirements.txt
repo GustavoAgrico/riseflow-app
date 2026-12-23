@@ -24,3 +24,6 @@ librosa==0.11.0
 soundfile==0.14.0
 # Essentia (ritmo/BPM mais preciso) só tem roda pronta para Linux x86_64; nos outros, o librosa faz.
 essentia==2.1b6.dev1389; platform_system == "Linux" and platform_machine == "x86_64"
+
+# Quem fala pela voz (Corte de podcast, speaker_embed.py): o faster-whisper já traz; fica explícito.
+onnxruntime>=1.14,<2
