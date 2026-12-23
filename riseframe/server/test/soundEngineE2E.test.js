@@ -61,7 +61,7 @@ function makeVideo(name, dur, every, segs) {
   const voice = segs.map((s) => `between(t,${s.start},${s.end})`).join('+');
   ff([
     '-f', 'lavfi', '-i', `testsrc2=s=320x180:r=15:d=${dur}`, '-f', 'lavfi', '-i', `smptebars=s=320x180:r=15:d=${dur}`,
-    '-f', 'lavfi', '-i', `anoisesrc=c=pink:a=0.25:d=${dur}:r=48000`,
+    '-f', 'lavfi', '-i', `anoisesrc=c=pink:a=0.25:d=${dur}:r=48000:seed=7`,
     '-filter_complex', `${parts.join(';')};${parts.map((_, i) => `[p${i}]`).join('')}concat=n=${n}:v=1[v];[2:a]volume='(${voice})*(0.6+0.4*sin(2*PI*4*t))':eval=frame,lowpass=f=3400,highpass=f=120[a]`,
     '-map', '[v]', '-map', '[a]', '-t', String(dur), '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-b:a', '128k', f(name),
   ]);
@@ -75,11 +75,12 @@ const speechSegs = (dur) => {
 
 const VIDEOS = {};
 before(async () => {
-  // sinais de teste no lugar dos arquivos que a pessoa importaria do Mixkit
-  ff(['-f', 'lavfi', '-i', 'anoisesrc=c=pink:a=0.5:d=1.2:r=48000', '-af', "volume='if(lt(t,0.7),t/0.7,(1.2-t)/0.5)':eval=frame,highpass=f=600", f('whoosh.wav')]);
+  // sinais de teste no lugar dos arquivos que a pessoa importaria do Mixkit. Ruído com semente fixa e pico
+  // nítido: com ruído sorteado e subida lenta, o ponto mais alto mudava ±80 ms por acaso e o teste falhava.
+  ff(['-f', 'lavfi', '-i', 'anoisesrc=c=pink:a=0.5:d=1.2:r=48000:seed=7', '-af', "asetnsamples=n=240,volume='exp(-9*abs(t-0.7))':eval=frame,highpass=f=600", f('whoosh.wav')]);
   ff(['-f', 'lavfi', '-i', 'sine=f=70:d=1.4:r=48000', '-af', "volume='exp(-4*t)':eval=frame,volume=1.6", f('impact.wav')]);
   ff(['-f', 'lavfi', '-i', 'sine=f=880:d=2:r=48000', '-af', "volume='exp(-2.5*t)':eval=frame", f('logo.wav')]);
-  ff(['-f', 'lavfi', '-i', 'anoisesrc=c=brown:a=0.2:d=8:r=48000', f('amb.wav')]);
+  ff(['-f', 'lavfi', '-i', 'anoisesrc=c=brown:a=0.2:d=8:r=48000:seed=7', f('amb.wav')]);
   ff(['-f', 'lavfi', '-i', 'sine=f=55:d=24:r=48000', '-f', 'lavfi', '-i', 'sine=f=220:d=24:r=48000', '-filter_complex', "[0:a]volume='exp(-12*mod(t,0.5))':eval=frame[k];[1:a]volume=0.15[p];[k][p]amix=inputs=2:normalize=0", f('music.wav')]);
   const imp = (file, kind, category, title) => E.ingestAsset(U, { ...ingestRecord({ provider: 'mixkit', sourceUrl: `https://mixkit.co/free-sound-effects/${category}-${kind}/`, title, kind, confirmed: true }), category }, f(file));
   for (const [file, kind, cat, title] of [['whoosh.wav', 'sfx', 'transition', 'Fast whoosh'], ['whoosh.wav', 'sfx', 'whoosh', 'Air whoosh'], ['impact.wav', 'sfx', 'impact', 'Deep impact'], ['logo.wav', 'sfx', 'logo', 'Logo chime'], ['amb.wav', 'ambience', 'ambience', 'Room tone'], ['music.wav', 'music', 'music', 'Corporate pulse']]) await imp(file, kind, cat, title);
