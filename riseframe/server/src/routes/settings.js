@@ -7,6 +7,8 @@ import { cloudStatus, cloudSyncNow } from '../cloudSync.js';
 import { canEmailCustomers, emailReady, sendMail } from '../auth/email.js';
 import { emailHtml } from '../auth/notify.js';
 
+import { cleanGeminiKey, geminiKeyFor } from '../auth/geminiKey.js';
+
 export const settingsRouter = Router();
 
 /** Monta a resposta: settings do usuário + status das integrações. */
@@ -28,6 +30,8 @@ function payload(userId, email) {
       // Análise por IA ativa se o usuário tem chave da Anthropic OU o servidor tem.
       ai: Boolean(s.anthropicKey || serverAnthropic),
       aiFromServer: serverAnthropic,
+      // a chave do Gemini não volta para a tela: só se existe
+      gemini: Boolean(geminiKeyFor(userId)),
       transcribeProvider: config.transcribe.provider,
       transcribeReady: capabilities().transcribeReady,
       // Teste da chave do provedor (ao ligar o servidor ou na última falha).
@@ -50,10 +54,14 @@ settingsRouter.get('/settings', requireAuth, (req, res) => {
 
 // PUT /api/settings → salva (merge) as configurações do usuário
 settingsRouter.put('/settings', requireAuth, (req, res) => {
-  const { pexelsKey, anthropicKey } = req.body || {};
+  const { pexelsKey, anthropicKey, geminiKey } = req.body || {};
   const patch = {};
   if (pexelsKey !== undefined) patch.pexelsKey = pexelsKey;
   if (anthropicKey !== undefined) patch.anthropicKey = anthropicKey;
+  if (geminiKey !== undefined) {
+    if (geminiKey && !cleanGeminiKey(geminiKey)) return res.status(400).json({ error: 'isto não parece uma chave do Google AI Studio: copie a chave inteira' });
+    patch.geminiKey = geminiKey;
+  }
   saveSettings(req.user.id, patch);
   res.json(payload(req.user.id, req.user.email));
 });

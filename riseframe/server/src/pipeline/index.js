@@ -1090,7 +1090,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
     const underlayMotion = preUnderlayInput ? { keys: options.transformKeys, windows: [], intensity: options.motionIntensity } : null;
     // cada momento leva a frase falada em volta (o Claude escolhe a imagem pelo contexto)
     const brollAnalysis = { ...analysis, brollMoments: (analysis.brollMoments || []).map((m) => ({ ...m, text: m.text || momentText(transcript.segments, m) })) };
-    const r = await insertBroll(input, work, meta, brollAnalysis, { ...options, personInput, personMeta, personMotion: underlayMotion || (preMotionInput ? personMotion : null) }, st.onProgress);
+    const r = await insertBroll(input, work, meta, brollAnalysis, { ...options, _speech: (transcript.segments || []).map((s) => s.text || '').join(' ').slice(0, 1200), personInput, personMeta, personMotion: underlayMotion || (preMotionInput ? personMotion : null) }, st.onProgress);
     input = r.output;
     // só na tela dividida: a legenda centraliza na linha entre as duas metades
     brollWindows = r.layout && r.layout !== 'fullscreen' ? (r.items || []).map((it) => ({ start: it.start, end: it.end })) : [];

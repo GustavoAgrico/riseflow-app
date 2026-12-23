@@ -301,7 +301,7 @@ export default function OptionsPanel({ catalog, options, onChange, disabled, vid
           const pexelsReady = !!caps.brollReady || keyValid;
           // Só aparecem as fontes que o servidor tem configuradas (o cliente nunca precisa de chave).
           const pixabayReady = !!caps.pixabayReady;
-          const srcOpts = catalog.imageSources.filter((o) => (o.id !== 'google' || googleReady) && (o.id !== 'youtube' || caps.youtubeImport !== false) && (o.id !== 'pexels' || pexelsReady) && (o.id !== 'pixabay' || pixabayReady));
+          const srcOpts = catalog.imageSources.filter((o) => (o.id !== 'google' || googleReady) && (o.id !== 'gemini' || caps.geminiReady) && (o.id !== 'youtube' || caps.youtubeImport !== false) && (o.id !== 'pexels' || pexelsReady) && (o.id !== 'pixabay' || pixabayReady));
           // Se a fonte escolhida não está disponível, mostra "Tudo" (os acervos livres sempre funcionam).
           let value = options.imageSource || 'mix';
           if (!srcOpts.some((o) => o.id === value)) value = 'mix';

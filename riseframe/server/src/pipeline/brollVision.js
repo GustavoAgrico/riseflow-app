@@ -8,8 +8,8 @@ import { makeLogger } from '../logger.js';
 const log = makeLogger('broll-visao');
 const TYPES = { 'image/jpeg': 'image/jpeg', 'image/jpg': 'image/jpeg', 'image/png': 'image/png', 'image/webp': 'image/webp', 'image/gif': 'image/gif' };
 
-/** Dá para usar a visão? (chave direta da Anthropic; a IA pela conta só leva texto) */
-export const visionReady = (cfg) => Boolean(cfg?.anthropicKey);
+/** Dá para usar a visão? (chave da Anthropic aqui, ou o Claude da conta do site, no app de PC) */
+export const visionReady = (cfg) => Boolean(cfg?.anthropicKey || (cfg?.remoteServer && cfg?.remoteToken));
 
 /** Texto falado em volta do momento (para o Claude saber o contexto). Puro. */
 export function momentText(segments, m, { before = 1.2, after = 0.8, max = 220 } = {}) {
@@ -24,7 +24,7 @@ export function momentText(segments, m, { before = 1.2, after = 0.8, max = 220 }
 export const VISION_SYSTEM = `Você escolhe o B-roll (imagem de apoio) de um vídeo falado (Reels/Shorts).
 Recebe a FRASE que a pessoa está falando naquele momento, a busca usada e as miniaturas numeradas.
 Escolha a imagem que mostra CONCRETAMENTE o que a frase diz NAQUELE CONTEXTO (o sentido da frase inteira, não uma palavra solta), combinando com o assunto do vídeo.
-Recuse (pick 0) se nenhuma tem a ver: imagem abstrata/aleatória, assunto diferente, texto ou marca d'água grande, pessoa em situação que contradiz a fala, qualidade ruim.
+Recuse (pick 0) se nenhuma tem a ver: imagem abstrata/aleatória, assunto diferente, texto, título, legenda ou marca d'água na imagem, capa de vídeo, alguém pregando, dando aula ou falando para a câmera, pessoa em situação que contradiz a fala, qualidade ruim.
 Responda só com JSON: {"pick": número da imagem (1..N) ou 0, "why": "motivo curto"}`;
 
 async function thumbB64(url, fetchFn) {

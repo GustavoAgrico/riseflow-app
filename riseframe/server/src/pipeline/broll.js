@@ -4,7 +4,10 @@ import { createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline as streamPipeline } from 'node:stream/promises';
 import { parseYoutubeUrl } from '../../../shared/youtubeUrl.js';
-import { youtubeCandidates, downloadYoutubeScene } from './youtubeScenes.js';
+import { youtubeCandidates, downloadYoutubeScene, hasPicture } from './youtubeScenes.js';
+import { cutScene } from './ownScenes.js';
+import { geminiImage, imageExt } from './geminiImage.js';
+import { geminiAspect, imagePrompt } from '../../../shared/imagePrompt.js';
 import { config } from '../config.js';
 import { runFfmpeg, x264Fast } from './ffmpeg.js';
 import { averageSubjectCenter } from './reframe.js';
@@ -390,6 +393,7 @@ export function resolveSource(wanted, { apiKey, pixabayKey, googleReady } = {}) 
   if (wanted === 'pixabay') return pixabayKey || site ? 'pixabay' : 'mix';
   if (wanted === 'google') return googleReady || site ? 'google' : 'mix';
   if (wanted === 'unsplash') return config.broll.unsplashKey ? 'unsplash' : 'mix';
+  if (wanted === 'gemini') return 'gemini'; // imagens criadas com a chave da pessoa (geminiImage.js)
   if (wanted === 'youtube') return 'youtube'; // cenas com licença Creative Commons (youtubeScenes.js)
   if (['wikimedia', 'mix'].includes(wanted)) return wanted; // NASA/Openverse saíram: viram a mistura
   return 'mix';
@@ -504,8 +508,9 @@ export async function pingUnsplash(ping, key, fetchFn = http) {
 
 /**
  * Momento da Bíblia, sempre com imagem REAL (nada de desenho, pintura ou animação):
- *  1. o que cita a passagem na fonte escolhida (no YouTube, cena de filme com licença livre);
- *  2. filmagem/foto de época da coisa concreta daquele momento (shared/bibleReal.js), dos bancos.
+ *  1. filmagem/foto de época da coisa concreta daquele momento (shared/bibleReal.js), dos bancos;
+ *  2. o que cita a passagem na fonte escolhida. O YouTube fica por último: o título diz "Davi e Saul" e o
+ *     vídeo é um pastor com slide, letra de música ou capa — só entra sozinho se a IA olhou e aprovou.
  * O que não passa no filtro fica de fora: melhor o rosto do que uma imagem sem sentido.
  */
 export async function bibleCandidates(m, opts = {}) {
@@ -520,9 +525,11 @@ export async function bibleCandidates(m, opts = {}) {
   const paintings = (c) => c.source === 'wikimedia' && c.kind !== 'video';
   const vids = (l) => [...l.filter((c) => c.kind === 'video'), ...l.filter((c) => c.kind !== 'video')];
   const seen = new Set();
+  const cites = named.filter((c) => c.desc && !paintings(c) && !isDrawn(c.desc) && fitsScene(c.desc, m));
   const out = [
-    ...named.filter((c) => c.desc && !paintings(c) && !isDrawn(c.desc) && fitsScene(c.desc, m)),
+    ...cites.filter((c) => c.source !== 'youtube'),
     ...vids(props.filter((c) => !paintings(c) && fitsReal(c.desc, real))),
+    ...cites.filter((c) => c.source === 'youtube').map((c) => ({ ...c, unseen: true })),
   ].filter((c) => !seen.has(c.id) && seen.add(c.id)).map((c) => (c.kind === 'video' ? c : { ...c, drift: true }));
   if (named.ytError) out.ytError = named.ytError;
   return out;
@@ -558,6 +565,7 @@ export async function brollCandidates(query, opts = {}) {
     if (source !== 'mix') return [];
     // "Tudo" sem a conta: o que houver aqui (no mínimo o acervo livre, Wikimedia)
   }
+  if (source === 'gemini') return []; // não é busca
   if (opts.entity) return entityCandidates(query, opts);
   // 'mix': junta VÍDEOS (Pexels, Pixabay), Google Imagens e o acervo livre (Wikimedia
   // Commons) numa lista só, intercalada (vídeo primeiro), para o usuário escolher entre todos.
@@ -821,7 +829,7 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
   const plan = Array.isArray(options.brollPlan) && options.brollPlan.length ? options.brollPlan : null;
   // Busca e download em paralelo (3 por vez), com prazo total: passou do prazo, os
   // momentos que faltam ficam sem B-roll — o vídeo segue em vez de travar.
-  const deadline = Date.now() + (options.brollBudgetMs ?? (source === 'youtube' || (options.brollPlan || []).some((p) => parseYoutubeUrl(p?.url)) ? 420000 : 150000));
+  const deadline = Date.now() + (options.brollBudgetMs ?? (source === 'youtube' || source === 'gemini' || (options.brollPlan || []).some((p) => parseYoutubeUrl(p?.url)) ? 420000 : 150000));
   const late = () => Date.now() > deadline;
   // o plano é o que a pessoa montou na faixa: entra inteiro (o limite de momentos é da escolha automática)
   const todo = plan ? plan.filter((p) => p && !p.remove).slice(0, 60) : moments;
@@ -829,6 +837,25 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
   const tick = () => { done++; onProgress?.(0.4 * (done / Math.max(1, todo.length))); };
   onProgress?.(0.01);
   const miss = { none: 0, failed: 0, late: 0, lastError: '', yt: '' };
+  // Gemini: a 1ª cena vira referência das outras (os mesmos personagens do começo ao fim)
+  const aspect = geminiAspect(layout, W / H);
+  let refDone; let giveUp = null;
+  const ref = new Promise((ok) => { refDone = ok; });
+  const makeImage = async (m, idx) => {
+    const first = idx === 0 ? null : await ref;
+    if (giveUp) throw giveUp; // chave recusada ou sem saldo: não insiste em cada cena
+    try {
+      const prompt = imagePrompt(m, { said: m.text || '', speech: options._speech || '', ref: Boolean(first) });
+      const img = await geminiImage(prompt, { key: options.geminiKey, model: options.geminiModel, aspect, ref: first });
+      const file = path.join(work, `broll_${idx}.${imageExt(img.type)}`);
+      await fs.writeFile(file, img.data);
+      if (idx === 0) refDone(img);
+      return { ...m, file, isImage: true, link: null, credit: 'Imagem criada com IA (Gemini)', source: 'gemini', drift: true };
+    } catch (err) {
+      if (err.badKey || err.quota) giveUp = err;
+      throw err;
+    } finally { if (idx === 0) refDone(null); }
+  };
   const got = await pool(todo, 3, async (item, idx) => {
     try {
       if (late()) { miss.late++; log.warn(`B-roll: prazo esgotado, pulando o momento ${idx + 1}`); return null; }
@@ -839,11 +866,14 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
         if (end - start < 0.6) return null;
         const isImage = p.kind !== 'video';
         let file = p.file || null; // mídia própria já resolvida pelo servidor
+        // cena de um vídeo da pessoa: corta só aquele pedaço
+        if (file && !isImage && Number.isFinite(p.at)) file = await cutScene(file, path.join(work, `broll_${idx}.mp4`), { at: p.at, need: end - start });
         if (!file && p.url) {
           file = path.join(work, `broll_${idx}.${extOf(p.url, isImage)}`);
           await fetchBroll({ ...p, start, end }, p.thumb, p.url, file, isImage);
         }
         if (!file) return null;
+        if (!isImage && !(await hasPicture(file))) { miss.failed++; miss.lastError = 'o vídeo veio sem imagem'; log.warn(`B-roll (plano) em ${start.toFixed(1)}s veio sem imagem: fica o vídeo inteiro`); return null; }
         // começo preto (fade do preto no vídeo de banco) pula; mídia toda escura sai
         const dk = await darkLead(file, { isImage });
         if (dk.allDark) { log.warn(`B-roll (plano) em ${start.toFixed(1)}s está todo escuro: fica de fora`); return null; }
@@ -851,6 +881,7 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
         return { start, end, query: p.query || 'mídia', term: p.query || null, file, isImage, zoom: p.zoom, fx: p.fx, fy: p.fy, link: p.url || null, credit: p.credit || null, license: p.license || null, page: p.page || null, logo: Boolean(p.logo && isImage), ...(p.drift && isImage ? { drift: true } : {}), ...(dk.offset > 0 && !isImage ? { offset: dk.offset } : {}) };
       }
       const m = item;
+      if (source === 'gemini') return await makeImage(m, idx);
       const search = {
         source, apiKey, google, pixabayKey, orientation, targetH: regionH, limit: 6, unrestricted: google.unrestricted,
         ...(m.entity ? { entity: m.entityKind || 'other' } : {}),
@@ -870,6 +901,8 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
       if (!vis && !m.entity && say && visionCfg) vis = await visionRank(ranked, { text: say, query: m.query, cfg: visionCfg });
       const bestScore = ranked[0]?.score ?? null;
       const top = m.entity ? [] : ranked.filter((c) => (c.score ?? 0.5) >= (bestScore ?? 0.5));
+      // cena do YouTube que ninguém olhou não entra sozinha
+      if (m.must && !vis?.used) for (let k = cands.length - 1; k >= 0; k--) if (cands[k].unseen) cands.splice(k, 1);
       const hit = m.entity ? cands[0] : vis?.used ? (vis.none ? null : vis.cands[0]) : m.must ? cands[0] : top.slice(0, 4).find((c) => c.kind === 'video') || pickVaried(top);
       if (vis?.used) { visionStats.checked++; if (vis.none) visionStats.refused++; }
       if (!hit || late()) {
@@ -891,6 +924,7 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
           if (k === tries.length - 1) throw e;
           continue;
         }
+        if (!isImage && !(await hasPicture(dest))) { log.info(`B-roll "${m.query}": o vídeo veio sem imagem, tentando o próximo`); continue; }
         const dk = await darkLead(dest, { isImage });
         if (dk.allDark) { log.info(`B-roll "${m.query}": resultado todo escuro, tentando o próximo`); continue; }
         if (h.ping) pingUnsplash(h.ping, config.broll.unsplashKey);
@@ -981,7 +1015,8 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
       return;
     }
     parts.push(
-      `[${i + 1}:v]${brollFrameVf(cardW, cardH, c)},setsar=1,` +
+      // vídeo mais curto que o momento: segura o último quadro (antes a área ficava vazia)
+      `[${i + 1}:v]${brollFrameVf(cardW, cardH, c)},setsar=1,${c.isImage ? '' : `tpad=stop_mode=clone:stop_duration=${dur},`}` +
         `trim=0:${dur},setpts=PTS-STARTPTS+${c.start.toFixed(3)}/TB[b${i}]`,
     );
   });

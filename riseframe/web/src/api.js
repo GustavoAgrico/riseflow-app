@@ -425,11 +425,33 @@ export function uploadMedia(file, onProgress) {
 
 /** Rostos de uma imagem do B-roll (miniatura da web ou mídia própria), para o enquadramento
  *  automático pela cabeça. Resolve com { aspect, faces } (faces vazio quando não acha). */
-export async function brollFaces({ url, mediaId }) {
+/** Vídeo da pessoa como B-roll: acha as cenas e diz qual combina com cada momento.
+ *  → { scenes:[{ start, end, thumb }], picks:[índice ou -1], by:'ia'|'ordem' } (null se parou). */
+export async function brollScenes(mediaId, moments, onProgress, stopped = () => false) {
+  const { token } = await jsonCall('/broll/scenes', 'POST', { mediaId, moments });
+  for (;;) {
+    if (stopped()) return null;
+    const r = await jsonCall(`/broll/scenes/${token}`, 'GET');
+    if (r.status === 'done') return r;
+    if (r.status === 'error') throw new Error(r.error);
+    onProgress?.(r.progress || 0);
+    await new Promise((ok) => { setTimeout(ok, 900); });
+  }
+}
+
+/** Uma imagem criada com o Gemini para um momento → { id, kind } já na biblioteca. */
+export async function generateBrollImage(body) {
+  const r = await fetch(`${BASE}/broll/generate`, { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(d.error || `erro ${r.status}`), { code: d.code });
+  return d;
+}
+
+export async function brollFaces({ url, mediaId, at }) {
   const r = await fetch(`${BASE}/broll/faces`, {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(mediaId ? { mediaId } : { url }),
+    body: JSON.stringify(mediaId ? { mediaId, ...(at > 0 ? { at } : {}) } : { url }),
   });
   if (!r.ok) return { aspect: null, faces: [] };
   return r.json();

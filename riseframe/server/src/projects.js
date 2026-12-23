@@ -116,6 +116,7 @@ export function referencedFiles() {
         const doc = JSON.parse(fs.readFileSync(path.join(root, u, f), 'utf8'));
         keep.add(doc.id); // jobs/<id>.json e o upload de origem (prefixo = id)
         for (const m of doc.state?.media || []) if (m?.mediaId) keep.add(String(m.mediaId));
+        for (const m of doc.state?.brollReview?.moments || []) if (m?.myMediaId) keep.add(String(m.myMediaId));
         if (doc.meta?.sourceFile) keep.add(path.parse(String(doc.meta.sourceFile)).name);
       } catch {
         /* ignora */

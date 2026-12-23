@@ -110,6 +110,7 @@ optionsRouter.get('/options', async (_req, res) => {
     ],
     imageSources: [
       { id: 'mix', label: 'Tudo: vídeos + fotos de todos os bancos ✨' },
+      { id: 'gemini', label: 'Criar imagens com o Gemini (sua chave do Google)' },
       { id: 'youtube', label: 'YouTube (cenas com licença Creative Commons)' },
       { id: 'pexels', label: 'Pexels (vídeos + fotos livres)' },
       { id: 'pixabay', label: 'Pixabay (vídeos + fotos livres)' },
