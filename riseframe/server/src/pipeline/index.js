@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { brollLimit } from '../../../shared/bibleStories.js';
 import fs from 'node:fs';
 import { assembleSequence } from './sequence.js';
 import { downloadYoutube } from './youtube.js';
@@ -916,7 +917,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
     analysis = await analyze(transcript, meta, { ...options, ...(extra ? { brollMax: brollMax + extra } : {}), _jobId: job.id });
     if (vsl && Array.isArray(analysis.brollMoments)) {
       const before = analysis.brollMoments.length;
-      analysis.brollMoments = brollOutsideVsl(analysis.brollMoments, vsl).slice(0, brollMax + scenes.length);
+      analysis.brollMoments = brollOutsideVsl(analysis.brollMoments, vsl).slice(0, brollLimit(analysis.brollMoments, brollMax) + scenes.length);
       if (before !== analysis.brollMoments.length) log.info(`VSL: ${before - analysis.brollMoments.length} momento(s) de B-roll fora das telas divididas e do gancho`);
     }
     if (vsl && Array.isArray(options.brollPlan) && options.brollPlan.length) {
@@ -925,7 +926,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
     }
     if (scenes.length && Array.isArray(analysis.brollMoments)) {
       // motion cobrindo quase tudo: em vez de sumir com o B-roll, abre espaço nas cenas para ele
-      const fit = fitBrollWithScenes(analysis.brollMoments, scenes, brollMax);
+      const fit = fitBrollWithScenes(analysis.brollMoments, scenes, brollLimit(analysis.brollMoments, brollMax));
       analysis.brollMoments = fit.moments;
       if (fit.carved.length) {
         options.motionScenes = fit.scenes;

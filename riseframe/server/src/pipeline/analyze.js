@@ -4,7 +4,8 @@ import { analyzeWithClaude, analyzeWithOpenAI, analyzeWithGroq, analyzeWithRemot
 import { remoteLlm } from './llm.js';
 import { resolveNiche, NICHES } from './niche.js';
 import { withEntityMoments } from './entities.js';
-import { bibleMoments, bibleSceneFor } from '../../../shared/bibleScenes.js';
+import { bibleMoments, bibleNames, bibleSceneFor } from '../../../shared/bibleScenes.js';
+import { brollLimit, storyOf, storyMoments } from '../../../shared/bibleStories.js';
 import { sceneFor, isAbstract, isSensitive, snapBrollMoments, eventOf, eventQuery } from '../../../shared/brollAnchor.js';
 
 const log = makeLogger('analyze');
@@ -378,21 +379,35 @@ export function alignToSpeech(moments, segments, duration) {
 }
 
 /**
- * Vídeo de fé: as passagens citadas (shared/bibleScenes.js) entram primeiro; o resto da análise só
- * onde sobra espaço. Nome bíblico que a IA marcou como pessoa vira a cena, não uma foto. Puro.
+ * Vídeo de fé. Se a fala CONTA uma passagem (Davi e Saul na caverna), as imagens são só os momentos
+ * dela, na ordem, e nada na parte em que a pessoa fala com quem assiste. Sem história reconhecida,
+ * valem as passagens citadas (bibleScenes.js). Da análise por IA só entra o que é cena bíblica; as
+ * buscas por palavra solta ("sozinho", "chefe", "escolheu") ficam de fora: melhor o rosto do que uma
+ * imagem sem sentido. Puro.
  */
 export function withBible(moments, segments, { duration, max = 6, lang = 'en' } = {}) {
-  const own = bibleMoments(segments, { duration, max, faith: true }).map(({ queryPt, ...m }) => ({ ...m, query: lang === 'pt' ? queryPt : m.query }));
+  const text = (segments || []).map((s) => s.text || (s.words || []).map((w) => w.word).join(' ')).join(' ');
+  const pt = (m) => ({ ...m, query: lang === 'pt' ? m.queryPt : m.query }); // queryPt fica: é o nome do momento na faixa
+  const story = storyOf(text);
+  if (story) {
+    const list = storyMoments(segments, story, { duration, max: brollLimit([{ story: 1 }], max) }).map(pt);
+    if (list.length) return list;
+  }
+  const own = bibleMoments(segments, { duration, max, faith: true, strict: true }).map(pt);
   const used = new Set(own.map((m) => m.bible));
   const out = [...own];
   for (const m0 of moments || []) {
     if (out.length >= max) break;
-    const hit = m0.entity ? bibleSceneFor(m0.entity) : null;
-    if (hit && used.has(hit.scene.id)) continue;
+    const said = m0.entity || m0.query;
+    const found = bibleSceneFor(said, { faith: false });
+    const scene = found?.scene.w >= 2 ? found.scene : null;
+    // passagem que não está na lista, mas a IA descreveu com o personagem ("hannah praying temple")
+    const names = scene ? scene.must : bibleNames(m0.query);
+    if (!names.length || (scene && used.has(scene.id))) continue;
     const { entity, entityKind, ...rest } = m0;
-    const m = hit ? { ...rest, query: lang === 'pt' ? hit.scene.pt : hit.scene.en, bible: hit.scene.id } : m0;
+    const m = { ...rest, query: scene ? (lang === 'pt' ? scene.pt : scene.en) : m0.query, bible: scene?.id || `ia-${names[0]}`, must: names };
     if (out.some((o) => m.start < o.end + 2 && m.end > o.start - 2)) continue;
-    if (hit) used.add(hit.scene.id);
+    if (scene) used.add(scene.id);
     out.push(m);
   }
   return out.sort((a, b) => a.start - b.start);
@@ -409,7 +424,10 @@ export async function analyze(transcript, meta, options) {
   const themes = extractThemes(fullText);
   // Nicho do vídeo: escolha do usuário (options.niche) ou detecção pela fala. Faz o
   // B-roll casar com o tema (liderança, médico, mentor...).
-  const niche = resolveNiche(options.niche, transcript.text);
+  let niche = resolveNiche(options.niche, transcript.text);
+  // a fala conta uma história da Bíblia (mesmo num vídeo de liderança): vale o modo bíblico
+  const story = niche?.id === 'faith' ? null : storyOf(transcript.text);
+  if (story) { niche = resolveNiche('faith', ''); log.info(`a fala conta uma história da Bíblia: ${story.title}`); }
   if (niche) log.info(`nicho do vídeo: ${niche.id}${options.niche && options.niche !== 'auto' ? ' (definido)' : ' (detectado)'}`);
 
   const faith = niche?.id === 'faith';
@@ -440,7 +458,7 @@ export async function analyze(transcript, meta, options) {
             : await analyzeWithRemote(transcript, meta, options, { ...remote, niche: nicheLabel, imageSource });
       if (llm?.brollMoments?.length) {
         // nomes que a IA deixou passar (marcas da lista, nomes compostos) também entram
-        llm.brollMoments = withEntityMoments(llm.brollMoments, transcript.segments, { duration: meta.duration, max: options.brollMax ?? 6 });
+        if (!faith) llm.brollMoments = withEntityMoments(llm.brollMoments, transcript.segments, { duration: meta.duration, max: options.brollMax ?? 6 });
         llm.brollMoments = alignToSpeech(bible(llm.brollMoments), transcript.segments, meta.duration);
         log.ok(`análise por IA (${provider}): ${llm.brollMoments.length} momentos${llm.topic ? ` · assunto: ${llm.topic}` : ''}${niche ? ` · nicho ${niche.id}` : ''}`);
         return { provider, themes: llm.themes?.length ? llm.themes : themes, brollMoments: llm.brollMoments, niche: niche?.id || null, topic: llm.topic || null };

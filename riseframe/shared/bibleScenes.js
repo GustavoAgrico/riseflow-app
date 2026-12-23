@@ -76,12 +76,22 @@ export const BIBLE_SCENES = [
   { id: 'medo', w: 1, re: /\bmedo\b|ansiedade|angustia|desesper\w+|\bfear\b|anxiety/, faith: true, pt: 'pessoa aflita no escuro', en: 'anguished person in the dark' },
 ];
 
+// o que a imagem precisa citar: o personagem ou a passagem; nas cenas de fé sem personagem, o assunto
+const NAME = /^(jesus|nativity|prodigal|samaritan|judas|peter|pilate|adam|eve|noah|abraham|isaac|joseph|moses|david|goliath|daniel|shadrach|jonah|elijah|jericho|esther|ruth|naomi|lazarus|pentecost|crucifixion|resurrection|baptism|gethsemane|creation|shepherd|saul|damascus|mary|job|hannah|samuel|solomon|gideon|samson|delilah|joshua|jacob|esau|cain|abel|elisha|naaman|nehemiah|john|baptist|paul|silas|stephen|thomas|magdalene|zacchaeus|christ|bible|biblical|apostles?|disciples|israelites|pharaoh|nebuchadnezzar)$/;
+const SYMBOL = ['bible', 'pray', 'worship', 'church', 'cross', 'jesus', 'christ', 'faith', 'god', 'gospel', 'biblical'];
+/** Nomes bíblicos de uma busca em inglês (vazio = não é cena da Bíblia). Puro. */
+export const bibleNames = (q) => [...new Set(String(q || '').toLowerCase().split(/[^a-z]+/).filter((w) => NAME.test(w)))];
+for (const s of BIBLE_SCENES) s.must = s.w >= 2 ? bibleNames(s.en) : SYMBOL;
+
 const FAITH = /\b(jesus|cristo|deus|senhor|biblia|evangelho|salmos?|versiculos?|oracao|orar|orei|igreja|fe|pecados?|graca|salvacao|espirito santo|apostolos?|discipulos?|profetas?|ressurrei\w+|cruz|milagres?|god|lord|christ|bible|gospel|prayer|church|faith|sin|grace|salvation|holy spirit)\b/g;
 /** A fala é sobre fé/Bíblia? Duas menções diferentes, ou quatro no total. Puro. */
 export function isFaith(text) {
   const m = fold(text).match(FAITH) || [];
   return new Set(m).size >= 2 || m.length >= 4;
 }
+
+// sentimento solto não identifica cena nenhuma ("sozinho" virava uma mulher na praia)
+const WEAK = new Set(['solidao', 'medo', 'choro', 'luz', 'deserto', 'esperanca', 'perdao', 'ceu']);
 
 /** A cena bíblica de um trecho: a mais forte (acontecimento > pessoa > símbolo) ou null. Puro. */
 export function bibleSceneFor(text, { faith = true, skip = null } = {}) {
@@ -117,7 +127,7 @@ function phrases(words) {
  * cita. Acontecimentos primeiro; a mesma cena não repete; de 2,6 a 5,5 s; `gap` s de rosto entre uma
  * e outra (a pessoa precisa aparecer); acontecimentos podem vir em sequência, como numa cena de filme. Puro. → [{ start, end, query, queryPt, term, bible }]
  */
-export function bibleMoments(segments, { duration = Infinity, max = 6, gap = 3, intro = 1.5, faith = null } = {}) {
+export function bibleMoments(segments, { duration = Infinity, max = 6, gap = 3, intro = 1.5, faith = null, strict = false } = {}) {
   const words = wordsOf(segments);
   if (!words.length) return [];
   const on = faith ?? isFaith(words.map((w) => w.word).join(' '));
@@ -127,6 +137,7 @@ export function bibleMoments(segments, { duration = Infinity, max = 6, gap = 3, 
     const text = flat.join(' ');
     for (const s of BIBLE_SCENES) {
       if (s.faith && !on) continue;
+      if (strict && WEAK.has(s.id)) continue;
       const m = s.re.exec(text);
       if (!m) continue;
       let pos = 0;
@@ -136,7 +147,7 @@ export function bibleMoments(segments, { duration = Infinity, max = 6, gap = 3, 
       const stop = ph[ph.length - 1].end + 0.35;
       const end = Math.min(duration, start + Math.max(2.6, Math.min(5.5, stop - start)));
       if (start < intro || end - start < 2) continue;
-      cands.push({ id: s.id, w: s.w, start: +start.toFixed(3), end: +end.toFixed(3), query: s.en, queryPt: s.pt, term: at.word.replace(/[^\p{L}\p{N}-]/gu, '') || s.pt });
+      cands.push({ id: s.id, w: s.w, start: +start.toFixed(3), end: +end.toFixed(3), query: s.en, queryPt: s.pt, must: s.must, term: at.word.replace(/[^\p{L}\p{N}-]/gu, '') || s.pt });
     }
   }
   // uma cena por frase e por assunto, as mais fortes primeiro e espalhadas pelo vídeo
