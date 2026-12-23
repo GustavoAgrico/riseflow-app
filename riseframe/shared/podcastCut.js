@@ -13,7 +13,7 @@
 // editável e igual na prévia e no render. Puro.
 import { pickKeyword } from './captionKeyword.js';
 import {
-  PC_COLORS, whoAt, stackBlocks, stackLayers, autoHook, hookLayers, cleanNames, nameSlots, nameLayers, nameCamera, stampsOf, stampLayers, stepsOf, stepsLayers, stepsWindows,
+  PC_COLORS, whoAt, stackBlocks, stackLayers, autoHook, hookLayers, HOOK_FLOOR, cleanNames, nameSlots, nameLayers, nameCamera, stampsOf, stampLayers, stepsOf, stepsLayers, stepsWindows,
 } from './podcastStack.js';
 import { sceneBackground } from './kinetic.js';
 
@@ -472,7 +472,10 @@ function interviewLayers({ sents, D, st, aspect, face, turns, names, hook, cover
   const edge = sents.slice(1).map((s) => s.start - 0.06).filter((t) => t >= hookLen * 0.65 && t <= hookLen * 1.35).sort((a, b) => Math.abs(a - hookLen) - Math.abs(b - hookLen))[0];
   const hookEnd = title && D > 5 ? r3(edge ?? hookLen) : 0;
   if (hookEnd) {
-    layers.push(...hookLayers(title, { aspect, end: hookEnd, light: st.hook === 'light', y: 0.62 }));
+    const chin = face?.h ? (face.y ?? 0.4) + face.h * 0.55 : 0;
+    const box = hookLayers(title, { aspect, end: hookEnd, light: st.hook === 'light', y: 0.62, chin });
+    layers.push(...box);
+    if (box[0] && box[0].y + box[0].h / 2 > HOOK_FLOOR + 0.001) hide.push({ start: 0, end: hookEnd });
     skip.push({ start: 0, end: hookEnd });
   }
   // cartões de nome, com a câmera abrindo espaço (a pessoa vai para o lado mais perto dela)
@@ -546,5 +549,56 @@ export function podcastDefaults(opts, raw = {}) {
   if (c.captionMaxChars && !Number(raw.captionMaxChars)) out.captionMaxChars = c.captionMaxChars;
   out.podcastNames = cleanNames(opts.podcastNames);
   if (raw.soundtrack === undefined && st.soundtrack) out.soundtrack = st.soundtrack;
+  return out;
+}
+
+// ─── Vários cortes de um episódio, cada um já no estilo (v1.151) ───
+/** 'auto' (o estilo que combina com cada corte), um estilo de podcast ou 'simples' (só legenda e cor). */
+export const cleanClipModel = (v) => (v === 'auto' || Object.hasOwn(PODCAST_STYLES, v) ? v : 'simples');
+/** Duração dos cortes. As 6 entrevistas de referência têm de 92 a 119 s ('longo'). */
+export const CLIP_LENGTHS = {
+  curto: { label: 'Curto', hint: '15 a 35 s', clipMin: 15, clipMax: 35 },
+  medio: { label: 'Médio', hint: '30 a 60 s', clipMin: 30, clipMax: 60 },
+  longo: { label: 'Longo', hint: '1 a 2 min, como as referências', clipMin: 60, clipMax: 120 },
+};
+const PAIN = /\b(medo|dor|guerra|morte|morrer|depressao|sozinh[oa]|doente|cancer|abandon\w+|chorava|fear|pain|war|death|sick|sickness|abus\w+|trauma|terrifying|tears)\b/;
+const MARKET = /\b(investimento|investir|dolar|bolsa|acoes|bitcoin|mercado|inflacao|juros|preco|faturamento|lucro|investment|market|stocks?|dollar|inflation|revenue|profit)\b/g;
+/**
+ * O estilo que combina com um corte: números em sequência → etapas; dor/emoção → relato; conselho →
+ * conselho; dinheiro/mercado → autoridade; ensinamento → ensinamento; o resto → entrevista. Puro.
+ */
+export function pickClipStyle(segments, { type = '' } = {}) {
+  const sents = sentencesOf(segments);
+  if (stepsOf(sents).length >= 3) return 'etapas';
+  const t = normText(sents.map((s) => s.text).join(' '));
+  const hits = (re) => (t.match(new RegExp(re.source, 'g')) || []).length;
+  // uma palavra solta não decide ("obrigado", "você precisa"): história pesada ou repetição
+  if (hits(EMOTION) + hits(PAIN) >= (type === 'historia' ? 1 : 2)) return 'relato';
+  if (hits(ADVICE) >= (type === 'conclusao' ? 1 : 2)) return 'conselho';
+  if ((t.match(MARKET) || []).length >= 3) return 'autoridade';
+  if (type === 'ensinamento') return 'ensinamento';
+  return 'entrevista';
+}
+
+// O que é de um vídeo só (posições na timeline, textos, mídias…) não vale para os cortes.
+const ONE_VIDEO = ['sourceUrl', 'headline', 'cover', 'brollPlan', 'brollMoments', 'zoomMoments', 'transformKeys', 'fxMoments', 'textLayers', 'extraCaptions', 'userMedia', 'sfxMoments', 'transitions',
+  'speedRanges', 'freezes', 'videoCuts', 'silenceCuts', 'keptPauses', 'keptNoises', 'manualSilence', 'audioGains', 'audioVolKeys', 'videoCrop', 'cropRanges', 'fitRanges', 'videoBlanks', 'noCutRanges',
+  'padStart', 'padEnd', 'padGaps', 'motionScenes', 'audiogram', 'streams', 'personFocusX', 'personFocusY', 'splitFace', 'sequenceBuild'];
+const KEEP_CAPTION = new Set(['captionSafeZone', 'captionLanguage']);
+/**
+ * Opções da edição completa de UM corte no estilo escolhido: a legenda, a trilha, a câmera e os sons
+ * são os do estilo; do pedido ficam formato, qualidade, cor, voz, logo e nomes. Puro.
+ */
+export function clipModelOptions(options, style, { hook = '', turns = [] } = {}) {
+  const base = Object.fromEntries(Object.entries(options || {}).filter(([k]) => !ONE_VIDEO.includes(k) && (!k.startsWith('caption') || KEEP_CAPTION.has(k))));
+  const id = cleanPodcastStyle(style);
+  // relato e documentário respiram: a pausa carrega a emoção, só o silêncio longo sai
+  const slow = ['relato', 'documentario'].includes(id) ? { silenceMinDuration: Math.max(1.1, Number(base.silenceMinDuration) || 0), silencePadding: Math.max(0.25, Number(base.silencePadding) || 0), cutBreaths: false } : {};
+  const out = podcastDefaults({
+    ...base, ...slow, captions: true, captionTemplate: 'clean', captionColor: 'white', captionFont: 'auto', captionPosition: 'auto', captionScale: 1, captionLines: 2, captionMaxChars: 0, captionKeys: 'ritmo',
+    aspect: base.clipAspect || '9:16', kinetic: true, kineticTheme: 'podcast', podcastStyle: id, podcastHook: hook, podcastTurns: turns, soundtrack: '',
+    vsl: false, broll: false, textBehind: false, soundEffects: false, sfxSceneCuts: false, sfxStem: false, autoClean: false, editNotes: false, shortTarget: 0, videoMotion: 'none', transition: 'none',
+  }, {});
+  if (base.clipMusic === false) out.soundtrack = '';
   return out;
 }

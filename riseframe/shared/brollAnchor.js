@@ -162,6 +162,7 @@ const flatWords = (segments) => (segments || []).flatMap((s) => (s.words || []).
  * com 1,4 s no mínimo. Sem a palavra por perto, devolve o momento como veio. Puro.
  */
 export function snapMoment(m, segments, { lead = 0.12, minLen = 1.4, maxLen = 4, search = 3, duration = Infinity } = {}) {
+  if (m.bible) return m; // cena bíblica: já vem na palavra da passagem (bibleScenes.js)
   const words = flatWords(segments);
   if (!words.length) return m;
   const targets = [m.anchor, m.term, m.entity].map((x) => String(x || '').trim()).filter(Boolean);
@@ -202,7 +203,7 @@ export function snapBrollMoments(moments, segments, { duration = Infinity, textA
     .sort((a, b) => a.start - b.start);
   for (const m of sorted) {
     const text = textAt ? textAt(m) : '';
-    if (text && isSensitive(text) && !m.entity) continue;
+    if (text && isSensitive(text) && !m.entity && !m.bible) continue;
     const prev = out[out.length - 1];
     let s = m.start;
     if (prev && s < prev.end + 0.3) s = +(prev.end + 0.3).toFixed(3);

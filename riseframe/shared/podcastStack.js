@@ -226,6 +226,27 @@ export function stackLayers(block, { aspect = 9 / 16, n = 0, calm = false, top =
 
 // ─── gancho ───
 const HOOK = /\b(melhor|maior|pior|unico|primeiro|ninguem|nunca|segredo|verdade|milhoes|milhao|mil|best|worst|biggest|only|nobody|never|secret|truth|million|billion)\b/;
+const ARTICLE = new Set('o a os as um uma the an'.split(' '));
+/**
+ * Só frases compridas: o fecho mais forte de uma delas ("…é o desafio dos $5" → "o desafio dos $5"),
+ * 3 a 7 palavras até a pontuação, com número ou palavra de peso. Puro.
+ */
+function hookTail(sents) {
+  let best = null;
+  sents.forEach((s, k) => s.words.forEach((w, i) => {
+    if (i < s.words.length - 1 && !/[.,;:!?…]["”']?$/.test(bare(w))) return;
+    for (let n = 3; n <= 7 && n <= i + 1; n++) {
+      const ws = s.words.slice(i - n + 1, i + 1);
+      const head = low(ws[0]);
+      if (ws.slice(0, -1).some((x) => /[.,;:!?…]$/.test(bare(x))) || GLUE.has(low(ws[n - 1])) || (GLUE.has(head) && !ARTICLE.has(head))) continue;
+      const force = (HOOK.test(ws.map(low).join(' ')) ? 2 : 0) + ws.filter((x) => stackSense(x)).length * 1.5 + (ws.some(isNum) ? 1.5 : 0);
+      if (force < 1.5) continue;
+      const sc = force + (ARTICLE.has(head) ? 0.6 : 0) - Math.abs(n - 4) * 0.2 - k * 0.05;
+      if (!best || sc > best.sc) best = { sc, ws };
+    }
+  }));
+  return best ? noPunct(joinTokens(best.ws).map((w) => w.word).join(' ')) : '';
+}
 /** Frase do gancho quando a pessoa não escreveu: a mais forte com até 8 palavras (as do começo valem mais). Puro. */
 export function autoHook(sents) {
   let best = null;
@@ -237,7 +258,7 @@ export function autoHook(sents) {
       + Math.max(0, 1 - i * 0.05) - (GLUE.has(low(ws[ws.length - 1])) ? 2 : 0);
     if (!best || sc > best.sc) best = { sc, s };
   });
-  if (!best || best.sc < 2) return '';
+  if (!best || best.sc < 2) return hookTail(sents);
   // sem a muleta do começo ("And also, …", "Então, …")
   const ws = joinTokens(best.s.words).map((w) => w.word);
   while (ws.length > 3 && /^(and|but|so|also|well|okay|yeah|now|because|e|mas|entao|bom|olha|ai|tipo|porque)$/.test(low(ws[0]))) ws.shift();
@@ -247,8 +268,11 @@ export function autoHook(sents) {
 /** Até onde a caixa do gancho pode descer (fração da altura). */
 export const HOOK_FLOOR = 0.692;
 
+/** O queixo passa do topo da caixa? (a caixa cobriria a boca) Puro. */
+export const hookLow = (chin, top) => chin > top + 0.05;
+
 /** Caixa do gancho: 2–3 linhas da mesma largura, a palavra forte colorida. `light`: caixa branca. Puro. */
-export function hookLayers(text, { aspect = 9 / 16, end = 2.4, light = false, y = 0.64 } = {}) {
+export function hookLayers(text, { aspect = 9 / 16, end = 2.4, light = false, y = 0.64, chin = 0 } = {}) {
   const words = String(text || '').trim().split(/\s+/).filter(Boolean).slice(0, 10);
   if (!words.length) return [];
   const W = 0.58 * Math.min(aspect, 0.8);
@@ -276,6 +300,9 @@ export function hookLayers(text, { aspect = 9 / 16, end = 2.4, light = false, y 
   const bw = Math.max(...sized.map((l) => textWidthEm(l.t, l.tbl, -10) * l.size));
   // a base da caixa nunca encosta na legenda normal (2 linhas começam perto de 0,705): 3 linhas sobem
   y = Math.min(y, HOOK_FLOOR - (total + 0.022) / 2);
+  // close fechado (queixo baixo): a caixa cobriria a boca; desce para baixo do queixo, até a área segura,
+  // e a legenda normal espera ela sair (`hookLow`)
+  if (hookLow(chin, y - (total + 0.022) / 2)) y = Math.min(chin + 0.015, 0.79 - total - 0.022) + (total + 0.022) / 2;
   const out = [{ kind: 'shape', shape: 'rect', x: 0.5, y: r4(y), w: r4(bw / aspect + 0.055), h: r4(total + 0.022), color: light ? '#FFFFFF' : '#000000', opacity: light ? 1 : 0.92, radius: light ? 0 : 0.06, start: 0, end: r3(end), animIn: 'none', animOut: 'fade', animOutDur: 0.25, pc: 'gancho', group: 'pcgancho' }];
   let yy = y - total / 2;
   sized.forEach((l, i) => {
@@ -330,7 +357,11 @@ export function nameLayers(slot, { aspect = 9 / 16, side = 'left', face = null }
   const left = clampN(cx - W / aspect / 2, 0.05, 1);
   const out = [];
   // na altura do ombro: abaixo do queixo com a câmera já aproximada (não cobre o rosto)
-  const y0 = face?.h ? r4(clampN((face.y ?? 0.4) + face.h * 0.55 * 1.34 + 0.04, 0.46, 0.565)) : 0.54;
+  const em = slot.role ? textWidthEm(slot.role, 'garamond-400', 0) : 0;
+  const rs = slot.role ? r4(clampN((W * 1.1) / em, 0.018, 0.03)) : 0;
+  // a função (última linha, inclinada) termina antes da legenda normal, como a caixa do gancho
+  const low = HOOK_FLOOR - rows.length * size * 0.98 - rs * 0.85;
+  const y0 = r4(Math.min(low, face?.h ? clampN((face.y ?? 0.4) + face.h * 0.55 * 1.34 + 0.04, 0.46, 0.565) : 0.54));
   const common = { align: 'center', box: 'none', stroke: false, rot: -4, group: `pcnome-${slot.who}`, pc: 'nome' };
   rows.forEach((t, i) => {
     const w = textWidthEm(t.toUpperCase(), tbl, 0) * size;
@@ -338,8 +369,6 @@ export function nameLayers(slot, { aspect = 9 / 16, side = 'left', face = null }
       shadow: true, shadowColor: glow, shadowOpacity: 1, shadowDist: 0, shadowAngle: 90, shadowBlur: 0.016, start: r3(slot.start + 0.15 + i * 0.12), end: slot.end, animIn: 'blur-in', animInDur: 0.3, animOut: 'blur', animOutDur: 0.2 });
   });
   if (slot.role) {
-    const em = textWidthEm(slot.role, 'garamond-400', 0);
-    const rs = r4(clampN((W * 1.1) / em, 0.018, 0.03));
     out.push({ ...common, text: slot.role, x: r4(left + Math.min((em * rs) / 2 + W * 0.06, W * 0.6) / aspect), y: r4(y0 + rows.length * size * 0.98 + rs * 0.35), size: rs, font: 'garamond', fontStyle: '400', color: '#FFFFFF',
       shadow: true, shadowColor: '#000000', shadowOpacity: 0.7, shadowDist: 0.001, shadowAngle: 90, shadowBlur: 0.006, start: r3(slot.start + 0.6), end: slot.end, animIn: 'typewriter', animInDur: r3(clampN(slot.role.length * 0.05, 0.4, 1.6)), animOut: 'blur', animOutDur: 0.2 });
   }

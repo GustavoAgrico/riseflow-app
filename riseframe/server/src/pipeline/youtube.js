@@ -396,6 +396,55 @@ export async function youtubeInfo(url, tool, extra = null) {
   };
 }
 
+/** Tenta do jeito normal e, se o YouTube pedir login, com os outros clientes. */
+async function withClients(fn) {
+  const tool = await resolveYtDlp();
+  if (!tool) throw new Error('o YouTube não está disponível neste servidor (falta o yt-dlp)');
+  const base = await runtimeArgs(tool);
+  const plans = [base, ...YT_FALLBACK_CLIENTS.map((c) => [...base, '--extractor-args', `youtube:player_client=${c}`])];
+  let last = null;
+  for (const extra of plans) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      return await fn(tool, extra);
+    } catch (err) {
+      last = err;
+      if (!isBotBlock(err.stderr)) throw err;
+    }
+  }
+  throw last;
+}
+
+/** Dados completos de um vídeo (licença, capítulos, trecho mais visto…), sem baixar. */
+export async function ytJson(url) {
+  return withClients(async (tool, extra) => {
+    const out = await run(tool, [...commonArgs(), ...extra, '--skip-download', '--dump-single-json', url], { timeoutMs: 60_000 });
+    const d = JSON.parse(out.trim().split('\n').pop());
+    if (!d || typeof d !== 'object') throw new Error('o YouTube devolveu uma resposta inesperada');
+    return d;
+  });
+}
+
+/** Lista de resultados (busca) sem abrir cada vídeo: [{ id, title, duration, channel }]. */
+export async function ytFlat(url, count) {
+  return withClients(async (tool, extra) => {
+    const out = await run(tool, [...commonArgs(), ...extra, '--flat-playlist', '--dump-json', '--playlist-end', String(count), url], { timeoutMs: 45_000 });
+    return out.split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((v) => v?.id);
+  });
+}
+
+/** Baixa só o trecho [from, to] (imagem, até 1080p). `base` = caminho sem extensão. → arquivo */
+export async function ytSection(url, base, from, to) {
+  return withClients(async (tool, extra) => {
+    await run(tool, [...commonArgs(), ...extra, '-f', 'bv*/b', '-S', 'res:1080,vcodec:h264,ext:mp4', '--download-sections', `*${from.toFixed(1)}-${to.toFixed(1)}`,
+      '--ffmpeg-location', ffmpegPath, '--no-mtime', '--no-part', '-o', `${base}.%(ext)s`, url], { timeoutMs: 120_000 });
+    const dir = path.dirname(base);
+    const f = fs.readdirSync(dir).find((n) => n.startsWith(`${path.basename(base)}.`) && !/\.(part|ytdl|temp)$/i.test(n));
+    if (!f) throw new Error('o YouTube não entregou o trecho');
+    return path.join(dir, f);
+  });
+}
+
 /** Nome de arquivo legível a partir do título do vídeo. */
 export function titleToFilename(title) {
   const base = String(title || 'Vídeo do YouTube')

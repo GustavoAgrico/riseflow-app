@@ -185,7 +185,7 @@ function buildPlan(mode, options) {
       { key: 'voice', label: 'Tratando a voz (ruído e equalização)', weight: 10, enabled: voiceActive(options, 'clean') },
       { key: 'gain', label: 'Ajustando o volume', weight: 6, enabled: Boolean(gainAf(options)) },
       { key: 'blank', label: 'Deixando os espaços vazios', weight: 5, enabled: cleanBlanks(options.videoBlanks).length > 0 },
-      { key: 'transcribe', label: 'Transcrevendo a fala', weight: 15, enabled: mode !== 'render' },
+      { key: 'transcribe', label: 'Transcrevendo a fala', weight: 15, enabled: mode !== 'render' && !options.hasTranscript },
       { key: 'voicefx', label: 'Aplicando o modificador de voz', weight: 6, enabled: voiceActive(options, 'fx') },
       { key: 'cut', label: 'Aplicando cortes na timeline', weight: 20, enabled: hasRemoval },
       // vídeo bem maior que o final (ex.: 4K → 1080p): reduz UMA vez, e as etapas seguintes
@@ -299,7 +299,7 @@ function dropRemovedWords(transcript) {
 const QUALITY_STAGE = { 720: 'Melhorando para 720p', 1080: 'Melhorando para 1080p', 2160: 'Melhorando para 4K' };
 export async function runPipeline(job, onUpdate = () => {}) {
   const mode = job.mode || 'auto';
-  const plan = buildPlan(mode, job.options);
+  const plan = buildPlan(mode, { ...job.options, hasTranscript: Boolean(job.readyTranscript) });
   // Cópia: depois do corte, os tempos do B-roll e dos zooms (definidos na timeline
   // ORIGINAL) são remapeados para a timeline cortada.
   const options = { ...job.options };
@@ -448,6 +448,11 @@ export async function runPipeline(job, onUpdate = () => {}) {
     // A edição da timeline (palavras cortadas, posições, ênfases) fica no relatório: o
     // projeto pode ser reaberto na timeline depois ("Continuar editando").
     editorTranscript = transcript;
+  } else if (job.readyTranscript) {
+    // corte de um episódio já transcrito (clips.js): a fala do trecho vem pronta
+    transcript = job.readyTranscript;
+    report.provider.transcribe = transcript.provider;
+    editorTranscript = transcript;
   } else {
     const st = enter('transcribe');
     // montagem da timeline: reaproveita a fala dos clipes que já tinham (só o novo é transcrito)
@@ -465,7 +470,14 @@ export async function runPipeline(job, onUpdate = () => {}) {
   if (mode === 'clips') {
     const st = enter('clips');
     const clips = await generateClips(
-      { source: input, work, outputsDir: job.outputsDir, jobId: job.id, transcript, meta, options },
+      {
+        source: input, work, outputsDir: job.outputsDir, jobId: job.id, transcript, meta, options,
+        // cada corte no estilo do podcast passa pela edição completa (este mesmo pipeline)
+        edit: (clipJob, onP) => runPipeline({ ...clipJob, mode: 'auto', outputsDir: job.outputsDir, ownerId: job.ownerId }, (u) => { if (Number.isFinite(u.progress)) onP(u.progress / 100); }),
+        clean: (tr) => cleanSpeech(tr, options, { jobId: job.id }),
+        speakers: async (segments) => (await import('./speakers.js')).detectSpeakers(input, segments, work),
+        say: (label) => { stageByKey.clips.label = label; emit({ stageLabel: label }); },
+      },
       st.onProgress,
     );
     report.clips = clips;
@@ -647,6 +659,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
       };
       if (Array.isArray(options.brollPlan)) options.brollPlan = options.brollPlan.map(remapRange).filter(Boolean);
       if (Array.isArray(options.zoomMoments)) options.zoomMoments = options.zoomMoments.map(remapRange).filter(Boolean);
+      if (Array.isArray(options.podcastTurns)) options.podcastTurns = options.podcastTurns.map((x) => ({ ...x, start: +remapTime(Number(x.start), keep).toFixed(3), end: +remapTime(Number(x.end), keep).toFixed(3) })).filter((x) => x.end > x.start);
       // Efeitos de vídeo e textos livres também foram colocados na timeline original.
       if (Array.isArray(options.fxMoments)) options.fxMoments = options.fxMoments.map(remapRange).filter(Boolean);
       if (Array.isArray(options.textLayers)) options.textLayers = options.textLayers.map(remapRange).filter(Boolean);
@@ -783,7 +796,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
       const s = sameFrame ? await averageSubjectCenter(input).catch(() => null) : null;
       // quem fala (pela voz): cor da legenda por pessoa e cartões de nome (estilos de entrevista)
       let turns = Array.isArray(options.podcastTurns) ? options.podcastTurns : [];
-      if (!turns.length && PODCAST_STYLES[options.podcastStyle]?.hook) turns = (await (await import('./speakers.js')).detectSpeakers(input, transcript.segments, work)).turns;
+      if (!turns.length && !options.podcastHeard && PODCAST_STYLES[options.podcastStyle]?.hook) turns = (await (await import('./speakers.js')).detectSpeakers(input, transcript.segments, work)).turns;
       const pc = podcastPlan({ segments: transcript.segments, dur: meta.duration, style: options.podcastStyle, aspect: W / H, face: s?.face || null, available: new Set(Object.keys(SFX_LIBRARY)), cta: options.podcastCta, turns, names: options.podcastNames, hook: options.podcastHook });
       if (pc.keys.length && !(Array.isArray(options.transformKeys) && options.transformKeys.length)) options.transformKeys = pc.keys;
       if (pc.fx.length) options.fxMoments = [...(options.fxMoments || []), ...pc.fx];
@@ -798,7 +811,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
         transcript = { ...transcript, segments: transcript.segments.map((sg) => (sg.words?.length ? { ...sg, words: sg.words.map((w) => (!w.hidden && hid(w) ? { ...w, hidden: true, khid: true } : w)) } : sg)) };
       }
       soundHits.push(...pc.hits);
-      report.podcast = pc.report;
+      report.podcast = { ...pc.report, ...(s?.face ? { face: { x: s.face.x, y: s.face.y, h: s.face.h } } : {}) };
       log.info(`corte de podcast (${pc.style}): ${pc.shots.length} planos, gancho ${pc.report.hook}, arco ${pc.report.arc}, fim ${pc.report.ending}${pc.report.graphics.length ? `, gráficos: ${pc.report.graphics.join(', ')}` : ''}`);
       plan = { scenes: [], layers: [], sfx: [], elements: [] };
     } else if (options.kineticTheme === 'design') {
@@ -1096,6 +1109,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
       inserted: r.inserted,
       ...(r.inserted ? {} : { tried: r.tried ?? 0, reason: r.reason || null, source: r.source || null }),
       layout: r.layout,
+      ...(r.notice ? { notice: r.notice } : {}),
       ...(r.framing ? { framing: r.framing } : {}),
       items: (r.items || []).map((it) => ({ ...it, start: +toOrig(it.start).toFixed(3), end: +toOrig(it.end).toFixed(3) })),
     };

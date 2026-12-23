@@ -96,6 +96,9 @@ export default function Result({ job, onReset, onEditTimeline }) {
               </span>
             </div>
           )}
+          {r.broll?.notice && r.broll.inserted > 0 && (
+            <div role="status" style={{ padding: '11px 13px', borderRadius: 12, fontSize: 13, lineHeight: 1.45, border: '1px solid rgba(255,170,60,0.55)', background: 'rgba(255,170,60,0.1)' }}>{r.broll.notice}</div>
+          )}
           {r.broll?.framing?.mode === 'none' && r.broll.inserted > 0 && (
             <div role="status" style={{ display: 'flex', gap: 10, padding: '11px 13px', borderRadius: 12, fontSize: 13, lineHeight: 1.45, border: '1px solid rgba(255,170,60,0.55)', background: 'rgba(255,170,60,0.1)' }}>
               <Icon name="alert" size={17} strokeWidth={2.2} />

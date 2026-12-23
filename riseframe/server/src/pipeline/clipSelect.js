@@ -283,6 +283,11 @@ export async function selectClips(transcript, meta, options = {}, cfg = null) {
   const goal = CLIP_GOALS[options.clipGoal] ? options.clipGoal : 'auto';
   const S = toSentences(transcript);
   if (!S.length) return [];
+  // o vídeo já é o corte: vai inteiro
+  if (options.clipWhole === true) {
+    const r = ruleScore(S, 0, S.length - 1, goal);
+    return [{ start: 0, end: Number(meta?.duration) || S[S.length - 1].end, hook: null, title: titleFrom(S[0].text), score: null, type: r.type, typeLabel: CLIP_TYPES[r.type], reason: '', by: 'inteiro', goal }];
+  }
   let picked = null;
   let by = 'regras';
   if (cfg && llmAvailable(cfg)) {

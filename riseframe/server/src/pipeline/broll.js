@@ -3,6 +3,8 @@ import fs from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline as streamPipeline } from 'node:stream/promises';
+import { parseYoutubeUrl } from '../../../shared/youtubeUrl.js';
+import { youtubeCandidates, downloadYoutubeScene } from './youtubeScenes.js';
 import { config } from '../config.js';
 import { runFfmpeg, x264Fast } from './ffmpeg.js';
 import { averageSubjectCenter } from './reframe.js';
@@ -381,6 +383,7 @@ export function resolveSource(wanted, { apiKey, pixabayKey, googleReady } = {}) 
   if (wanted === 'pixabay') return pixabayKey || site ? 'pixabay' : 'mix';
   if (wanted === 'google') return googleReady || site ? 'google' : 'mix';
   if (wanted === 'unsplash') return config.broll.unsplashKey ? 'unsplash' : 'mix';
+  if (wanted === 'youtube') return 'youtube'; // cenas com licença Creative Commons (youtubeScenes.js)
   if (['wikimedia', 'mix'].includes(wanted)) return wanted; // NASA/Openverse saíram: viram a mistura
   return 'mix';
 }
@@ -534,7 +537,26 @@ export async function brollCandidates(query, opts = {}) {
     return mixed.slice(0, Math.max(limit, 9));
   }
   const out = [];
+  let ytError = '';
   try {
+    if (source === 'youtube') {
+      try { out.push(...await youtubeCandidates(query, { limit })); } catch (err) {
+        ytError = String(err.message || err).slice(0, 200);
+        log.warn(`cenas do YouTube "${query}": ${ytError}`);
+      }
+      // pouca coisa com licença livre: completa com os bancos e com a arte sacra em domínio público
+      if (out.length < 3) {
+        const art = query.replace(/\b(scene|cinematic|movie|cena)\b/gi, '').replace(/\s+/g, ' ').trim();
+        const more = await Promise.all([
+          brollCandidates(query, { ...opts, source: 'mix', limit: 3 }).then((l) => l.slice(0, 3)).catch(() => []), // (no app de PC, pela conta do site)
+          wikimediaCandidates(/jesus|bible|david|moses|noah|daniel|elijah|cristo/i.test(art) ? `${art} painting` : art, { kind: 'image', limit: 3 }).catch(() => []),
+        ]);
+        for (const c of more.flat()) if (!out.some((x) => x.id === c.id)) out.push(c);
+      }
+      const list = out.slice(0, limit);
+      if (ytError) list.ytError = ytError;
+      return list;
+    }
     if (source === 'pixabay') {
       out.push(...await pixabayCandidates(query, { key: pixabayKey, orientation, limit, targetH, lang }));
       // vídeos e fotos intercalados (vídeo primeiro)
@@ -644,6 +666,14 @@ export async function downloadMedia(link, thumb, dest, isImage, { fetchOnce = do
   }
 }
 
+/** A mídia escolhida no disco: cena do YouTube (só o trecho) ou arquivo do banco. */
+async function fetchBroll(m, thumb, link, dest, isImage) {
+  if (!isImage && parseYoutubeUrl(link)) {
+    return downloadYoutubeScene(link, dest, { need: Math.max(1.5, m.end - m.start), at: Number.isFinite(m.at) ? m.at : null, query: m.query || '', own: m.own === true });
+  }
+  return downloadMedia(link, thumb, dest, isImage);
+}
+
 /** Roda `fn` em cada item com no máximo `n` ao mesmo tempo (resultado na ordem dos itens). */
 async function pool(items, n, fn) {
   const out = new Array(items.length);
@@ -742,14 +772,14 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
   const plan = Array.isArray(options.brollPlan) && options.brollPlan.length ? options.brollPlan : null;
   // Busca e download em paralelo (3 por vez), com prazo total: passou do prazo, os
   // momentos que faltam ficam sem B-roll — o vídeo segue em vez de travar.
-  const deadline = Date.now() + (options.brollBudgetMs ?? 150000);
+  const deadline = Date.now() + (options.brollBudgetMs ?? (source === 'youtube' || (options.brollPlan || []).some((p) => parseYoutubeUrl(p?.url)) ? 420000 : 150000));
   const late = () => Date.now() > deadline;
   const maxClips = options.brollMax ?? 12;
   const todo = plan ? plan.filter((p) => p && !p.remove).slice(0, maxClips) : moments;
   let done = 0;
   const tick = () => { done++; onProgress?.(0.4 * (done / Math.max(1, todo.length))); };
   onProgress?.(0.01);
-  const miss = { none: 0, failed: 0, late: 0, lastError: '' };
+  const miss = { none: 0, failed: 0, late: 0, lastError: '', yt: '' };
   const got = await pool(todo, 3, async (item, idx) => {
     try {
       if (late()) { miss.late++; log.warn(`B-roll: prazo esgotado, pulando o momento ${idx + 1}`); return null; }
@@ -762,7 +792,7 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
         let file = p.file || null; // mídia própria já resolvida pelo servidor
         if (!file && p.url) {
           file = path.join(work, `broll_${idx}.${extOf(p.url, isImage)}`);
-          await downloadMedia(p.url, p.thumb, file, isImage);
+          await fetchBroll({ ...p, start, end }, p.thumb, p.url, file, isImage);
         }
         if (!file) return null;
         // começo preto (fade do preto no vídeo de banco) pula; mídia toda escura sai
@@ -777,10 +807,13 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
         ...(m.entity ? { entity: m.entityKind || 'other' } : {}),
         ...(m.text && !m.entity ? { context: m.text } : {}),
       });
+      if (raw.ytError) miss.yt = raw.ytError;
       const cands = raw.filter((c) => !usedIds.has(c.id));
       // Nome citado (marca/pessoa/lugar): o resultado mais certeiro, sem sortear. Cena
       // genérica: só o que combina com a busca; entre os melhores, vídeo (movimento) primeiro
-      const ranked = m.entity ? cands : raw.vision?.used ? cands : rankByRelevance(cands, m.query);
+      // (cenas do YouTube já vêm na ordem certa: título, cara de cena e duração)
+      const ordered = m.entity || raw.vision?.used || cands[0]?.source === 'youtube';
+      const ranked = ordered ? cands : rankByRelevance(cands, m.query);
       // CONTEXTO: o Claude olha as miniaturas com a frase falada e escolhe (ou recusa todas)
       let vis = raw.vision?.used ? { used: true, none: raw.vision.none, cands: ranked } : null;
       if (!vis && !m.entity && m.text && visionCfg) vis = await visionRank(ranked, { text: m.text, query: m.query, cfg: visionCfg });
@@ -793,20 +826,22 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
         return null;
       }
       // o escolhido e, se ele vier todo escuro, os próximos da lista (até 3)
-      const tries = [hit, ...(m.entity ? cands : vis?.used ? vis.cands : top).filter((c) => c !== hit && !usedIds.has(c.id))].slice(0, 3);
+      const tries = [hit, ...(m.entity || ordered ? cands : vis?.used ? vis.cands : top).filter((c) => c !== hit && !usedIds.has(c.id))].slice(0, 3);
       for (let k = 0; k < tries.length; k++) {
         const h = tries[k];
+        // reserva antes de baixar: os momentos são buscados juntos e escolhiam a mesma mídia
+        if (usedIds.has(h.id) && k < tries.length - 1) continue;
+        usedIds.add(h.id);
         const isImage = h.kind !== 'video';
         const dest = path.join(work, `broll_${idx}_${k}.${extOf(h.link, isImage)}`);
         try {
-          await downloadMedia(h.link, h.thumb, dest, isImage);
+          await fetchBroll({ ...m, at: h.at, own: h.own }, h.thumb, h.link, dest, isImage);
         } catch (e) {
           if (k === tries.length - 1) throw e;
           continue;
         }
         const dk = await darkLead(dest, { isImage });
         if (dk.allDark) { log.info(`B-roll "${m.query}": resultado todo escuro, tentando o próximo`); continue; }
-        usedIds.add(h.id);
         if (h.ping) pingUnsplash(h.ping, config.broll.unsplashKey);
         if (dk.offset > 0 && !isImage) log.info(`B-roll "${m.query}": começo preto de ${dk.offset.toFixed(2)} s pulado`);
         return { ...m, file: dest, isImage, link: h.link, credit: h.credit || null, license: h.license || null, page: h.page || null, source: h.source, logo: Boolean(h.logo && isImage), ...(dk.offset > 0 && !isImage ? { offset: dk.offset } : {}) };
@@ -826,6 +861,7 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
   if (!clips.length) {
     // nenhuma imagem entrou: o motivo vai para o relatório (a tela de resultado mostra)
     const why = [
+      miss.yt ? `YouTube: ${miss.yt.replace(/\.$/, '')}` : '',
       miss.none ? `nenhuma imagem encontrada para ${miss.none} trecho(s)` : '',
       miss.failed ? `${miss.failed} download(s) falharam${miss.lastError ? ` (${miss.lastError})` : ''}` : '',
       miss.late ? `${miss.late} trecho(s) passaram do tempo limite da busca` : '',
@@ -1017,5 +1053,5 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
     ...(c.license ? { license: c.license } : {}), ...(c.page ? { page: c.page } : {}),
   }));
   if (visionStats.checked) log.info(`B-roll pela imagem (Claude): ${visionStats.checked} trecho(s) conferidos, ${visionStats.refused} sem imagem que combinasse`);
-  return { output, inserted: clips.length, items, layout, ...(framing ? { framing } : {}), ...(visionStats.checked ? { vision: visionStats } : {}) };
+  return { output, inserted: clips.length, items, layout, ...(miss.yt ? { notice: `As cenas do YouTube não vieram (${miss.yt.replace(/\.$/, '')}); entraram imagens dos acervos livres.` } : {}), ...(framing ? { framing } : {}), ...(visionStats.checked ? { vision: visionStats } : {}) };
 }

@@ -27,7 +27,9 @@ import { remuxByKeepSegments, remapTranscript, snapKeep } from '../pipeline/time
 import { markFillers } from '../pipeline/cleanup.js';
 import { preciseRemovals, audioAnalysis, detectNoises } from '../pipeline/cutRefine.js';
 import { CLIP_GOALS } from '../pipeline/clipSelect.js';
-import { podcastDefaults, cleanPodcastStyle } from '../../../shared/podcastCut.js';
+import { convertAspect } from '../pipeline/render.js';
+import { wordsWithin } from '../pipeline/clips.js';
+import { podcastDefaults, cleanPodcastStyle, cleanClipModel, clipModelOptions } from '../../../shared/podcastCut.js';
 import { cleanNames } from '../../../shared/podcastStack.js';
 import { musicBeats } from '../pipeline/beats.js';
 import { sanitizeHeadline, sanitizeCover, makeCover } from '../pipeline/headline.js';
@@ -609,6 +611,11 @@ function sanitizeBrollPlan(raw) {
     // sem o B-roll revisado. Endereço interno (localhost, rede privada) continua recusado.
     const okUrl = (u) => typeof u === 'string' && u.length < 2048 && /^https?:\/\/[^\s]+$/i.test(u) && isPublicUrl(u);
     if (okUrl(p.url)) item.url = p.url;
+    // cena do YouTube: onde começa (s) e se foi a pessoa que indicou o vídeo
+    if (item.kind === 'video' && parseYoutubeUrl(p.url)) {
+      if (Number.isFinite(Number(p.at)) && p.at !== null && p.at !== '') item.at = clampNum(p.at, 0, 6 * 3600, 0);
+      if (p.own === true) item.own = true;
+    }
     // Miniatura: reserva quando o site da imagem original recusa o download.
     if (okUrl(p.thumb)) item.thumb = p.thumb;
     // Sem a original mas com a miniatura: usa a miniatura (melhor que perder o momento).
@@ -776,11 +783,11 @@ export function parseOptions(raw) {
       },
     } : {}),
     // Fonte das imagens de B-roll: pexels | pixabay | wikimedia | google | mix (tudo).
-    imageSource: ['pexels', 'pixabay', 'unsplash', 'wikimedia', 'google', 'mix'].includes(o.imageSource) ? o.imageSource : 'mix',
+    imageSource: ['pexels', 'pixabay', 'unsplash', 'wikimedia', 'google', 'youtube', 'mix'].includes(o.imageSource) ? o.imageSource : 'mix',
     // Título fixo no vídeo e capa (quadro + título em JPG; opcional no início do vídeo).
     headline: sanitizeHeadline(o.headline),
     cover: sanitizeCover(o.cover),
-    niche: ['auto', 'leadership', 'mentor', 'medical', 'fitness', 'finance', 'business', 'marketing', 'education', 'tech', 'mindset', 'law', 'realestate'].includes(o.niche) ? o.niche : 'auto',
+    niche: ['auto', 'leadership', 'mentor', 'medical', 'fitness', 'finance', 'business', 'marketing', 'education', 'tech', 'mindset', 'law', 'realestate', 'faith'].includes(o.niche) ? o.niche : 'auto',
     // Chave do Pexels vinda da interface (opcional). Sanitiza: só o formato esperado
     // (alfanumérico, 20–80 chars) é aceito; qualquer outra coisa é descartada.
     pexelsKey: typeof o.pexelsKey === 'string' && /^[A-Za-z0-9]{20,80}$/.test(o.pexelsKey.trim()) ? o.pexelsKey.trim() : '',
@@ -872,6 +879,10 @@ export function parseOptions(raw) {
     clipGoal: CLIP_GOALS[o.clipGoal] ? o.clipGoal : 'auto',
     // Cortes: a frase mais forte abre o clipe (gancho) antes do contexto.
     clipHook: o.clipHook !== false,
+    // Cortes já editados no estilo do podcast: 'auto' | um estilo | 'simples' (só legenda e cor)
+    clipModel: cleanClipModel(o.clipModel),
+    clipWhole: o.clipWhole === true, // o vídeo já é o corte: aplica o estilo nele inteiro
+    clipMusic: o.clipMusic !== false, // trilha do estilo
     // Vídeo longo → UM vídeo curto de ~N segundos (0 = desligado). Diferente dos cortes (vários clipes).
     shortTarget: Number(o.shortTarget) > 0 ? clampNum(o.shortTarget, 15, 600, 60) : 0,
     clipAspect: ['original', '9:16', '16:9', '1:1'].includes(o.clipAspect) ? o.clipAspect : '9:16',
@@ -1192,6 +1203,8 @@ jobsRouter.post('/broll/plan', requireAuth, requireVerified, async (req, res) =>
     const src = resolveSource(options.imageSource, { apiKey, pixabayKey, googleReady: googleReady(google) });
 
     const out = [];
+    let ytError = '';
+    const picked = new Set();
     const { visionRank, visionReady, momentText } = await import('../pipeline/brollVision.js');
     const { llmConfig } = await import('../pipeline/llm.js');
     const llmCfg = llmConfig(options);
@@ -1205,16 +1218,21 @@ jobsRouter.post('/broll/plan', requireAuth, requireVerified, async (req, res) =>
       });
       // os mais coerentes com a busca primeiro (o 1º já vem escolhido na revisão); com a visão
       // do Claude, o 1º é o que ele escolheu olhando a imagem com a frase falada
-      let sorted = m.entity ? candidates : sortByRelevance(candidates, m.query);
+      if (candidates.ytError) ytError = candidates.ytError;
+      let sorted = m.entity || candidates[0]?.source === 'youtube' ? candidates : sortByRelevance(candidates, m.query);
       let noMatch = false;
       if (!m.entity && visCfg && sorted.length) {
         const v = await visionRank(sorted, { text: momentText(transcript.segments, m), query: m.query, cfg: visCfg });
         if (v.used && v.none) noMatch = true;
         else if (v.used) sorted = v.cands;
       }
+      // cada momento começa numa mídia diferente (a repetida vai para o fim da lista)
+      const fresh = sorted.findIndex((c) => !picked.has(c.id));
+      if (fresh > 0 && !m.entity) sorted = [...sorted.slice(fresh), ...sorted.slice(0, fresh)];
+      if (sorted[0]) picked.add(sorted[0].id);
       out.push({ start: m.start, end: m.end, term: m.term || m.query, query: m.query, candidates: sorted, ...(noMatch ? { noMatch: true } : {}), ...(m.entity ? { entity: m.entity, entityKind: m.entityKind } : {}) });
     }
-    res.json({ source: src, moments: out });
+    res.json({ source: src, moments: out, ...(ytError ? { notice: `As cenas do YouTube não vieram (${ytError}). Usei os acervos livres.` } : {}) });
   } catch (err) {
     res.status(500).json({ error: err.message || 'falha ao planejar o B-roll' });
   }
@@ -1248,6 +1266,15 @@ jobsRouter.post('/broll/faces', requireAuth, async (req, res) => {
 jobsRouter.post('/broll/search', requireAuth, requireVerified, async (req, res) => {
   const query = String(req.body?.query || '').trim().slice(0, 80);
   if (query.length < 2) return res.status(400).json({ error: 'digite o que buscar' });
+  // colou um link do YouTube: aquele vídeo (a pessoa responde pelo direito de usar)
+  if (parseYoutubeUrl(req.body?.query)) {
+    try {
+      const { youtubeOwnCandidate } = await import('../pipeline/youtubeScenes.js');
+      return res.json({ source: 'youtube', query, candidates: [await youtubeOwnCandidate(req.body.query)] });
+    } catch (err) {
+      return res.status(502).json({ error: err.message || 'não deu para abrir este vídeo do YouTube' });
+    }
+  }
   const s = getSettings(req.user.id);
   const apiKey = s.pexelsKey || config.broll.pexelsKey;
   const google = googleConfig();
@@ -1258,7 +1285,7 @@ jobsRouter.post('/broll/search', requireAuth, requireVerified, async (req, res) 
   const brand = brandIn(query);
   try {
     const candidates = await brollCandidates(brand ? entityQuery(brand, 'brand') : query, { source, apiKey, google, pixabayKey, orientation, targetH: 1280, limit: source === 'mix' ? 9 : 8, unrestricted: google.unrestricted, lang: 'pt', ...(brand ? { entity: 'brand' } : {}) });
-    res.json({ source, query, candidates });
+    res.json({ source, query, candidates, ...(candidates.ytError ? { notice: candidates.ytError } : {}) });
   } catch (err) {
     res.status(500).json({ error: err.message || 'falha na busca' });
   }
@@ -1996,10 +2023,17 @@ jobsRouter.post('/jobs/:id/clips/:index/edit', requireAuth, requireVerified, asy
     dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'rf-clipe-'));
     const cut = await remuxByKeepSegments(job.inputPath, dir, meta, keep, () => {}, 'clipe');
     const dest = path.join(config.paths.uploads, `${nanoid(12)}.mp4`);
-    await fs.promises.copyFile(cut.output, dest);
+    // corte feito num modelo de podcast: abre já no enquadramento do corte pronto (rosto de quem fala,
+    // reações), e não no meio do vídeo deitado
+    let ready = cut.output;
+    if (clip.model) {
+      const own = clipModelOptions(job.options, clip.model);
+      ready = await convertAspect(cut.output, dir, await probeSummary(cut.output), own, cut.output, () => {}).then((r) => r.output).catch(() => cut.output);
+    }
+    await fs.promises.copyFile(ready, dest);
     // As muletas, gagueiras e frases refeitas do clipe já abrem riscadas (o render da
     // timeline não limpa de novo, para respeitar o que o usuário devolver).
-    const raw = remapTranscript(tr, keep);
+    const raw = remapTranscript(Number.isFinite(clip.wordsTo) ? wordsWithin(tr, clip.wordsFrom, clip.wordsTo) : tr, keep);
     const local = job.options?.autoClean ? markFillers(raw, { aggressive: job.options.cutStrength === 'forte' }) : raw;
     const cmeta = await probeSummary(dest);
     const base = path.parse(job.filename || 'video').name;
@@ -2013,7 +2047,7 @@ jobsRouter.post('/jobs/:id/clips/:index/edit', requireAuth, requireVerified, asy
         provider: { transcribe: tr.provider || 'clips' },
         transcript: local,
         editorTranscript: { provider: tr.provider, language: tr.language, segments: local.segments },
-        fromClip: { jobId: job.id, index: clip.index, title: clip.title, aspect: clip.aspect },
+        fromClip: { jobId: job.id, index: clip.index, title: clip.title, aspect: clip.aspect, ...(clip.face?.h ? { face: clip.face } : {}) },
       },
     });
     res.status(201).json(queue.public(created));
@@ -2433,6 +2467,9 @@ jobsRouter.get('/jobs/:id/subject', async (req, res) => {
   const job = queue.get(req.params.id);
   if (!job) return res.status(404).json({ error: 'job não encontrado' });
   if (!job.inputPath || !fs.existsSync(job.inputPath)) return res.status(410).json({ error: 'o vídeo de origem expirou' });
+  // corte de podcast: o rosto já foi medido quando o corte foi gerado (medir de novo leva o tempo do vídeo)
+  const known = job.report?.fromClip?.face;
+  if (known?.h) return res.json({ ...known, source: 'face', track: [] });
   try {
     const key = `${job.id}:${job.inputPath}`;
     if (!subjectCache.has(key)) {

@@ -5,6 +5,7 @@ import { PrimaryButton, GhostButton } from './ui.jsx';
 import Icon from './Icon.jsx';
 import Processing from './Processing.jsx';
 import { pickExportTarget, setPendingExport } from '../exportTarget.js';
+import { parseYoutubeUrl } from '../../../shared/youtubeUrl.js';
 import { sourceUrl, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, speakersApi, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl, voiceStudioApi, generateVoiceApi, processMediaApi, musicBeatsApi } from '../api.js';
 import { MASK_SHAPES, cleanMask, maskGrid, cleanSpeed, SPEED_PRESETS } from '../../../shared/layerMask.js';
 import { reuseData, fitReuse, REUSE_KEYS } from '../../../shared/projectReuse.js';
@@ -3343,7 +3344,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       const portrait = aspectSel === '9:16' || (aspectSel !== '16:9' && aspectSel !== '1:1' && (!v || v.videoHeight >= v.videoWidth));
       const r = await searchBroll(query, imageSource, portrait ? 'portrait' : 'landscape');
       if (!r.candidates?.length) setBrollErr(`Nada encontrado para “${query}”. Tente outro termo ou outra fonte.`);
-      else setMoment(i, { candidates: r.candidates, pick: 0, removed: false, query, term: query, myMediaId: null, myThumb: null });
+      else {
+        const pasted = parseYoutubeUrl(query); // link colado: a busca do momento continua a mesma
+        if (r.notice) setBrollErr(`As cenas do YouTube não vieram (${r.notice}). Mostro os acervos livres.`);
+        setMoment(i, { candidates: r.candidates, pick: 0, removed: false, ...(pasted ? {} : { query, term: query }), ytAt: null, myMediaId: null, myThumb: null });
+      }
     } catch (e) {
       setBrollErr(e.message);
     } finally {
@@ -3375,6 +3380,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         myThumb: null, myMediaId: null, myKind: null,
       }));
       setBrollReview({ source: plan.source, moments });
+      if (plan.notice) setBrollErr(plan.notice);
       if (!moments.length) setBrollErr('Nenhum momento de B-roll foi sugerido para este vídeo.');
     } catch (err) {
       setBrollErr(err.message || 'falha ao planejar o B-roll');
@@ -3493,7 +3499,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       if (m.myMediaId) return { start: m.start, end: m.end, mediaId: m.myMediaId, kind: m.myKind, query: m.term, ...frame };
       const c = m.candidates[m.pick];
       if (!c) return { start: m.start, end: m.end, remove: true };
-      return { start: m.start, end: m.end, url: c.link, thumb: c.thumb || undefined, kind: c.kind, ...(c.logo ? { logo: true } : {}), query: m.term, credit: c.credit || null, ...(c.license ? { license: c.license } : {}), ...(c.page ? { page: c.page } : {}), ...(c.ping ? { ping: c.ping } : {}), ...frame };
+      return { start: m.start, end: m.end, url: c.link, thumb: c.thumb || undefined, kind: c.kind, ...(c.logo ? { logo: true } : {}), query: m.term, credit: c.credit || null, ...(c.license ? { license: c.license } : {}), ...(c.page ? { page: c.page } : {}), ...(c.ping ? { ping: c.ping } : {}), ...(c.source === 'youtube' ? { query: m.query || m.term, ...(Number.isFinite(m.ytAt) ? { at: m.ytAt } : Number.isFinite(c.at) ? { at: c.at } : {}), ...(c.own ? { own: true } : {}) } : {}), ...frame };
     });
   }
 
@@ -6440,7 +6446,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       ...(brollOn !== false ? (brollReview?.moments || []) : []).filter((m) => !m.removed).map((m) => ({ start: Number(m.start), end: Number(m.end) }))].filter((c) => c.end > c.start);
     const aspect = (FMT_WH[aspectSel]?.[0] || vdim?.w || 1080) / (FMT_WH[aspectSel]?.[1] || vdim?.h || 1920);
     const keep = textLayers.filter((l) => !l.smart);
-    const pc = podcastPlan({ segments: smartSegments(), dur, style: pcStyle, aspect, face: vslFace, available: sfxAvailable(), cta: pcCta, turns, names: pcNames, hook: pcHook, covers });
+    const pc = podcastPlan({ segments: smartSegments(), dur, style: pcStyle, aspect, face: pcFace, available: sfxAvailable(), cta: pcCta, turns, names: pcNames, hook: pcHook, covers });
     const now = Date.now();
     // legenda do estilo (dá para trocar depois na aba Legenda)
     setCapField({ captionTemplate: pc.caption.captionTemplate, captionColor: pc.caption.captionColor || 'white', captionFont: pc.caption.captionFont || 'auto', captionPosition: pc.caption.captionPosition || 'auto',
@@ -6567,6 +6573,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   // posição do card: o rosto achado no vídeo (como o automático); foco arrastado à mão na tela
   // dividida decide; o foco do Enquadramento é o ponto do zoom, não o rosto — não serve aqui
   const srcAr = vdim?.w && vdim?.h ? vdim.w / vdim.h : null;
+  // Corte de podcast: o rosto MEDIDO (com a altura dele), mesmo com o enquadramento manual
+  const pcFace = subject?.h && srcAr && Math.abs(srcAr - vslAr) < 0.03 ? { x: subject.x, y: subject.y, h: subject.h } : null;
   const vslFace = splitManual ? { x: focus.x, y: focus.y } : subject && srcAr && Math.abs(srcAr - vslAr) < 0.03 ? { x: subject.x, y: subject.y, ...(subject.h ? { h: subject.h } : {}) } : null;
   // prints de prova (perfil, resultados): os do assistente de criação + os escolhidos aqui
   const [vslProofs, setVslProofs] = useState(() => (Array.isArray(options?.vslProofs) ? options.vslProofs.filter((p) => p && p.mediaId).slice(0, 8) : []));
@@ -6665,11 +6673,13 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   const kinAutoRef = useRef(false);
   useEffect(() => {
     if (!restored || kinAutoRef.current) return;
+    // o corte de podcast põe a legenda e o título abaixo do queixo: espera a busca do rosto
+    if (options?.kinetic === true && options?.kineticTheme === 'podcast' && sourceId && (!subjectDone || !vdim)) return;
     kinAutoRef.current = true;
     if (options?.vsl === true) return; // o VSL monta no efeito abaixo (espera o rosto)
     if (options?.kinetic === true && freshRef.current && !textLayers.some((l) => l.smart)) placeKinetic();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restored]);
+  }, [restored, subjectDone, vdim]);
   // "Reel VSL" marcado no começo: monta quando o projeto abriu e a busca do rosto terminou
   const vslAutoRef = useRef(false);
   useEffect(() => {
@@ -10346,7 +10356,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               </div>
               <div style={{ fontSize: 11, color: C.faint, fontWeight: 600, letterSpacing: 0.3, marginBottom: 6 }}>DE ONDE VÊM AS IMAGENS</div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
-                {BROLL_SOURCES.filter((o) => (o.id !== 'pexels' || caps.brollReady) && (o.id !== 'pixabay' || caps.pixabayReady) && (o.id !== 'google' || caps.googleImagesReady)).map((o) => (
+                {BROLL_SOURCES.filter((o) => (o.id !== 'youtube' || caps.youtubeImport !== false) && (o.id !== 'pexels' || caps.brollReady) && (o.id !== 'pixabay' || caps.pixabayReady) && (o.id !== 'google' || caps.googleImagesReady)).map((o) => (
                   <button key={o.id} title={o.hint} disabled={brollBusy}
                     onClick={() => { setImageSource(o.id); if (brollReview) reviewBroll(o.id); }}
                     style={{ ...framingTab(imageSource === o.id), flex: '1 1 auto' }}>{o.label}</button>
@@ -10416,7 +10426,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                         {isSel && (
                           <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 8, display: 'grid', gap: 6 }}>
                             <form onSubmit={(e) => { e.preventDefault(); searchMoment(i, new FormData(e.currentTarget).get('q')); }} style={{ display: 'flex', gap: 5 }}>
-                              <input name="q" key={`${m.key || i}-${m.query}`} defaultValue={m.query || m.term} placeholder="Buscar outra imagem (ex.: reunião, café, academia)"
+                              <input name="q" key={`${m.key || i}-${m.query}`} defaultValue={m.query || m.term} placeholder={imageSource === 'youtube' ? 'Buscar cena ou colar um link do YouTube' : 'Buscar outra imagem (ex.: reunião, café, academia)'}
                                 style={{ flex: 1, minWidth: 0, minHeight: 30, padding: '0 9px', borderRadius: 8, border: `1px solid ${C.border}`, background: 'rgba(0,0,0,0.35)', color: C.text, fontSize: 12, fontFamily: 'inherit' }} />
                               <button type="submit" disabled={searching === i} style={{ ...zoomBtn, width: 'auto', padding: '0 10px', fontSize: 11, fontWeight: 700 }}>{searching === i ? '…' : 'Buscar'}</button>
                             </form>
@@ -10440,6 +10450,19 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                             )}
                             {!m.removed && m.candidates[m.pick]?.credit && !m.myMediaId && (
                               <div style={{ fontSize: 10.5, color: C.faint }}>Crédito: {m.candidates[m.pick].credit}</div>
+                            )}
+                            {!m.removed && !m.myMediaId && m.candidates[m.pick]?.source === 'youtube' && (
+                              <div data-yt-scene style={{ display: 'grid', gap: 5, fontSize: 11, color: C.muted, background: 'rgba(255,255,255,0.03)', border: `1px solid ${C.border}`, borderRadius: 8, padding: '7px 9px' }}>
+                                <div style={{ color: C.text, lineHeight: 1.35 }}>{m.candidates[m.pick].desc}</div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>Começar em
+                                    <input data-yt-at key={`${m.candidates[m.pick].id}-${m.pick}`} defaultValue={ytClock(m.ytAt ?? m.candidates[m.pick].at)} placeholder="auto" onBlur={(e) => setMoment(i, { ytAt: ytSeconds(e.target.value) })}
+                                      title="Minuto e segundo da cena (ex.: 1:23). Vazio: o editor escolhe a parte mais vista ou o capítulo que combina."
+                                      style={{ width: 58, height: 24, borderRadius: 6, border: `1px solid ${C.border}`, background: 'rgba(0,0,0,0.35)', color: C.text, fontSize: 11.5, textAlign: 'center', fontFamily: 'inherit' }} /></label>
+                                  <a href={`${m.candidates[m.pick].page}${(m.ytAt ?? m.candidates[m.pick].at) > 0 ? `&t=${Math.floor(m.ytAt ?? m.candidates[m.pick].at)}s` : ''}`} target="_blank" rel="noreferrer" style={{ color: C.orangeSoft, fontWeight: 700 }}>Ver no YouTube ↗</a>
+                                </div>
+                                <div style={{ color: C.faint, lineHeight: 1.4 }}>{m.candidates[m.pick].own ? 'Vídeo indicado por você: use só se for seu ou se tiver permissão.' : 'Licença Creative Commons: cite o canal na descrição do post. A imagem acima é a capa; a cena entra no vídeo final.'}</div>
+                              </div>
                             )}
                             {!m.removed && (<>
                             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: C.muted }}>
@@ -13614,8 +13637,12 @@ const BROLL_LAYOUTS = [
   { id: 'bottom', label: 'Dividido · você em cima', hint: 'Você na metade de cima, B-roll na de baixo' },
 ];
 
+/** Segundos ⇄ "1:23" do começo da cena do YouTube. */
+const ytClock = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '');
+const ytSeconds = (t) => { const p = String(t || '').trim().split(':').map(Number); return !String(t || '').trim() || p.some((n) => !Number.isFinite(n) || n < 0) ? null : p.reduce((a, n) => a * 60 + n, 0); };
 const BROLL_SOURCES = [
   { id: 'mix', label: 'Tudo ✨', hint: 'Mistura vídeos e fotos de todos os bancos gratuitos — escolha entre todos' },
+  { id: 'youtube', label: '▶ YouTube', hint: 'Cenas de vídeos com licença Creative Commons (com o canal no crédito). Ou cole o link de um vídeo que você pode usar.' },
   { id: 'pexels', label: '▶ Pexels', hint: 'Vídeos e fotos livres de direitos' },
   { id: 'pixabay', label: '▶ Pixabay', hint: 'Vídeos e fotos livres de direitos' },
   { id: 'unsplash', label: 'Unsplash', hint: 'Fotos livres (com crédito ao fotógrafo)' },

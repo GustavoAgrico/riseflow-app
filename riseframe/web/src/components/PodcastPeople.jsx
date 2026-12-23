@@ -14,7 +14,7 @@ export default function PodcastPeople({ hook = '', onHook, names, onNames, peopl
   const put = (who, k, v) => onNames({ ...N, [who]: { ...(N[who] || {}), [k]: v } });
   return (
     <div data-podcast-people style={{ display: 'grid', gap: 5 }}>
-      <input data-podcast-hook value={hook} maxLength={80} onChange={(e) => onHook(e.target.value)} placeholder="Título do gancho (vazio = a frase mais forte)" style={inp} />
+      {onHook && <input data-podcast-hook value={hook} maxLength={80} onChange={(e) => onHook(e.target.value)} placeholder="Título do gancho (vazio = a frase mais forte)" style={inp} />}
       {WHO.filter(([id]) => id !== 'guest2' || three || people > 2).map(([id, label, color]) => (
         <div key={id} style={{ display: 'grid', gridTemplateColumns: 'auto 1fr 1fr', gap: 5, alignItems: 'center' }}>
           <span title={`${label}: cor da legenda`} style={{ width: 9, height: 9, borderRadius: 99, background: color }} />

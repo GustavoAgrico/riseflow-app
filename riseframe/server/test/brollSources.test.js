@@ -68,7 +68,8 @@ test("'mix' junta Pixabay e Wikimedia aos demais; fonte indisponível cai para a
   assert.equal(resolveSource('pexels', {}), 'mix');
   assert.equal(resolveSource('pixabay', { pixabayKey: 'k' }), 'pixabay');
   assert.equal(resolveSource('wikimedia', {}), 'wikimedia');
-  assert.equal(resolveSource('youtube', {}), 'mix');
+  assert.equal(resolveSource('youtube', {}), 'youtube', 'cenas com licença livre (v1.152)');
+  assert.equal(resolveSource('vimeo', {}), 'mix', 'fonte que não existe');
   assert.equal(resolveSource('nasa', {}), 'mix', 'NASA saiu');
   assert.equal(resolveSource('openverse', {}), 'mix', 'Openverse saiu');
   assert.equal(extOf('https://x/a.webm', false), 'webm');
@@ -109,7 +110,8 @@ test('app de PC sem chaves: a fonte escolhida vai para o site (que tem as chaves
     assert.equal(resolveSource('pexels', {}), 'pexels');
     assert.equal(resolveSource('pixabay', {}), 'pixabay');
     assert.equal(resolveSource('google', {}), 'google');
-    assert.equal(resolveSource('youtube', {}), 'mix');
+    assert.equal(resolveSource('youtube', {}), 'youtube', 'cenas com licença livre (v1.152)');
+    assert.equal(resolveSource('vimeo', {}), 'mix', 'fonte que não existe');
     // com a chave do Pexels aqui mas sem a do Google: "Google" continua SÓ Google (pelo site)
     assert.equal(resolveSource('google', { apiKey: 'k' }), 'google');
     assert.equal(resolveSource('pexels', { googleReady: true }), 'pexels');

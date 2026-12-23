@@ -398,3 +398,20 @@ uma cor só; dá para trocar apresentador ⇄ convidado no editor.
 **Diferenças em relação às referências:** o nome fica na frente da pessoa (lá ele é encaixado no
 cenário); a tela dividida do gancho e as colagens/ilustrações sob medida não são geradas; a reação de
 quem ouve só entra quando o vídeo aberto mostra as duas pessoas.
+
+## Vários cortes, cada um no modelo (v1.151)
+
+O formato **Podcast / Cortes** escolhia os trechos, mas entregava cada um só com legenda, cor e
+enquadramento. Agora cada corte passa pela edição completa do estilo (o mesmo pipeline do vídeo único).
+
+- **Tela só de cortes:** modelo de edição, quantos cortes (1, 3, 5, 8 ou o vídeo inteiro), duração
+  (curto, médio, longo: as referências têm de 92 a 119 s), nomes, trilha e chamada final.
+- **Automático** (`pickClipStyle`): 3 ou mais números em sequência → Explicação em etapas; história
+  pesada → Relato íntimo; conselho → Conselho íntimo; dinheiro e mercado → Autoridade 3D; ensinamento →
+  Ensinamento dourado; o resto → Entrevista cinematográfica.
+- **Quem fala** é achado uma vez só, nos trechos escolhidos: a pessoa tem a mesma cor em todos os cortes.
+- **Título próprio** em cada corte: o da IA ou a frase mais forte. Só com frases compridas, vale o fecho
+  forte ("…love to talk about is the $5 challenge" → "THE $5 CHALLENGE").
+- **Relato e Documentário** guardam as pausas (só sai silêncio acima de 1,1 s).
+- **Editar** abre o corte na timeline já com o mesmo modelo, em camadas.
+- Se o modelo falhar num corte, ele sai só com legenda e cor, com aviso no cartão.

@@ -84,6 +84,12 @@ export default function ClipsResult({ job, onReset, onEdit }) {
               <div style={{ fontSize: 11, color: C.faint, marginBottom: c.reason ? 6 : 10 }}>
                 {fmtTime(c.start)}–{fmtTime(c.end)} · {c.aspect}{c.typeLabel ? ` · ${c.typeLabel}` : ''}
               </div>
+              {c.modelLabel && (
+                <div data-clip-model={c.model} style={{ display: 'inline-block', fontSize: 11, fontWeight: 700, color: C.orangeSoft, border: '1px solid rgba(255,107,53,0.35)', background: 'rgba(255,107,53,0.08)', borderRadius: 999, padding: '2px 9px', marginBottom: 8 }}>{c.modelLabel}</div>
+              )}
+              {c.modelError && (
+                <div style={{ fontSize: 12, color: C.muted, lineHeight: 1.45, marginBottom: 8, padding: '7px 9px', borderRadius: 8, border: `1px solid ${C.red}55`, background: 'rgba(240,82,107,0.08)' }}>O estilo não entrou neste corte: ele saiu só com legenda e cor. Use <b>Editar</b> para aplicar na timeline.</div>
+              )}
               {c.hook?.text && (
                 <div style={{ fontSize: 12, color: C.muted, lineHeight: 1.45, marginBottom: 6, padding: '7px 9px', borderRadius: 8, background: 'rgba(255,106,26,0.08)', border: '1px solid rgba(255,106,26,0.3)' }}>
                   <b style={{ color: C.text }}>Abre com:</b> “{c.hook.text}” <span style={{ color: C.faint }}>({c.hook.seconds}s, repete depois no lugar dela)</span>
