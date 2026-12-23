@@ -104,6 +104,7 @@ export default function App({ embedded = false, onHome, onSettings, intent = nul
           try {
             const s = await getSettings();
             savedKey = s?.settings?.pexelsKey || '';
+            if (!cancelled) setCatalog({ ...c, capabilities: { ...c.capabilities, geminiReady: Boolean(s?.status?.gemini) } });
           } catch {
             savedKey = '';
           }

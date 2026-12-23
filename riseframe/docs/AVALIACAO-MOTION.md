@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.153)
+# Avaliação de motion e interações do editor (v1.113 → v1.154)
 
 ## O que o editor já tinha
 
@@ -143,6 +143,26 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   travava o FFmpeg em ~1 de cada 6 renders e segurou a publicação. Agora a camada e a máscara
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
+
+## v1.154 — B-roll com um vídeo da pessoa ou com imagens criadas no Gemini
+
+No vídeo real de Davi e Saul os momentos caíram no lugar certo, mas o YouTube livre trouxe pastor com slide,
+letra de música, capa e live: título não garante a imagem. As duas fontes novas ficam no topo da aba B-roll.
+
+- **Usar um vídeo meu** (`server/src/pipeline/ownScenes.js`, `BrollOwnSources.jsx`): acha os cortes (vídeo
+  de até 15 min inteiro; mais longo, 48 janelas espalhadas), tira preto, piscada e quadro vazio, e põe uma
+  cena em cada momento. Com IA (chave do Claude ou a conta do site) ela OLHA as cenas e escolhe pela fala; sem
+  IA, na ordem do vídeo, e a tela diz isso. Todas as cenas aparecem para trocar com um clique. No render só
+  aquele pedaço é cortado, sem som e sem as faixas de cinema.
+- **Criar com Gemini** (`geminiImage.js`, `shared/imagePrompt.js`): uma imagem realista por momento, com a chave
+  da própria pessoa (guardada na conta, nunca volta para a tela nem vai para o log). Mostra o preço antes; os
+  personagens têm descrição fixa e a 1ª imagem vai de referência para as outras. Dá para refazer uma só, com
+  descrição escrita. Também é fonte do modo automático quando há chave.
+- **YouTube no modo bíblico** virou a última opção e só entra sozinho se a IA olhou e aprovou; a visão agora
+  também funciona no app de PC pela conta do site e recusa texto na tela, capa e gente pregando.
+- **Correção: metade de cima repetindo a pessoa.** Vídeo de B-roll sem nenhum quadro (corte além do fim)
+  dividia a tela sem imagem. Agora ele é descartado, e vídeo curto segura a última imagem até o fim.
+- Limites: o Gemini foi testado só com respostas simuladas (sem chave neste ambiente).
 
 ## v1.153 — Bíblia: a imagem é da história contada, e é real
 

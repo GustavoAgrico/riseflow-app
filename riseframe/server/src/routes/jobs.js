@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { geminiKeyFor } from '../auth/geminiKey.js';
+import { cleanGeminiModel } from '../pipeline/geminiImage.js';
 import { brollLimit } from '../../../shared/bibleStories.js';
 import { VSL_THEMES } from '../../../shared/vslPlan.js';
 import { SOUNDTRACK_STYLES } from '../../../shared/soundtrack.js';
@@ -110,6 +112,7 @@ function optionsForUser(req) {
   const s = getSettings(req.user.id);
   if (s.pexelsKey) o.pexelsKey = s.pexelsKey;
   if (s.anthropicKey) o.anthropicKey = s.anthropicKey;
+  if (o.broll && o.imageSource === 'gemini') o.geminiKey = geminiKeyFor(req.user.id);
   // Resolve cada mídia própria (mediaId → caminho do arquivo). O cliente nunca
   // manda caminho; itens cuja mídia não existe/expirou são descartados.
   if (o.userMedia?.length) {
@@ -145,6 +148,12 @@ function optionsForUser(req) {
 }
 
 export const jobsRouter = Router();
+
+/** App de PC sem chave do Claude: quem olha as imagens é o Claude da conta do site (login de quem pediu). */
+function seeingCfg(cfg, req) {
+  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  return cfg.anthropicKey || !config.account.server || !token ? cfg : { ...cfg, remoteServer: config.account.server, remoteToken: token };
+}
 
 /** Corpo da recusa (403) quando o job usa recurso que o plano do usuário não libera. */
 function planBlockBody(locked) {
@@ -622,6 +631,8 @@ function sanitizeBrollPlan(raw) {
     // Sem a original mas com a miniatura: usa a miniatura (melhor que perder o momento).
     if (!item.url && item.thumb && item.kind === 'image') item.url = item.thumb;
     if (typeof p.mediaId === 'string' && p.mediaId) item.mediaId = p.mediaId;
+    // cena de um vídeo da pessoa: em que segundo dele ela começa
+    if (item.mediaId && item.kind === 'video' && p.at != null && Number.isFinite(Number(p.at))) item.at = clampNum(p.at, 0, 12 * 3600, 0);
     // Ajuste do quadro do B-roll: zoom 1–2.5 e ponto de foco X/Y (0–1) dentro da imagem.
     // Logo de marca: entra inteiro e centralizado (sem cortar para preencher).
     if (p.logo === true) item.logo = true;
@@ -785,7 +796,8 @@ export function parseOptions(raw) {
       },
     } : {}),
     // Fonte das imagens de B-roll: pexels | pixabay | wikimedia | google | mix (tudo).
-    imageSource: ['pexels', 'pixabay', 'unsplash', 'wikimedia', 'google', 'youtube', 'mix'].includes(o.imageSource) ? o.imageSource : 'mix',
+    imageSource: ['pexels', 'pixabay', 'unsplash', 'wikimedia', 'google', 'youtube', 'gemini', 'mix'].includes(o.imageSource) ? o.imageSource : 'mix',
+    geminiModel: cleanGeminiModel(o.geminiModel),
     // Título fixo no vídeo e capa (quadro + título em JPG; opcional no início do vídeo).
     headline: sanitizeHeadline(o.headline),
     cover: sanitizeCover(o.cover),
@@ -1209,9 +1221,9 @@ jobsRouter.post('/broll/plan', requireAuth, requireVerified, async (req, res) =>
     const picked = new Set();
     const { visionRank, visionReady, momentText } = await import('../pipeline/brollVision.js');
     const { llmConfig } = await import('../pipeline/llm.js');
-    const llmCfg = llmConfig(options);
+    const llmCfg = seeingCfg(llmConfig(options), req);
     const visCfg = visionReady(llmCfg) ? llmCfg : null;
-    for (const m of moments) {
+    const find = async (m) => {
       const search = {
         source: src, apiKey, google, pixabayKey, orientation,
         ...(m.entity ? { entity: m.entityKind || 'other' } : {}),
@@ -1225,20 +1237,94 @@ jobsRouter.post('/broll/plan', requireAuth, requireVerified, async (req, res) =>
       if (candidates.ytError) ytError = candidates.ytError;
       let sorted = m.entity || m.must || candidates[0]?.source === 'youtube' ? candidates : sortByRelevance(candidates, m.query);
       let noMatch = false;
-      if (!m.entity && visCfg && sorted.length) {
-        const v = await visionRank(sorted, { text: momentText(transcript.segments, m), query: m.query, cfg: visCfg });
-        if (v.used && v.none) noMatch = true;
-        else if (v.used) sorted = v.cands;
-      }
+      const v = !m.entity && visCfg && sorted.length ? await visionRank(sorted, { text: momentText(transcript.segments, m), query: m.query, cfg: visCfg, max: m.must ? 8 : 5 }) : { used: false };
+      if (v.used && v.none) noMatch = true;
+      else if (v.used) sorted = v.cands;
+      else if (sorted[0]?.unseen) noMatch = true; // cena do YouTube que ninguém olhou: fica de opção, desligada
+      return { m, sorted, noMatch };
+    };
+    // 3 momentos por vez (olhar as imagens de um em um demorava)
+    const found = new Array(moments.length);
+    let nextM = 0;
+    await Promise.all(Array.from({ length: Math.min(3, moments.length) }, async () => { while (nextM < moments.length) { const i = nextM++; found[i] = await find(moments[i]); } }));
+    for (const { m, sorted: list, noMatch } of found) {
+      let sorted = list;
       // cada momento começa numa mídia diferente (a repetida vai para o fim da lista)
       const fresh = sorted.findIndex((c) => !picked.has(c.id));
       if (fresh > 0 && !m.entity) sorted = [...sorted.slice(fresh), ...sorted.slice(0, fresh)];
       if (sorted[0]) picked.add(sorted[0].id);
-      out.push({ start: m.start, end: m.end, term: m.queryPt || m.term || m.query, query: m.query, candidates: sorted, ...(noMatch ? { noMatch: true } : {}), ...(m.entity ? { entity: m.entity, entityKind: m.entityKind } : {}) });
+      out.push({ start: m.start, end: m.end, term: m.queryPt || m.term || m.query, query: m.query, candidates: sorted, ...(m.bible ? { bible: m.bible } : {}), ...(noMatch ? { noMatch: true } : {}), ...(m.entity ? { entity: m.entity, entityKind: m.entityKind } : {}) });
     }
     res.json({ source: src, moments: out, ...(ytError ? { notice: `As cenas do YouTube não vieram (${ytError}). Usei os acervos livres.` } : {}) });
   } catch (err) {
     res.status(500).json({ error: err.message || 'falha ao planejar o B-roll' });
+  }
+});
+
+// ── B-roll com um VÍDEO DA PESSOA ──
+// POST /api/broll/scenes { mediaId, moments:[{ start, end, query, term, said }] } → { token }
+// GET  /api/broll/scenes/:token → { status, progress, scenes:[{ start, end, thumb }], picks, by }
+// Acha as cenas do vídeo enviado e diz qual entra em cada momento (olhando, se houver IA; senão na ordem).
+const sceneRuns = new Map();
+const sceneCache = new Map(); // mediaId → cenas (abrir de novo o mesmo vídeo é na hora)
+jobsRouter.post('/broll/scenes', requireAuth, requireVerified, async (req, res) => {
+  const m = resolveMedia(String(req.body?.mediaId || ''));
+  if (!m || (m.ownerId && String(m.ownerId) !== String(req.user.id))) return res.status(404).json({ error: 'vídeo não encontrado' });
+  if (m.kind !== 'video') return res.status(400).json({ error: 'escolha um vídeo' });
+  const moments = (Array.isArray(req.body?.moments) ? req.body.moments : []).slice(0, 40).map((x) => ({ query: String(x?.query || '').slice(0, 160), queryPt: String(x?.term || '').slice(0, 160), said: String(x?.said || '').slice(0, 260) }));
+  for (const [k, r] of sceneRuns) if (Date.now() - r.at > 30 * 60_000) sceneRuns.delete(k);
+  const token = nanoid(16);
+  const run = { at: Date.now(), owner: req.user.id, status: 'working', progress: 0 };
+  sceneRuns.set(token, run);
+  res.status(202).json({ token });
+  try {
+    const { findScenes, matchScenes } = await import('../pipeline/ownScenes.js');
+    const { llmConfig } = await import('../pipeline/llm.js');
+    let scenes = sceneCache.get(m.id);
+    if (!scenes) {
+      scenes = await findScenes(m.path, { tmp: path.join(config.paths.uploads, `cena_${token}`), onProgress: (p) => { run.progress = p * 0.85; } });
+      sceneCache.set(m.id, scenes);
+      if (sceneCache.size > 12) sceneCache.delete(sceneCache.keys().next().value);
+    }
+    run.progress = 0.88;
+    const r = await matchScenes(moments, scenes, { cfg: seeingCfg(llmConfig({ anthropicKey: getSettings(req.user.id).anthropicKey }), req) });
+    Object.assign(run, { status: 'done', progress: 1, scenes, ...r });
+  } catch (err) {
+    Object.assign(run, { status: 'error', error: err.message || 'não deu para ler este vídeo' });
+  }
+});
+jobsRouter.get('/broll/scenes/:token', requireAuth, (req, res) => {
+  const r = sceneRuns.get(String(req.params.token));
+  if (!r || r.owner !== req.user.id) return res.status(404).json({ error: 'análise não encontrada: envie o vídeo de novo' });
+  const { at, owner, ...pub } = r;
+  res.json(pub);
+});
+
+// ── B-roll criado com o GEMINI (chave da própria pessoa) ──
+// POST /api/broll/generate { moment:{ query, term, bible, said }, speech, extra, refMediaId, model, layout, frameAspect }
+// → { id, kind:'image' } já na biblioteca da conta. Uma imagem por chamada.
+jobsRouter.post('/broll/generate', requireAuth, requireVerified, async (req, res) => {
+  const key = geminiKeyFor(req.user.id);
+  if (!key) return res.status(400).json({ code: 'GEMINI_KEY', error: 'cole a sua chave do Google AI Studio para criar imagens' });
+  const b = req.body || {};
+  const str = (v, n) => String(v || '').slice(0, n);
+  const moment = { query: str(b.moment?.query, 200), queryPt: str(b.moment?.term, 200), bible: str(b.moment?.bible, 60) };
+  const said = str(b.moment?.said, 300);
+  if (!moment.query && !said && !b.extra) return res.status(400).json({ error: 'descreva a cena' });
+  try {
+    const { geminiImage, imageExt } = await import('../pipeline/geminiImage.js');
+    const { imagePrompt, geminiAspect } = await import('../../../shared/imagePrompt.js');
+    const from = b.refMediaId ? resolveMedia(String(b.refMediaId)) : null;
+    const ref = from && from.kind === 'image' && String(from.ownerId || '') === String(req.user.id) && fs.statSync(from.path).size < 12e6
+      ? { data: fs.readFileSync(from.path), type: { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }[path.extname(from.path).toLowerCase()] || 'image/png' } : null;
+    const img = await geminiImage(imagePrompt(moment, { said, speech: str(b.speech, 1200), extra: str(b.extra, 400), ref: Boolean(ref) }), { key, model: b.model, aspect: geminiAspect(b.layout, clampNum(b.frameAspect, 0.3, 3, 9 / 16)), ref });
+    const id = nanoid(12);
+    const file = path.join(config.paths.uploads, `${id}.${imageExt(img.type)}`);
+    fs.writeFileSync(file, img.data);
+    const pub = registerMedia({ id, filePath: file, kind: 'image', originalname: `Gemini: ${(moment.queryPt || said || 'cena').slice(0, 60)}.${imageExt(img.type)}`, ownerId: req.user.id });
+    res.status(201).json({ ...pub, model: img.model });
+  } catch (err) {
+    res.status(err.badKey ? 400 : err.quota ? 429 : 502).json({ error: err.message || 'não deu para criar a imagem', ...(err.badKey ? { code: 'GEMINI_KEY' } : err.quota ? { code: 'GEMINI_QUOTA' } : {}) });
   }
 });
 
@@ -1255,7 +1341,7 @@ jobsRouter.post('/broll/faces', requireAuth, async (req, res) => {
       const m = resolveMedia(mediaId);
       if (!m || (m.ownerId && String(m.ownerId) !== String(req.user?.id))) return res.status(404).json({ error: 'mídia não encontrada' });
       if (m.kind === 'audio') return res.json({ aspect: null, faces: [] });
-      det = await detectFaces(m.path, { at: 0.5 });
+      det = await detectFaces(m.path, { at: clampNum(req.body?.at, 0, 12 * 3600, 0.5) });
     } else if (typeof url === 'string' && isPublicUrl(url)) {
       det = await detectFacesAtUrl(url, download);
     } else {

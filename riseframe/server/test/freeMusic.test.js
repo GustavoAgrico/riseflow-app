@@ -90,7 +90,9 @@ test('B-roll pelo contexto: o Claude olha as miniaturas com a frase e escolhe (o
   const none = await visionRank(cands, { text: 'x', query: 'y', cfg, fetchFn, ask: async () => '{"pick":0,"why":"nada a ver"}' });
   assert.ok(none.used && none.none && none.cands.length === 0, 'recusa: sem B-roll nesse trecho');
   // sem a chave (ou com a IA só de texto pela conta): não usa, fica a ordem por texto
-  assert.equal(visionReady({ remoteServer: 'x', remoteToken: 'y' }), false);
+  // app de PC sem chave: quem olha é o Claude da conta do site (v1.154)
+  assert.equal(visionReady({ remoteServer: 'x', remoteToken: 'y' }), true);
+  assert.equal(visionReady({ groqKey: 'g' }), false);
   const off = await visionRank(cands, { text: 'x', cfg: {}, fetchFn, ask });
   assert.equal(off.used, false);
   // resposta estranha da IA: não quebra

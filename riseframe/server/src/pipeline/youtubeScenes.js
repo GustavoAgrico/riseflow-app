@@ -104,7 +104,7 @@ export function pickShot(cuts, total, need) {
   return last.length > 1 ? +(last[1] + 0.06).toFixed(3) : 0;
 }
 
-function ffText(args) {
+export function ffRun(args) {
   return new Promise((resolve) => {
     const p = trackChild(spawn(ffmpegPath, ['-hide_banner', '-nostats', ...args], { stdio: ['ignore', 'ignore', 'pipe'] }));
     let e = '';
@@ -114,9 +114,18 @@ function ffText(args) {
   });
 }
 
+/** O vídeo tem imagem de verdade? (corte além do fim gera um arquivo sem nenhum quadro) */
+export async function hasPicture(file, min = 0.5) {
+  try {
+    const m = await probeSummary(file);
+    if (!m.width || !(m.duration >= min)) return false;
+    return /frame=\s*[1-9]/.test(await ffRun(['-stats', '-t', '1', '-i', file, '-an', '-f', 'null', '-']));
+  } catch { return false; }
+}
+
 /** Cortes de câmera, começo/meio preto e faixas pretas de um trecho. */
 export async function inspectScene(file) {
-  const txt = await ffText(['-i', file, '-an', '-vf', "scale=480:-2,cropdetect=24:2:0,blackdetect=d=0.15:pix_th=0.10,select='gt(scene,0.3)',showinfo", '-f', 'null', '-']);
+  const txt = await ffRun(['-i', file, '-an', '-vf', "scale=480:-2,cropdetect=24:2:0,blackdetect=d=0.15:pix_th=0.10,select='gt(scene,0.3)',showinfo", '-f', 'null', '-']);
   const cuts = [...txt.matchAll(/showinfo.*?pts_time:([\d.]+)/g)].map((m) => Number(m[1]));
   const black = [...txt.matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)].map((m) => ({ start: Number(m[1]), end: Number(m[2]) }));
   const crops = [...txt.matchAll(/crop=(\d+):(\d+):(\d+):(\d+)/g)].map((m) => m[0]);
@@ -147,7 +156,10 @@ export async function downloadYoutubeScene(link, dest, { need = 4, at = null, qu
   const key = crypto.createHash('sha1').update(JSON.stringify([y.id, at ?? null, Math.ceil(need), at == null ? query : ''])).digest('hex').slice(0, 16);
   const dir = path.join(config.paths.cache, 'cenas-yt');
   const kept = path.join(dir, `${key}.mp4`);
-  if (fs.existsSync(kept)) { await fs.promises.copyFile(kept, dest); return dest; }
+  if (fs.existsSync(kept)) {
+    if (await hasPicture(kept)) { await fs.promises.copyFile(kept, dest); return dest; }
+    fs.rmSync(kept, { force: true }); // cena vazia guardada por uma versão antiga
+  }
   const info = await ytJson(y.url);
   if (!own && !isCreativeCommons(info.license)) throw new Error('este vídeo do YouTube não tem licença Creative Commons');
   fs.mkdirSync(dir, { recursive: true });
@@ -165,6 +177,7 @@ export async function downloadYoutubeScene(link, dest, { need = 4, at = null, qu
     const bars = barsCrop(look.crop, m.width, m.height);
     const tmp = `${raw}.out.mp4`;
     await runFfmpeg(['-ss', off.toFixed(3), '-i', got, '-t', (need + 0.6).toFixed(2), '-an', '-vf', [bars, 'setsar=1', 'format=yuv420p'].filter(Boolean).join(','), ...x264Fast(), '-movflags', '+faststart', '-y', tmp], { label: 'cena' });
+    if (!(await hasPicture(tmp))) { fs.rmSync(tmp, { force: true }); throw new Error('a cena veio sem imagem'); }
     fs.renameSync(tmp, kept);
     log.ok(`cena de "${String(info.title || y.id).slice(0, 60)}" (${(from + off).toFixed(1)} s${bars ? ', sem as faixas pretas' : ''})`);
   } finally {

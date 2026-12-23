@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
+import { cleanGeminiKey } from '../pipeline/geminiImage.js';
 import { cloudSave, onCloudReload } from '../cloudSync.js';
 
 /**
@@ -41,6 +42,7 @@ function clean(patch = {}) {
     const k = String(patch.anthropicKey || '').trim();
     out.anthropicKey = /^sk-ant-[A-Za-z0-9_-]{20,240}$/.test(k) ? k : '';
   }
+  if ('geminiKey' in patch) out.geminiKey = cleanGeminiKey(patch.geminiKey);
   return out;
 }
 

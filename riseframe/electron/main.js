@@ -65,6 +65,9 @@ PIXABAY_API_KEY=
 # IA: análise do vídeo, escolha de B-roll e correção de fala (Claude)
 ANTHROPIC_API_KEY=
 
+# Criar imagens com o Gemini no B-roll (aistudio.google.com/apikey; também dá para colar no editor)
+GEMINI_API_KEY=
+
 # Imagens do Google no B-roll (opcional)
 GOOGLE_CSE_KEY=
 GOOGLE_CSE_ID=
