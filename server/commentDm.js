@@ -91,7 +91,9 @@ function parseChange(change, channel) {
 }
 
 const FOLLOW_TEXT = 'Falta pouco! ✨ Esse conteúdo é só para quem segue o perfil.\n\nSegue lá e toca no botão aqui embaixo que eu te mando.'
-const FOLLOW_AGAIN = 'Ainda não apareceu aqui que você segue o perfil 😅 Segue lá e toca no botão de novo que eu te envio na hora.'
+const FOLLOW_AGAIN = 'Ainda não apareceu aqui que você segue o perfil 😅 Segue lá e toca no botão de novo. Assim que você seguir, eu te mando!'
+// A Meta só informa se alguém segue depois que a pessoa ESCREVE para a conta; o toque pode não bastar.
+const FOLLOW_CONFIRM = 'Não consegui confirmar por aqui 🤔 Me responde "já sigo" nesta conversa que eu confiro de novo e te mando.'
 const ASK_TEXT = 'Quer que a gente te ajude com isso? Me manda seu WhatsApp com DDD 😊'
 const PHONE_THANKS = 'Anotado! ✅ Obrigado. Em breve a gente te chama por lá.'
 
@@ -211,10 +213,13 @@ const pickLine = (s) => { const l = String(s || '').split('\n').map(x => x.trim(
 
 // true | false | null (a Meta não informou — só o Instagram tem essa consulta).
 async function checkFollow({ token, id, http = axios }) {
-  try {
-    const { data } = await http.get(`${GRAPH}/${id}`, { params: { fields: 'is_user_follow_business', access_token: token }, timeout: 10_000 })
-    return typeof data?.is_user_follow_business === 'boolean' ? data.is_user_follow_business : null
-  } catch (e) { console.warn('[comente-receba] não deu para conferir se segue:', graphMsg(e)); return null }
+  for (let i = 0; i < 2; i += 1) {
+    try {
+      const { data } = await http.get(`${GRAPH}/${id}`, { params: { fields: 'is_user_follow_business', access_token: token }, timeout: 10_000 })
+      if (typeof data?.is_user_follow_business === 'boolean') return data.is_user_follow_business
+    } catch (e) { if (i) console.warn('[comente-receba] não deu para conferir se segue:', graphMsg(e)) }
+  }
+  return null
 }
 
 const varsOf = (name) => ({ nome: firstName(name), usuario: name ? `@${String(name).replace(/^@/, '')}` : '' })
@@ -359,6 +364,37 @@ async function savePhone({ userId, ev, number, db = supabase }) {
   } catch (e) { console.warn('[comente-receba] WhatsApp do lead não salvo:', e?.message ?? e) }
 }
 
+// Conversa com uma pessoa: `say` envia, `mirror` grava no Chat o que saiu.
+function talker({ page, phone, name, http, db }) {
+  const out = []
+  return {
+    say: async (msg, buttons = []) => {
+      const text = render(msg, varsOf(name))
+      await post({ token: page.token, recipient: { id: phone.slice(2) }, text, buttons, http })
+      out.push(chatText(text, buttons))
+    },
+    mirror: async () => { for (const text of out.splice(0)) await mirrorToChat({ userId: page.userId, phone, name: name || phone, text, db }) },
+  }
+}
+
+// Entrega o conteúdo e, se for o caso, pede o WhatsApp. Devolve o que gravar no evento.
+async function deliver({ ev, flow, say }) {
+  await say(flow.final_text || 'Prontinho! Aqui está 👇', flow.link_url ? [{ title: flow.link_label || 'Abrir link', url: flow.link_url }] : [])
+  const patch = { delivered_at: ev.delivered_at || nowIso(), step: flow.ask_phone && !ev.lead_phone ? 'phone' : 'delivered', error: null }
+  if (flow.ask_phone && !ev.delivered_at) {
+    try { await say(flow.ask_text || ASK_TEXT) }
+    catch (e) { patch.step = 'delivered'; console.warn('[comente-receba] pedido do WhatsApp:', graphMsg(e)) }
+  }
+  return patch
+}
+
+// Um passo por vez: quem conseguir marcar "sending" segue; os outros param.
+async function claim({ ev, userId, db }) {
+  const { data } = await db.from('comment_dm_events').update({ step: 'sending', updated_at: nowIso() })
+    .eq('id', ev.id).eq('user_id', userId).eq('step', ev.step).select('id')
+  return !!data?.length
+}
+
 // ── Toque no botão / resposta → próximo passo ─────────────────────────────────
 const YES = /^(sim|s|ss|quero|eu quero|claro|ok|okay|pode|pode sim|pode mandar|manda|me manda|envia|link|sigo|ja sigo|seguindo|to seguindo|segui|ja segui|pronto|feito|yes|bora)$/
 const CLAIM_STALE_MS = 2 * 60_000
@@ -381,19 +417,14 @@ async function onReply({ page, phone, text, payload = null, http = axios, db = s
   if (!trigger) return no
   const flow = trigger.flow || {}
   const name = ev.from_name || null
-  const replies = []
+  const { say, mirror } = talker({ page, phone, name, http, db })
   const done = (info = {}) => ({
     handled: true, name,
     after: async () => {
-      for (const r of replies) await mirrorToChat({ userId, phone, name: name || phone, text: r, db })
+      await mirror()
       emitToUser(userId, 'comment_dm', info)
     },
   })
-  const say = async (msg, buttons = []) => {
-    const out = render(msg, varsOf(name))
-    await post({ token: page.token, recipient: { id: phone.slice(2) }, text: out, buttons, http })
-    replies.push(chatText(out, buttons))
-  }
   const patchEv = (patch) => db.from('comment_dm_events').update({ ...patch, updated_at: nowIso() }).eq('id', ev.id).eq('user_id', userId)
 
   // Resposta escrita com o WhatsApp.
@@ -417,27 +448,20 @@ async function onReply({ page, phone, text, payload = null, http = axios, db = s
   const age = Date.now() - new Date(ev.updated_at || 0).getTime()
   if (ev.step === 'sending' && age < CLAIM_STALE_MS) return done()
   if (['delivered', 'phone'].includes(ev.step) && age < 60_000) return done()
-  const { data: claimed } = await db.from('comment_dm_events').update({ step: 'sending', updated_at: nowIso() })
-    .eq('id', ev.id).eq('user_id', userId).eq('step', ev.step).select('id')
-  if (!claimed?.length) return done()
+  if (!(await claim({ ev, userId, db }))) return done()
 
-  const already = !!ev.delivered_at
-  const gate = flow.follow_on && !already && ev.channel === 'instagram'
+  const gate = flow.follow_on && !ev.delivered_at && ev.channel === 'instagram'
   const patch = { replied_at: ev.replied_at || nowIso(), contact_phone: phone }
   try {
     if (gate) patch.follows = await checkFollow({ token: page.token, id: phone.slice(2), http })
-    // Não segue (ou a Meta não informou e ainda não perguntamos): pede para seguir.
-    if (gate && (patch.follows === false || (patch.follows === null && ev.step !== 'follow'))) {
-      await say(ev.step === 'follow' ? FOLLOW_AGAIN : (flow.follow_text || FOLLOW_TEXT), [{ title: flow.follow_button || 'Já estou seguindo', payload: `cdm:${ev.id}` }])
+    // O conteúdo só sai com a confirmação da Meta de que a pessoa segue. Sem ela, pede de novo.
+    if (gate && patch.follows !== true) {
+      if (patch.follows === null && ev.step === 'follow') await say(FOLLOW_CONFIRM)
+      else await say(ev.step === 'follow' ? FOLLOW_AGAIN : (flow.follow_text || FOLLOW_TEXT), [{ title: flow.follow_button || 'Já estou seguindo', payload: `cdm:${ev.id}` }])
       patch.step = 'follow'
+      patch.error = patch.follows === null ? 'A Meta não informou se a pessoa segue o perfil.' : null
     } else {
-      await say(flow.final_text || 'Prontinho! Aqui está 👇', flow.link_url ? [{ title: flow.link_label || 'Abrir link', url: flow.link_url }] : [])
-      patch.delivered_at = ev.delivered_at || nowIso()
-      patch.step = flow.ask_phone && !ev.lead_phone ? 'phone' : 'delivered'
-      if (flow.ask_phone && !already) {
-        try { await say(flow.ask_text || ASK_TEXT) }
-        catch (e) { patch.step = 'delivered'; console.warn('[comente-receba] pedido do WhatsApp:', graphMsg(e)) }
-      }
+      Object.assign(patch, await deliver({ ev, flow, say }))
     }
     await patchEv(patch)
   } catch (e) {
@@ -446,6 +470,36 @@ async function onReply({ page, phone, text, payload = null, http = axios, db = s
     await patchEv({ step: ev.step === 'sending' ? 'opened' : ev.step, replied_at: patch.replied_at, error: graphMsg(e).slice(0, 300) })
   }
   return done({ step: patch.step || null })
+}
+
+// Quem ficou no "segue lá": assim que passar a seguir, recebe sozinho, sem precisar tocar de novo.
+// Só dentro da janela de 24 h da última interação (updated_at = último toque ou resposta).
+async function releaseFollowers({ page, triggers, http = axios, db = supabase }) {
+  const gated = (triggers || []).filter(t => t.flow?.follow_on)
+  if (!page?.token || !gated.length) return 0
+  const { data, error } = await db.from('comment_dm_events').select('*').eq('user_id', page.userId).eq('channel', 'instagram').eq('step', 'follow')
+    .gte('updated_at', new Date(Date.now() - 23 * 3600_000).toISOString()).order('updated_at', { ascending: false }).limit(50)
+  if (error) throw error
+  let released = 0
+  for (const ev of data || []) {
+    const trigger = gated.find(t => t.id === ev.trigger_id)
+    if (!trigger || !ev.contact_phone) continue
+    if ((await checkFollow({ token: page.token, id: ev.contact_phone.slice(2), http })) !== true) continue
+    if (!(await claim({ ev, userId: page.userId, db }))) continue
+    const save = (patch) => db.from('comment_dm_events').update({ ...patch, updated_at: nowIso() }).eq('id', ev.id).eq('user_id', page.userId)
+    const { say, mirror } = talker({ page, phone: ev.contact_phone, name: ev.from_name, http, db })
+    try {
+      await save({ follows: true, ...(await deliver({ ev, flow: trigger.flow, say })) })
+      released += 1
+    } catch (e) {
+      console.warn('[comente-receba] entrega a quem seguiu:', graphMsg(e))
+      // Volta sem renovar a janela de 24 h.
+      await db.from('comment_dm_events').update({ step: 'follow', updated_at: ev.updated_at, error: graphMsg(e).slice(0, 300) }).eq('id', ev.id).eq('user_id', page.userId)
+    }
+    await mirror()
+    emitToUser(page.userId, 'comment_dm', { step: 'delivered' })
+  }
+  return released
 }
 
 // ── Leitura dos comentários (sem depender do webhook) ─────────────────────────
@@ -560,7 +614,7 @@ async function scanTick() {
   for (const [userId, triggers] of byUser) {
     const page = require('./metaClient').pageOf(userId, 'instagram')
     if (!page || busy.has(userId)) continue
-    try { await exclusive(userId, () => scan({ page, triggers })) }
+    try { await exclusive(userId, async () => { await releaseFollowers({ page, triggers }); await scan({ page, triggers }) }) }
     catch (e) { console.warn('[comente-receba] leitura dos comentários:', graphMsg(e)) }
   }
 }
@@ -692,7 +746,7 @@ async function recentMedia(page, channel, http = axios) {
 
 module.exports = {
   parseKeywords, matches, pickTrigger, firstName, render, parseChange, cleanTrigger, cleanFlow, statsOf, findPhone, buildMessage,
-  handleComment, onReply, onInbound, scan, sendToPast, retryFailed, startRetry, start,
+  handleComment, onReply, onInbound, releaseFollowers, scan, sendToPast, retryFailed, startRetry, start,
   listTriggers, createTrigger, updateTrigger, deleteTrigger, summary, recentMedia,
   sendPrivateReply, isMissing, NO_ACCESS_ERR, PER_HOUR, _forget: forget,
 }
