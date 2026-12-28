@@ -18,7 +18,8 @@ const axios = require('axios')
 const { supabase, isConfigured } = require('./supabaseClient')
 const { emitToUser } = require('./realtime')
 
-const GRAPH = 'https://graph.facebook.com/v24.0'
+const { graphOf, isLogin } = require('./metaGraph')
+
 const CACHE_MS = 60_000
 const PER_HOUR = 500          // a Meta aceita 750 respostas privadas por hora por conta
 const SCAN_MS = 2 * 60_000
@@ -78,11 +79,18 @@ function render(text, vars) {
 }
 
 // Normaliza o change do webhook nos dois canais → { commentId, mediaId, fromId, fromName, text } | null.
+// Quem comentou é a própria conta? (inclusive a resposta pública que nós mesmos postamos)
+function isOwn(page, c) {
+  if (c.fromId && [page.pageId, page.igId, page.scopedId].filter(Boolean).map(String).includes(c.fromId)) return true
+  return !!page.username && !!c.fromName && c.fromName.toLowerCase() === page.username.toLowerCase()
+}
+
 function parseChange(change, channel) {
   const v = change?.value || {}
   if (channel === 'instagram' && change?.field === 'comments') {
-    if (!v.id || !v.text) return null
-    return { commentId: String(v.id), mediaId: v.media?.id ? String(v.media.id) : null, fromId: v.from?.id ? String(v.from.id) : null, fromName: v.from?.username || null, text: String(v.text) }
+    const id = v.id || v.comment_id
+    if (!id || !v.text) return null
+    return { commentId: String(id), mediaId: v.media?.id ? String(v.media.id) : null, fromId: v.from?.id ? String(v.from.id) : null, fromName: v.from?.username || null, text: String(v.text) }
   }
   if (channel === 'facebook' && change?.field === 'feed' && v.item === 'comment' && v.verb === 'add') {
     if (!v.comment_id || !v.message) return null
@@ -189,8 +197,8 @@ const plainVersion = (text, buttons) => [text, ...buttons.map(b => (b.url ? b.ur
 
 async function post({ token, recipient, text, buttons = [], http = axios }) {
   const send = async (message) => {
-    const { data } = await http.post(`${GRAPH}/me/messages`, {
-      recipient, ...(recipient.id ? { messaging_type: 'RESPONSE' } : {}), message,
+    const { data } = await http.post(`${graphOf(token)}/me/messages`, {
+      recipient, ...(recipient.id && !isLogin(token) ? { messaging_type: 'RESPONSE' } : {}), message,
     }, { params: { access_token: token }, timeout: 15_000 })
     return { recipientId: data?.recipient_id ? String(data.recipient_id) : null, messageId: data?.message_id || null }
   }
@@ -206,7 +214,7 @@ const sendPrivateReply = ({ token, commentId, text, buttons, http }) => post({ t
 
 async function sendPublicReply({ token, commentId, channel, text, http = axios }) {
   const path = channel === 'instagram' ? 'replies' : 'comments'
-  await http.post(`${GRAPH}/${commentId}/${path}`, null, { params: { message: text, access_token: token }, timeout: 15_000 })
+  await http.post(`${graphOf(token)}/${commentId}/${path}`, null, { params: { message: text, access_token: token }, timeout: 15_000 })
 }
 
 // Uma resposta por linha: sorteia, para o post não ficar com o mesmo texto repetido.
@@ -216,7 +224,7 @@ const pickLine = (s) => { const l = String(s || '').split('\n').map(x => x.trim(
 async function checkFollow({ token, id, http = axios }) {
   for (let i = 0; i < 2; i += 1) {
     try {
-      const { data } = await http.get(`${GRAPH}/${id}`, { params: { fields: 'is_user_follow_business', access_token: token }, timeout: 10_000 })
+      const { data } = await http.get(`${graphOf(token)}/${id}`, { params: { fields: 'is_user_follow_business', access_token: token }, timeout: 10_000 })
       if (typeof data?.is_user_follow_business === 'boolean') return data.is_user_follow_business
     } catch (e) { if (i) console.warn('[comente-receba] não deu para conferir se segue:', graphMsg(e)) }
   }
@@ -232,8 +240,7 @@ async function handleComment({ page, channel, change, http = axios, db = supabas
   if (!configured || !page?.userId || !page?.token) return { skipped: 'sem_conta' }
   const c = parseChange(change, channel)
   if (!c) return { skipped: 'nao_e_comentario' }
-  // Comentário da própria conta (inclusive a resposta pública que nós mesmos postamos).
-  if (c.fromId && [page.pageId, page.igId].filter(Boolean).map(String).includes(c.fromId)) return { skipped: 'proprio' }
+  if (isOwn(page, c)) return { skipped: 'proprio' }
   const trigger = pickTrigger(await triggersOf(page.userId, db), { channel, mediaId: c.mediaId, text: c.text })
   if (!trigger) return { skipped: 'sem_gatilho' }
   return processComment({ page, channel, c, trigger, http, db })
@@ -524,7 +531,7 @@ async function readReplies({ pageOf, sinceMs, http = axios, db = supabase, confi
     const id = ev.contact_phone.slice(2)
     let list = []
     try {
-      const r = await http.get(`${GRAPH}/${page.pageId}/conversations`, { params: { platform: 'instagram', user_id: id, fields: 'messages.limit(10){id,created_time,from,message}', access_token: page.token }, timeout: 15_000 })
+      const r = await http.get(`${graphOf(page.token)}/${page.pageId}/conversations`, { params: { platform: 'instagram', user_id: id, fields: 'messages.limit(10){id,created_time,from,message}', access_token: page.token }, timeout: 15_000 })
       list = r.data?.data?.[0]?.messages?.data || []
       pausedReads.delete(key)
     } catch (e) {
@@ -564,18 +571,17 @@ async function scan({ page, triggers, since = null, http = axios, db = supabase,
     }
   }
   const FIELDS = 'id,text,timestamp,username,from'
-  const { data } = await http.get(`${GRAPH}/${page.igId}/media`, { params: { fields: `id,comments.limit(50){${FIELDS}}`, limit: 20, access_token: page.token }, timeout: 25_000 })
+  const { data } = await http.get(`${graphOf(page.token)}/${page.igId}/media`, { params: { fields: `id,comments.limit(50){${FIELDS}}`, limit: 20, access_token: page.token }, timeout: 25_000 })
   const seen = new Set()
   for (const m of data?.data || []) { seen.add(String(m.id)); add(m.id, m.comments?.data) }
   // Post escolhido que já saiu da lista dos mais recentes.
   for (const id of new Set(active.map(t => t.media_id).filter(id => id && !seen.has(String(id))))) {
-    try { const r = await http.get(`${GRAPH}/${id}/comments`, { params: { fields: FIELDS, limit: 50, access_token: page.token }, timeout: 20_000 }); add(id, r.data?.data) }
+    try { const r = await http.get(`${graphOf(page.token)}/${id}/comments`, { params: { fields: FIELDS, limit: 50, access_token: page.token }, timeout: 20_000 }); add(id, r.data?.data) }
     catch (e) { console.warn('[comente-receba] post do gatilho:', graphMsg(e)) }
   }
-  const own = [page.pageId, page.igId].filter(Boolean).map(String)
   const todo = []
   for (const c of comments.sort((a, b) => a.at - b.at)) {
-    if (!c.text || c.at < cut || own.includes(c.fromId)) continue
+    if (!c.text || c.at < cut || isOwn(page, c)) continue
     const trigger = pickTrigger(active, { channel: 'instagram', mediaId: c.mediaId, text: c.text })
     if (!trigger || c.at < (since ?? new Date(trigger.updated_at || trigger.created_at || 0).getTime())) continue
     todo.push({ c, trigger })
@@ -792,12 +798,12 @@ async function recentMedia(page, channel, http = axios) {
   if (!page?.token) return []
   if (channel === 'instagram') {
     if (!page.igId) return []
-    const { data } = await http.get(`${GRAPH}/${page.igId}/media`, {
+    const { data } = await http.get(`${graphOf(page.token)}/${page.igId}/media`, {
       params: { fields: 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp', limit: 24, access_token: page.token }, timeout: 15_000,
     })
     return (data?.data || []).map(m => ({ id: String(m.id), caption: (m.caption || '').slice(0, 140), image: m.thumbnail_url || m.media_url || null, permalink: m.permalink || null, at: m.timestamp || null }))
   }
-  const { data } = await http.get(`${GRAPH}/${page.pageId}/posts`, {
+  const { data } = await http.get(`${graphOf(page.token)}/${page.pageId}/posts`, {
     params: { fields: 'id,message,full_picture,permalink_url,created_time', limit: 24, access_token: page.token }, timeout: 15_000,
   })
   return (data?.data || []).map(m => ({ id: String(m.id), caption: (m.message || '').slice(0, 140), image: m.full_picture || null, permalink: m.permalink_url || null, at: m.created_time || null }))

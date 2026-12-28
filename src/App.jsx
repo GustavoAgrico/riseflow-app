@@ -25,6 +25,7 @@ import { SchedulingAgent } from '@pages/SchedulingAgent'
 import { VoiceAgent } from '@pages/VoiceAgent'
 import { Office } from '@pages/Office'
 import { GoogleCalendarReturn } from '@pages/GoogleCalendarReturn'
+import { InstagramLoginReturn } from '@pages/InstagramLoginReturn'
 import { CommentDm } from '@pages/CommentDm'
 import { Lgpd } from '@pages/Lgpd'
 import { Calls } from '@pages/Calls'
@@ -210,6 +211,7 @@ function App() {
               <Route path="/agente-agendamento" element={<PrivateRoute><SchedulingAgent /></PrivateRoute>} />
               <Route path="/agente-ligacao" element={<PrivateRoute><VoiceAgent /></PrivateRoute>} />
               <Route path="/escritorio" element={<PrivateRoute><Office /></PrivateRoute>} />
+              <Route path="/instagram/retorno" element={<PrivateRoute><InstagramLoginReturn /></PrivateRoute>} />
               <Route path="/google-agenda/retorno" element={<PrivateRoute><GoogleCalendarReturn /></PrivateRoute>} />
               <Route path="/comente-receba" element={<PrivateRoute><CommentDm /></PrivateRoute>} />
               <Route path="/lgpd" element={<PrivateRoute><Lgpd /></PrivateRoute>} />

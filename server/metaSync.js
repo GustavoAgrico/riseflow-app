@@ -5,6 +5,7 @@
 const axios = require('axios')
 const { supabase, isConfigured } = require('./supabaseClient')
 const { emitToUser } = require('./realtime')
+const { graphOf } = require('./metaGraph')
 
 const GRAPH = 'https://graph.facebook.com/v24.0'
 const MAX_CONVS = 80
@@ -28,6 +29,7 @@ const NO_ACCESS = 2534048
 const NO_ACCESS_MSG = 'A Meta ainda não aprovou o app do RiseFlow para ler Directs de clientes (falta o acesso avançado a "instagram_manage_messages"). Reconectar não resolve: é preciso pedir a aprovação no painel da Meta.'
 const access = new Map() // `${userId}` → { at, state }
 const ACCESS_TTL = 10 * 60_000
+const forgetAccess = (userId) => access.delete(userId) // conexão trocada: confere de novo
 
 // 'ok' | 'blocked' | 'unknown' (ninguém comentou, ou a Meta falhou por outro motivo).
 async function checkAccess({ userId, channel, pageId, igId, token }, { get = axios.get, fresh = false } = {}) {
@@ -36,12 +38,12 @@ async function checkAccess({ userId, channel, pageId, igId, token }, { get = axi
   if (!fresh && hit && Date.now() - hit.at < ACCESS_TTL) return hit.state
   let state = 'unknown'
   try {
-    const { data } = await get(`${GRAPH}/${igId}/media`, { params: { fields: 'comments.limit(20){from}', limit: 15, access_token: token }, timeout: 20_000 })
+    const { data } = await get(`${graphOf(token)}/${igId}/media`, { params: { fields: 'comments.limit(20){from}', limit: 15, access_token: token }, timeout: 20_000 })
     const people = new Set()
     for (const m of data?.data || []) for (const c of m.comments?.data || []) if (c.from?.id && String(c.from.id) !== String(igId)) people.add(String(c.from.id))
     for (const id of [...people].slice(0, 8)) {
       try {
-        const r = await get(`${GRAPH}/${pageId}/conversations`, { params: { platform: 'instagram', user_id: id, fields: 'id', access_token: token }, timeout: 20_000 })
+        const r = await get(`${graphOf(token)}/${pageId}/conversations`, { params: { platform: 'instagram', user_id: id, fields: 'id', access_token: token }, timeout: 20_000 })
         if (r.data?.data?.length) state = 'ok'
       } catch (e) {
         if (Number(graphError(e)?.error_subcode) === NO_ACCESS) { state = 'blocked'; break }
@@ -203,4 +205,5 @@ function cancel(userId, channel) {
   jobs.delete(key)
 }
 
-module.exports = { checkAccess, NO_ACCESS_MSG, _access: access, start, status, cancel, parseThread, onlyNew, isMetaBusy, _jobs: jobs }
+module.exports = {
+  forgetAccess, checkAccess, NO_ACCESS_MSG, _access: access, start, status, cancel, parseThread, onlyNew, isMetaBusy, _jobs: jobs }

@@ -17,6 +17,7 @@ const metaLeads = require('./metaLeads')
 const commentDm = require('./commentDm')
 const { decryptSecret } = require('./secretCrypto')
 const { emitToUser } = require('./realtime')
+const { graphOf, isLogin, markLogin, unmarkLogin } = require('./metaGraph')
 
 const GRAPH = 'https://graph.facebook.com/v21.0'
 const WINDOW_24H_MS = 24 * 60 * 60 * 1000
@@ -52,6 +53,18 @@ function registerPage({ pageId, userId, channel, token, pageName, igId = null })
   if (p.igId) pages.set(p.igId, p)
 }
 
+/* Conta conectada pelo Login do Instagram (server/instagramLogin.js). Convive com a da Página:
+   a chave é outra e ela tem preferência para Direct e comentários.
+   alive: os avisos deste app já chegam (até lá, os do app antigo continuam valendo). */
+const loginKey = (igId) => `login:${igId}`
+function registerLogin({ userId, token, igId, scopedId = null, username = null, alive = false }) {
+  markLogin(token)
+  pages.set(loginKey(igId), { userId, channel: 'instagram', token, pageName: username ? `@${username}` : null, pageId: String(igId), igId: String(igId), scopedId, username, login: true, alive })
+}
+function unregisterLogin(userId) {
+  for (const [k, p] of pages) if (p.login && p.userId === userId) { pages.delete(k); unmarkLogin(p.token) }
+}
+
 /* Conta do Instagram profissional vinculada à Página ({ id, username } ou null). */
 async function fetchInstagramAccount(pageId, token) {
   const { data } = await axios.get(`${GRAPH}/${pageId}`, {
@@ -68,13 +81,13 @@ function resolveEntry(entryId, channel) {
   const exact = pages.get(String(entryId))
   if (exact) return exact
   if (channel !== 'instagram') return null
-  const igPages = [...new Set([...pages.values()].filter((p) => p.channel === 'instagram'))]
+  const igPages = [...new Set([...pages.values()].filter((p) => p.channel === 'instagram' && !p.login))]
   return igPages.length === 1 ? igPages[0] : null
 }
 
 function unregisterPagesOf(userId, channel) {
   for (const [pid, p] of pages) {
-    if (p.userId === userId && p.channel === channel) pages.delete(pid)
+    if (p.userId === userId && p.channel === channel && !p.login) pages.delete(pid)
   }
 }
 
@@ -187,14 +200,19 @@ async function subscribePage(pageId, token, post = axios.post) {
 
 /* ─── Recebimento (chamado pelo webhook após validar a assinatura) ─────── */
 // body.object: 'page' (Messenger) | 'instagram' (DM) — mesmo shape messaging[].
-async function handleWebhookEvent(body) {
+// login: aviso do app do Login do Instagram.
+async function handleWebhookEvent(body, { login = false } = {}) {
   const channel = body?.object === 'instagram' ? 'instagram' : body?.object === 'page' ? 'facebook' : null
   if (!channel) return
   const prefix = channel === 'instagram' ? 'ig' : 'fb'
   const domain = channel === 'instagram' ? 'instagram' : 'messenger'
 
   for (const entry of body.entry || []) {
-    const page = resolveEntry(entry.id, channel)
+    const page = login ? pages.get(loginKey(entry.id)) : resolveEntry(entry.id, channel)
+    // A mesma conta nos dois apps: com o Login do Instagram avisando, o app antigo não repete.
+    const viaLogin = !login && channel === 'instagram' && page?.igId ? pages.get(loginKey(page.igId)) : null
+    if (viaLogin?.alive) continue
+    if (login && page && !page.alive) { page.alive = true; require('./instagramLogin').markAlive(page.userId) }
     if (!page?.userId) {
       console.warn(`[meta] evento de ${channel} ${entry.id} sem conta conectada correspondente — descartado`)
       continue
@@ -205,7 +223,7 @@ async function handleWebhookEvent(body) {
     for (const change of entry.changes || []) {
       // Comentários (Instagram: comments; Facebook: feed/comment) → "Comente e receba no Direct".
       if (change.field === 'comments' || change.field === 'feed') {
-        commentDm.handleComment({ page, channel, change })
+        commentDm.handleComment({ page: viaLogin || page, channel, change })
           .catch((e) => console.error('[comente-receba]', e?.message ?? e))
         continue
       }
@@ -239,7 +257,7 @@ async function handleWebhookEvent(body) {
       const jid = `${phone}@${domain}`
 
       // Janela de 24h + dono do chat.
-      chats.set(phone, { pageId: String(entry.id), lastIncomingAt: Date.now() })
+      chats.set(phone, { pageId: login ? loginKey(entry.id) : String(entry.id), lastIncomingAt: Date.now() })
 
       // Nome do contato: a Graph exige chamada extra por PSID; usa o id como
       // fallback e tenta resolver o nome best-effort (não bloqueia o pipeline).
@@ -249,7 +267,7 @@ async function handleWebhookEvent(body) {
           // Usuário do Instagram NÃO tem first_name/last_name — pedir esses campos
           // faz a Graph falhar (#100) e o nome cair no id. Campos por canal.
           const nameFields = channel === 'instagram' ? 'name,username' : 'name,first_name,last_name,username'
-          const { data } = await axios.get(`${GRAPH}/${psid}`, {
+          const { data } = await axios.get(`${graphOf(page.token, GRAPH)}/${psid}`, {
             params: { fields: nameFields, access_token: page.token },
             timeout: 8_000,
           })
@@ -298,7 +316,10 @@ function resolvePage(number, userId = null) {
   const known = chats.get(String(number))
   if (known && pages.has(known.pageId) && mine(pages.get(known.pageId))) return pages.get(known.pageId)
   const channel = channelOf(number)
-  const ofChannel = [...pages.values()].filter((p) => p.channel === channel && mine(p))
+  // A página do Instagram fica registrada em duas chaves: conta uma vez só.
+  const all = [...new Set([...pages.values()].filter((p) => p.channel === channel && mine(p)))]
+  const byLogin = all.filter((p) => p.login)
+  const ofChannel = byLogin.length ? byLogin : all
   if (ofChannel.length === 1) return ofChannel[0]
   if (userId == null && process.env.PAGE_ACCESS_TOKEN) return { token: process.env.PAGE_ACCESS_TOKEN }
   return null
@@ -327,9 +348,9 @@ async function sendTextTo(number, text, userId = null) {
     throw new Error('Fora da janela de 24h da Meta: só é possível responder até 24h após a última mensagem do contato.')
   }
   try {
-    const { data } = await axios.post(`${GRAPH}/me/messages`, {
+    const { data } = await axios.post(`${graphOf(page.token, GRAPH)}/me/messages`, {
       recipient: { id: toPsid(number) },
-      messaging_type: 'RESPONSE',
+      ...(isLogin(page.token) ? {} : { messaging_type: 'RESPONSE' }),
       message: { text },
     }, { params: { access_token: page.token }, timeout: 15_000 })
     return { success: true, key: { id: data.message_id ?? null } }
@@ -373,6 +394,7 @@ async function resumePages() {
   } catch (e) {
     console.warn('[meta] resumePages falhou:', e?.message ?? e)
   }
+  await require('./instagramLogin').resume().catch((e) => console.warn('[instagram-login] religar:', e?.message ?? e))
 }
 
 /* ─── Seguidores do perfil ────────────────────────────────────────────────
@@ -405,11 +427,12 @@ function rememberChat(phone, { pageId, lastIncomingAt }) {
 
 // Página conectada de uma conta (para listar posts no "Comente e receba").
 function pageOf(userId, channel) {
-  return [...pages.values()].find((p) => String(p.userId) === String(userId) && p.channel === channel) || null
+  const mine = [...pages.values()].filter((p) => String(p.userId) === String(userId) && p.channel === channel)
+  return mine.find((p) => p.login) || mine[0] || null
 }
 
 module.exports = {
-  pageOf, init, registerPage, unregisterPagesOf, getStatus, verifyPageToken, subscribePage,
+  pageOf, registerLogin, unregisterLogin, resolvePage, init, registerPage, unregisterPagesOf, getStatus, verifyPageToken, subscribePage,
   handleWebhookEvent, sendTextTo, resumePages, isMetaNumber, emitIntegrationConnected,
   getFollowerCount, rememberChat, fetchInstagramAccount, resolveEntry, PAGE_FIELDS,
 }

@@ -22,6 +22,7 @@ const ROUTES = [
   [/^\/telegram\/(connect|disconnect)/, '*', 'admin'],
   [/^\/whatsapp-cloud\/(connect|disconnect)/, '*', 'admin'],
   [/^\/meta\/(connect|disconnect|oauth)/, '*', 'admin'],
+  [/^\/instagram-login\/(connect|callback|disconnect)/, '*', 'admin'],
   [/^\/google\/(connect|callback|disconnect)/, '*', 'admin'],
   [/^\/email\/test/, 'w', 'admin'],
   [/^\/ai-keys(\/|$)/, 'w', 'admin'],

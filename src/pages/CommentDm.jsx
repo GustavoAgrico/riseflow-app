@@ -10,6 +10,7 @@ import {
 import { Layout } from '@components/Layout/Layout'
 import { CountUp, Segmented } from '@components/motion'
 import { useUndoToast } from '@components/UndoToast'
+import { InstagramLoginCard } from '@components/CommentDm/InstagramLoginCard'
 import api from '@services/api'
 import socket, { authenticateSocket } from '@services/socket'
 import { useAuth } from '@context/AuthContext'
@@ -525,6 +526,7 @@ export function CommentDm() {
           </div>
         </Card>
 
+        {!isDemoMode && <InstagramLoginCard onChange={load} />}
         {!data.flowReady && (
           <Card glow={C.yellow} style={{ padding: 14 }}>
             <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5 }}><Database size={15} color={C.yellow} style={{ verticalAlign: -2 }} /> <b>Falta um passo no banco.</b> Rode <code>supabase/comment_dm_fluxo.sql</code> no Supabase (SQL Editor) para liberar botão, checagem de seguidor, link e pedido de WhatsApp.</p>
