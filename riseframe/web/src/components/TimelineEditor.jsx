@@ -7,7 +7,7 @@ import BrollOwnSources from './BrollOwnSources.jsx';
 import Processing from './Processing.jsx';
 import { pickExportTarget, setPendingExport } from '../exportTarget.js';
 import { parseYoutubeUrl } from '../../../shared/youtubeUrl.js';
-import { sourceUrl, trackObject, brollScenes, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, speakersApi, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl, voiceStudioApi, generateVoiceApi, processMediaApi, musicBeatsApi } from '../api.js';
+import { sourceUrl, trackObject, brollScenes, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, getMatte, speakersApi, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl, voiceStudioApi, generateVoiceApi, processMediaApi, musicBeatsApi } from '../api.js';
 import { MASK_SHAPES, cleanMask, maskGrid, cleanSpeed, SPEED_PRESETS } from '../../../shared/layerMask.js';
 import { reuseData, fitReuse, REUSE_KEYS } from '../../../shared/projectReuse.js';
 import CostLine, { openPlans } from './CostLine.jsx';
@@ -35,14 +35,15 @@ import { kineticPlan, KINETIC_THEMES, KINETIC_AMOUNT } from '../../../shared/kin
 import { suggestThemes } from '../../../shared/themeSuggest.js';
 import { SOUNDTRACK_STYLES, soundtrackHits } from '../../../shared/soundtrack.js';
 import { MUSIC_MOODS, musicHitSfx } from '../../../shared/freeMusic.js';
-import { creatorPlan } from '../../../shared/creatorMotion.js';
+import { editPerformance, faceInFrame, isPerformance, mapPerformance, performanceCaption, performanceLookOf, performancePlan, PERFORMANCE_BEAT_LABELS } from '../../../shared/performancePlan.js';
+import { PERFORMANCE_LOOKS } from '../../../shared/performanceDraw.js';
 import { designPlan } from '../../../shared/designMotion.js';
 import { podcastPlan, applyEmphasis, PODCAST_STYLES } from '../../../shared/podcastCut.js';
 import { cleanNames } from '../../../shared/podcastStack.js';
 import PodcastPeople from './PodcastPeople.jsx';
 import { gridBeats, snapItems } from '../../../shared/beatSync.js';
 import { VSL_THEMES, VSL_CARD, VSL_SPLIT_SCALE, VSL_SWITCH, vslPlan, vslEditorParts, vslProofMedia, vslSplitPoses, nudgeVslSplit, restyleVslMedia, detectVslTheme, restyleVsl, vslProgressLayers, hasVslProgress, withoutVslProgress } from '../../../shared/vslPlan.js';
-import { explainerPlan, drawExplainer, EXPLAINER_FONT_FILES, MOTION_STYLES, MIX_STYLE } from '../../../shared/motionEngine.js';
+import { explainerPlan, drawExplainer, EXPLAINER_FONT_FILES, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import PromptMotionStudio from './PromptMotionStudio.jsx';
 import MotionRefsPanel from './MotionRefsPanel.jsx';
 import { promptMotionSfx } from '../../../shared/promptMotion.js';
@@ -409,8 +410,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       get seeking() { return vclockRef.current.on ? false : !!videoRef.current?.seeking; },
       get playbackRate() { return videoRef.current?.playbackRate || 1; },
       get muted() { return !!videoRef.current?.muted; },
+      // o <video> que está à vista (no formato escolhido, a prévia é outro elemento), para pôr a pessoa na frente do texto
+      get video() { return vclockRef.current.on ? null : [previewVideoRef.current, videoRef.current].find((v) => v?.clientWidth > 0) || null; },
     };
   }
+  clockRef.current.sourceId = sourceId;
   const previewVideoRef = useRef(null);
   const previewBoxRef = useRef(null);
   const panRef = useRef(null); // arraste na prévia: {startX,startY,fx,fy,w,h,zoom}
@@ -1464,11 +1468,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         // Efeitos de vídeo do momento: camadas (vinheta, moldura, grão, flash) por cima.
         const fxo = fxOverlayRef.current;
         if (fxo) {
-          const fm = L.fxMoments.find((m) => t >= m.start && t < m.end);
+          const fm = L.fxMoments.reduce((a, m) => (t >= m.start && t < m.end && (!a || m.start >= a.start) ? m : a), null); // dois ao mesmo tempo: o que entrou por último (o curto sobre a vinheta do vídeo todo)
           const ef = fm?.effect || '';
           if (fxo.dataset.fx !== ef) {
             fxo.dataset.fx = ef;
-            fxo.style.background = ef === 'vignette' || ef === 'nostalgic' ? 'radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,0.75) 100%)'
+            fxo.style.background = ef === 'softvignette' ? 'radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.34) 100%)' : ef === 'vignette' || ef === 'nostalgic' ? 'radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,0.75) 100%)'
               : ef === 'film' ? 'linear-gradient(#000 0 11%, transparent 11% 89%, #000 89%)'
               : ef === 'grain' || ef === 'vhs' || ef === 'retro' || ef === 'glitch' || ef === 'noisehard' || ef === 'static' ? `url("${GRAIN_SVG}")` : FX_OVERLAY_BG[ef] || 'transparent';
           }
@@ -3732,6 +3736,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         // cenas do motion explicativo (o tempo segue o clipe, se ele foi arrastado na timeline)
         ...(visMedia.some((m) => m.motionScene) ? { motionScenes: visMedia.filter((m) => m.motionScene).map((m) => {
           const d = Number(m.start) - m.motionScene.start;
+          if (m.motionScene.style === 'performance') return performanceClip(m);
           return { ...m.motionScene, start: +(m.motionScene.start + d).toFixed(2), end: +(m.motionScene.start + d + Number(m.duration)).toFixed(2), beats: m.motionScene.beats.map((b) => ({ ...b, start: +(b.start + d).toFixed(2), end: +(b.end + d).toFixed(2) })) };
         }) } : {}),
         userMedia: visMedia.filter((m) => !m.motionScene).map((m) => ({
@@ -6110,7 +6115,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     { id: 'texto', label: 'Texto', icon: 'T' },
     { id: 'tempo', label: 'Tempo', icon: '⏱' },
   ];
-  const VFX_GROUP = { bw: 'cor', nostalgic: 'cor', cold: 'cor', warm: 'cor', saturated: 'cor', negative: 'imagem', retro: 'estilo', vhs: 'distorcao', glitch: 'distorcao', shake: 'transformar', pixel: 'distorcao', mirror: 'distorcao', strobe: 'luz', glow: 'luz', grain: 'ruido', vignette: 'gerar', film: 'gerar', blur: 'nitidez', blursoft: 'nitidez', bokeh: 'nitidez', chblur: 'nitidez', motionblur: 'nitidez', sharpen: 'nitidez', faded: 'cor', contrast: 'cor', tealorange: 'cor', cinematic: 'cor', desat: 'cor', tint: 'cor', brighten: 'imagem', darken: 'imagem', exposure: 'imagem', vflip: 'distorcao', fisheye: 'distorcao', tilt: 'perspectiva', posterize: 'estilo', edges: 'estilo', sketch: 'estilo', emboss: 'estilo', noisehard: 'ruido', goldlight: 'luz', zoomfix: 'transformar', zoomfix2: 'transformar', sway: 'transformar', handheld: 'transformar', shakehard: 'transformar', persp3d: 'perspectiva', tiltr: 'perspectiva', wideangle: 'distorcao', rgbsplit: 'distorcao', pixelbig: 'distorcao', grid3: 'gerar', frame: 'gerar', black: 'utilitario', white: 'utilitario', letterbox: 'utilitario', pillarbox: 'utilitario', pulse: 'luz', coolglow: 'luz', scanlines: 'ruido', static: 'ruido', summer: 'cor', winter: 'cor', matrix: 'cor', noir: 'estilo', popart: 'estilo', echo: 'tempo', trails: 'tempo', ghost: 'tempo', motionpop: 'tempo' };
+  const VFX_GROUP = { bw: 'cor', nostalgic: 'cor', cold: 'cor', warm: 'cor', saturated: 'cor', negative: 'imagem', retro: 'estilo', vhs: 'distorcao', glitch: 'distorcao', shake: 'transformar', pixel: 'distorcao', mirror: 'distorcao', strobe: 'luz', glow: 'luz', grain: 'ruido', vignette: 'gerar', softvignette: 'gerar', film: 'gerar', blur: 'nitidez', blursoft: 'nitidez', bokeh: 'nitidez', chblur: 'nitidez', motionblur: 'nitidez', sharpen: 'nitidez', faded: 'cor', contrast: 'cor', tealorange: 'cor', cinematic: 'cor', desat: 'cor', tint: 'cor', brighten: 'imagem', darken: 'imagem', exposure: 'imagem', vflip: 'distorcao', fisheye: 'distorcao', tilt: 'perspectiva', posterize: 'estilo', edges: 'estilo', sketch: 'estilo', emboss: 'estilo', noisehard: 'ruido', goldlight: 'luz', zoomfix: 'transformar', zoomfix2: 'transformar', sway: 'transformar', handheld: 'transformar', shakehard: 'transformar', persp3d: 'perspectiva', tiltr: 'perspectiva', wideangle: 'distorcao', rgbsplit: 'distorcao', pixelbig: 'distorcao', grid3: 'gerar', frame: 'gerar', black: 'utilitario', white: 'utilitario', letterbox: 'utilitario', pillarbox: 'utilitario', pulse: 'luz', coolglow: 'luz', scanlines: 'ruido', static: 'ruido', summer: 'cor', winter: 'cor', matrix: 'cor', noir: 'estilo', popart: 'estilo', echo: 'tempo', trails: 'tempo', ghost: 'tempo', motionpop: 'tempo' };
   const shortLabel = (l) => String(l).replace(/\s*\(.*\)\s*$/, '');
   // "Meus movimentos": animações salvas pela pessoa (neste navegador/computador)
   // animação copiada (Copiar/Colar animação): fica guardada no navegador
@@ -6505,6 +6510,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   // `motion` marca os sons que entraram junto com o motion tipográfico.
   const [autoSfxStyle, setAutoSfxStyle] = useState(() => { try { return SFX_STYLES[localStorage.getItem('rf_sfx_style2')] ? localStorage.getItem('rf_sfx_style2') : 'premium'; } catch { return 'premium'; } });
   const [kinTheme, setKinTheme] = useState(() => (KINETIC_THEMES[options?.kineticTheme] ? options.kineticTheme : 'estrategia'));
+  const [pfLook, setPfLook] = useState(() => (PERFORMANCE_LOOKS[options?.performanceLook] ? options.performanceLook : 'auto')); // cor e letra do Alta performance
   const [kinAmount, setKinAmount] = useState(() => (KINETIC_AMOUNT[options?.kineticAmount] ? options.kineticAmount : 'chave'));
   // Corte de podcast: estilo (referências) e a chamada da tela final
   const [pcStyle, setPcStyle] = useState(() => (PODCAST_STYLES[options?.podcastStyle] ? options.podcastStyle : 'dinamico'));
@@ -6677,14 +6683,31 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     const fim = { eco: 'eco da tese', punchline: 'punchline', reacao: 'reação muda', tese: 'tese' }[r.ending];
     sayAuto(`Corte de podcast "${PODCAST_STYLES[pc.style].label}": ${st.hook ? `${r.people > 1 ? `${r.people} pessoas (cor por quem fala)` : 'uma voz'}${r.title ? `, gancho “${r.title}”` : ''}, ` : ''}${r.shots} plano(s) de câmera${r.closeups ? ` (${r.closeups} close extremo)` : ''}, gancho de ${r.hook}, arco ${r.arc}, fim com ${fim}${r.graphics.length ? `; gráficos: ${r.graphics.join(', ')}` : ''} — dê play`);
   }
-  function placeKinetic() {
+  function placeKinetic({ look: chosen = pfLook } = {}) {
     if (kinTheme === 'premium-ia') { placePremiumIa(); return; }
     if (kinTheme === 'podcast') { placePodcast().catch((e) => sayAuto(`Não deu para montar o corte: ${e.message}`)); return; }
     const keep = textLayers.filter((l) => !l.smart);
-    if (Object.hasOwn(MOTION_STYLES, kinTheme) || kinTheme === MIX_STYLE) {
+    const perf = isPerformance(kinTheme);
+    if (perf && !subject && quickFace === undefined && sourceId && !splitManual) { setPfWait(true); sayAuto('Procurando o seu rosto no vídeo para posicionar a câmera e o texto…'); return; }
+    if (Object.hasOwn(MOTION_STYLES, kinTheme) || perf) {
       // motion desenhado (explicativo / estratégia): cada cena é uma camada (mesmo desenho na prévia e no render)
-      const plan = explainerPlan({ segments: smartSegments(), dur, amount: kinAmount, existing: keep.filter((l) => l.end - l.start < dur * 0.8), style: kinTheme });
+      const segs = smartSegments();
+      const look = performanceLookOf(kinTheme, chosen, segs);
+      const plan = perf
+        ? performancePlan({ segments: segs, dur, aspect: vslAr, face: splitManual ? null : faceInFrame(subject || quickFace, srcAr, vslAr), amount: kinAmount, look, available: sfxAvailable() })
+        : explainerPlan({ segments: segs, dur, amount: kinAmount, existing: keep.filter((l) => l.end - l.start < dur * 0.8), style: kinTheme });
       const now = Date.now();
+      // a câmera e o efeito de vídeo desta direção (os quadros-chave feitos à mão ficam)
+      setTransformKeys((ks) => {
+        const own = ks.filter((k) => !k.cri);
+        return own.length ? own : (plan.keys || []).map((k) => ({ ...k, cri: true }));
+      });
+      setFxMoments((l) => [...l.filter((f) => !f.cri), ...(plan.fx || []).map((f, i) => ({ key: `f${now}_c${i}`, ...f, cri: true }))].sort((a, b) => a.start - b.start));
+      if (perf && plan.scenes.length) {
+        setCapField(performanceCaption(cap));
+        // já busca o recorte da pessoa de cada cena, um por vez, para a prévia não esperar no play
+        if (sourceId) (async () => { for (const sc of plan.scenes) if (sc.beats[0].type === 'pf-behind') await getMatte(sourceId, sc.start, +(sc.end - sc.start).toFixed(2) + 0.1); })().catch(() => {}); // eslint-disable-line no-await-in-loop
+      }
       // Reel editado: a legenda por cima da pessoa faz parte do estilo (palavra dourada) — troca só se
       // a legenda ainda está no modelo padrão
       if (kinTheme === 'reel' && cap.captionTemplate === 'clean') setCapField({ captionTemplate: 'reel' });
@@ -6693,7 +6716,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         const rest = prev.filter((m) => !m.kinetic);
         const top = rest.reduce((a, m) => Math.max(a, Number(m.layer) || 0), 0) + 1;
         return [...rest, ...plan.scenes.map((sc, i) => ({
-          key: `k${now}_${i}`, kind: 'video', filename: `motion ${kinTheme} ${i + 1}`, motionScene: sc, start: sc.start, duration: +(sc.end - sc.start).toFixed(2),
+          key: `k${now}_${i}`, kind: 'video', filename: perf ? `${PERFORMANCE_BEAT_LABELS[sc.beats[0].type]}: ${sc.beats[0].data.keyword}` : `motion ${kinTheme} ${i + 1}`, motionScene: sc, start: sc.start, duration: +(sc.end - sc.start).toFixed(2),
           srcDuration: 600, mode: 'cover', volume: 0, muted: true, opacity: 1, blend: 'normal', offset: 0, fadeIn: 0, fadeOut: 0, px: 0.5, py: 0.5, scale: 1,
           animIn: 'none', animOut: 'none', layer: top, kinetic: true, scene: i + 1,
         }))];
@@ -6703,14 +6726,12 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       setSfxMoments([...keepSfx, ...sfx].sort((a, b) => a.t - b.t));
       const inScene = (w) => plan.scenes.some((sc) => (w.start + w.end) / 2 >= sc.start && (w.start + w.end) / 2 <= sc.end);
       setSegments((prev) => prev.map((sg) => ({ ...sg, words: sg.words.map((w) => (w.khid && !inScene(w) ? { ...w, hidden: false, khid: false } : !w.hidden && inScene(w) ? { ...w, hidden: true, khid: true } : w)) })));
-      sayAuto(plan.scenes.length ? `${plan.scenes.length} cena(s) de motion ${KINETIC_THEMES[kinTheme] || kinTheme}${kinTheme === MIX_STYLE ? ` (${[...new Set(plan.scenes.map((sc) => KINETIC_THEMES[sc.style] || sc.style))].join(' · ')})` : ''} — dê play para ver` : kinTheme === 'reel' ? 'Não achei frases fortes para as telas do Reel editado.' : 'Não achei um trecho com frases suficientes (precisa de 3 ou mais frases seguidas). Tente "Quase o vídeo todo".');
+      if (perf && plan.scenes.length) { sayAuto(`${PERFORMANCE_LOOKS[look].label}: ${plan.report.beats} cena(s) de texto e ${plan.report.shots} planos de câmera; o maior trecho sem novidade tem ${String(plan.report.maxStill).replace('.', ',')} s. Dê play para ver.`); return; }
+      sayAuto(plan.scenes.length ? `${plan.scenes.length} cena(s) de motion ${KINETIC_THEMES[kinTheme] || kinTheme} — dê play para ver` : kinTheme === 'reel' ? 'Não achei frases fortes para as telas do Reel editado.' : 'Não achei um trecho com frases suficientes (precisa de 3 ou mais frases seguidas). Tente "Quase o vídeo todo".');
       return;
     }
     const aspect = (FMT_WH[aspectSel]?.[0] || vdim?.w || 1080) / (FMT_WH[aspectSel]?.[1] || vdim?.h || 1920);
-    // estilo Criador: sobre a pessoa, com zoom no rosto (rosto achado no vídeo), risco, alertas e sons
-    const plan = kinTheme === 'criador'
-      ? creatorPlan({ segments: smartSegments(), dur, aspect, face: vslFace, amount: kinAmount, existing: keep.filter((l) => l.end - l.start < dur * 0.8), available: sfxAvailable() })
-      : kinTheme === 'design'
+    const plan = kinTheme === 'design'
       ? designPlan({ segments: smartSegments(), dur, aspect, face: vslFace, amount: kinAmount, existing: keep.filter((l) => l.end - l.start < dur * 0.8), available: sfxAvailable() })
       : kineticPlan({ segments: smartSegments(), dur, aspect, theme: kinTheme, amount: kinAmount, existing: keep.filter((l) => l.end - l.start < dur * 0.8), available: sfxAvailable(),
         backgrounds: kinBgs.length ? kinBgs.map(({ ref, kind, ar, light }) => ({ ref, kind, ar, light })) : null });
@@ -6866,12 +6887,23 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     withoutVsl();
     sayAuto('VSL tirado (a legenda e o enquadramento voltaram).');
   }
+  // Alta performance pedido antes de o rosto ser achado: monta quando a resposta chega
+  const [pfWait, setPfWait] = useState(false);
+  const [quickFace, setQuickFace] = useState(undefined); // rosto médio (null = não achou)
+  useEffect(() => {
+    if (!pfWait) return;
+    if (!subject && quickFace === undefined) { getSubject(sourceId, { quick: true }).catch(() => null).then((f) => setQuickFace(f?.h ? f : null)); return; }
+    setPfWait(false);
+    if (isPerformance(kinTheme)) placeKinetic();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pfWait, subject, quickFace]);
   // "Motion tipográfico" ou "Reel VSL" marcado no começo: o vídeo novo já abre com tudo montado
   const kinAutoRef = useRef(false);
   useEffect(() => {
     if (!restored || kinAutoRef.current) return;
     // o corte de podcast põe a legenda e o título abaixo do queixo: espera a busca do rosto
     if (options?.kinetic === true && options?.kineticTheme === 'podcast' && sourceId && (!subjectDone || !vdim)) return;
+    if (options?.kinetic === true && isPerformance(options?.kineticTheme) && sourceId && !vdim) return;
     kinAutoRef.current = true;
     if (options?.vsl === true) return; // o VSL monta no efeito abaixo (espera o rosto)
     if (options?.kinetic === true && freshRef.current && !textLayers.some((l) => l.smart)) placeKinetic();
@@ -7435,6 +7467,16 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
           <button type="button" data-all-themes onClick={() => setKinAll((v) => !v)} style={{ justifySelf: 'start', height: 24, padding: '0 10px', borderRadius: 999, border: `1px solid ${C.border}`, background: 'transparent', color: C.text, fontSize: 10.5, fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer' }}>{kinAll ? '▾ Todos os visuais' : `▸ Ver todos os ${Object.keys(KINETIC_THEMES).length} visuais`}</button>
         )}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, opacity: kinBgs.length ? 0.45 : 1 }}>{Object.entries(KINETIC_THEMES).filter(([id]) => !kinSuggest.length || kinAll || (id === kinTheme && !kinSuggest.some((x) => x.id === id))).map(([id, label]) => chip(kinTheme === id && !kinBgs.length, () => { setKinTheme(id); setKinBgs([]); }, label, id))}</div>
+        {kinTheme === 'premium-total' && (
+          <div data-performance-looks style={{ display: 'grid', gap: 5, padding: '8px 9px', borderRadius: 9, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.03)' }}>
+            <span style={{ fontSize: 10.5, color: C.faint, fontWeight: 700 }}>Cor e letra</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+              {chip(pfLook === 'auto', () => { setPfLook('auto'); if (kineticN) placeKinetic({ look: 'auto' }); }, 'Automática (pela fala)', 'pf-auto')}
+              {Object.entries(PERFORMANCE_LOOKS).filter(([id]) => id !== 'criador').map(([id, l]) => chip(pfLook === id, () => { setPfLook(id); if (kineticN) placeKinetic({ look: id }); }, l.label, `pf-${id}`))}
+            </div>
+            <span style={{ fontSize: 10.5, color: C.muted, lineHeight: 1.4 }}>A câmera troca a cada frase, a palavra forte entra atrás da sua cabeça ou bate em tela cheia, e o som cai na palavra. Cada cena é um clipe: dá para mover, trocar o texto e apagar.</span>
+          </div>
+        )}
         {kinTheme === 'podcast' && (
           <div data-podcast-styles style={{ display: 'grid', gap: 5, padding: '8px 9px', borderRadius: 9, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.03)' }}>
             <span style={{ fontSize: 10.5, color: C.faint, fontWeight: 700 }}>Estilo do corte (das suas referências)</span>
@@ -13040,7 +13082,7 @@ function StageLayers({ videoRef, box, cur, media, texts, editable, selMedia, sel
     if (d.kind === 'move') onGroupStart?.('media', d.key, d.cx, d.cy);
     e.preventDefault(); e.stopPropagation(); dragRef.current = { ...d, x0: e.clientX, y0: e.clientY }; document.body.style.userSelect = 'none'; };
   const drawMedia = (m) => {
-    if (m.motionScene) return <MotionCanvas key={m.key} m={m} box={box} T={T} />;
+    if (m.motionScene) return <MotionCanvas key={m.key} m={m} box={box} T={T} clock={videoRef.current} />;
     const adj = layerCss(m, m.mode === 'pip' ? 1 / (aspect[m.key] || 0.5625) : box.w / Math.max(1, box.h));
     const el = (style0) => { const style = { ...style0, ...adj }; return (m.kind === 'video'
       ? <SyncedVideo m={m} mainRef={videoRef} style={style} onAspect={(r) => setAspect((a) => (a[m.key] === r ? a : { ...a, [m.key]: r }))} />
@@ -13303,10 +13345,58 @@ function explainerImage(id) {
   const img = explainerImgs.get(id);
   return img.complete && img.naturalWidth ? img : null;
 }
-function MotionCanvas({ m, box, T }) {
+/** A cena do "Alta performance" no lugar e no tamanho do clipe da timeline (arrastado ou encurtado). */
+function performanceClip(m) {
+  const d = Number(m.start) - m.motionScene.start;
+  const end = Number(m.start) + Number(m.duration);
+  const sc = mapPerformance(m.motionScene, (t) => t + d);
+  return { ...sc, end, beats: sc.beats.map((b) => ({ ...b, end: Math.abs(b.end - sc.end) < 0.02 ? end : Math.min(b.end, end) })) };
+}
+/** O quadro do vídeo e o recorte da pessoa, na mesma posição em que ela aparece na prévia (câmera, corte e zoom). */
+function personEnv(clock, matte, t0, canvas, W, H, store) {
+  const v = clock?.video;
+  if (!matte?.n || !v || v.readyState < 2 || !v.videoWidth) return {};
+  const cv = (k, w, h) => { const c = store[k] || (store[k] = document.createElement('canvas')); if (c.width !== w) c.width = w; if (c.height !== h) c.height = h; return c.getContext('2d'); };
+  const rv = v.getBoundingClientRect();
+  const rc = canvas.getBoundingClientRect();
+  if (!rv.width || !rc.width) return {};
+  const ar = v.videoWidth / v.videoHeight;
+  const w = Math.min(rv.width, rv.height * ar); // object-fit: contain
+  const h = w / ar;
+  const q = W / rc.width;
+  const at = [(rv.x + (rv.width - w) / 2 - rc.x) * q, (rv.y + (rv.height - h) / 2 - rc.y) * q, w * q, h * q];
+  return {
+    layer: (k) => { const g = cv('layer', W, H); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, W, H); g.scale(k, k); return g; },
+    frame: () => { const g = cv('frame', W, H); g.clearRect(0, 0, W, H); g.filter = v.style.filter || 'none'; g.drawImage(v, ...at); g.filter = 'none'; return g.canvas; },
+    mask: () => {
+      const n = matte.size;
+      const k = Math.max(0, Math.min(matte.n - 1, Math.round((v.currentTime - t0) * matte.fps)));
+      const s = cv('small', n, n);
+      const im = s.createImageData(n, n);
+      for (let i = 0; i < n * n; i += 1) im.data[i * 4 + 3] = matte.data[k * n * n + i];
+      s.putImageData(im, 0, 0);
+      const g = cv('mask', W, H);
+      g.clearRect(0, 0, W, H);
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(s.canvas, ...at);
+      return g.canvas;
+    },
+  };
+}
+function MotionCanvas({ m, box, T, clock }) {
   const ref = useRef(null);
+  const store = useRef({});
   const [, setReady] = useState(0);
+  const [matte, setMatte] = useState(null);
   useEffect(() => { loadExplainerFonts().then(() => setReady((n) => n + 1)); }, []);
+  const behind = m.motionScene.style === 'performance' && m.motionScene.beats.some((b) => b.type === 'pf-behind');
+  const t0 = Number(m.start);
+  useEffect(() => {
+    let on = true;
+    setMatte(null);
+    if (behind && clock?.sourceId) getMatte(clock.sourceId, t0, Number(m.duration) + 0.1).then((x) => { if (on) setMatte(x); });
+    return () => { on = false; };
+  }, [behind, clock?.sourceId, t0, m.duration]);
   useEffect(() => {
     const c = ref.current;
     if (!c) return;
@@ -13314,8 +13404,13 @@ function MotionCanvas({ m, box, T }) {
     const H = Math.max(2, Math.round(box.h));
     if (c.width !== W) c.width = W;
     if (c.height !== H) c.height = H;
+    const env = { W, H, image: (id) => explainerImage(id) || explainerImage('brain') };
+    if (m.motionScene.style === 'performance') {
+      drawExplainer(c.getContext('2d'), performanceClip(m), T, { ...env, ...(behind ? personEnv(clock, matte, t0, c, W, H, store.current) : {}) });
+      return;
+    }
     const d = Number(m.start) - m.motionScene.start; // clipe arrastado: a cena acompanha
-    drawExplainer(c.getContext('2d'), m.motionScene, T - d, { W, H, image: (id) => explainerImage(id) || explainerImage('brain') });
+    drawExplainer(c.getContext('2d'), m.motionScene, T - d, env);
   });
   return <canvas ref={ref} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }} />;
 }
@@ -13441,6 +13536,7 @@ const FX_ANIM_CSS = `
 .a-tr-exposure { animation-name: rfTrExp; } @keyframes rfTrExp { 0%, 100% { filter: none; } 50% { filter: brightness(2.4) contrast(1.5); } }
 .a-tr-desat { animation-name: rfTrDesat; } @keyframes rfTrDesat { 0%, 100% { filter: none; } 50% { filter: grayscale(1); } }
 .o-fx-strobe { background: #fff; opacity: 0; animation-name: rfStrobe; animation-duration: 0.5s !important; animation-timing-function: steps(1) !important; } @keyframes rfStrobe { 0% { opacity: 0; } 50% { opacity: 0.85; } }
+.o-fx-softvignette { background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.34) 100%); }
 .o-fx-vignette { background: radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,0.75) 100%); }
 .o-fx-film { border-top: 9px solid #000; border-bottom: 9px solid #000; box-sizing: border-box; }
 .o-fx-grain, .o-fx-vhs { background-image: url("${"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='0.45'/></svg>"}"); mix-blend-mode: overlay; }
@@ -14685,7 +14781,36 @@ function ScrubNum({ value, onChange, step = 1, min = -Infinity, max = Infinity, 
   );
 }
 /** Editor do motion: texto, palavra-chave e tipo de desenho de cada batida (vira o render também). */
+/** Uma cena do "Alta performance": tipo, texto, palavra forte e cor. */
+function PerformanceEditor({ scene, onChange }) {
+  const b = scene.beats[0];
+  const [text, setText] = useState(null); // o que está sendo digitado
+  if (!b) return null;
+  const words = b.type === 'pf-behind' ? [...b.words.filter((w) => w.pre), { w: b.data.big }, ...b.words.filter((w) => !w.pre)] : b.words;
+  const now = b.type === 'pf-versus' ? `${b.data.no.map((w) => w.w).join(' ')} / ${b.data.yes.map((w) => w.w).join(' ')}` : words.map((w) => w.w).join(' ');
+  const put = (nb) => onChange({ ...scene, soft: ['pf-stack', 'pf-count', 'pf-cta'].includes(nb.type), beats: [nb] });
+  const field = { width: '100%', boxSizing: 'border-box', background: 'rgba(255,255,255,0.05)', border: `1px solid ${C.border}`, borderRadius: 7, color: C.text, padding: '5px 7px', fontSize: 12, fontFamily: 'inherit' };
+  return (
+    <div data-performance-editor style={{ display: 'grid', gap: 6, marginBottom: 8, border: `1px solid ${C.border}`, borderRadius: 8, padding: 7 }}>
+      <select value={b.type} onChange={(e) => put(editPerformance(b, { type: e.target.value }))} style={field} aria-label="Tipo de cena">
+        {Object.entries(PERFORMANCE_BEAT_LABELS).map(([t, l]) => <option key={t} value={t}>{l}</option>)}
+      </select>
+      <textarea value={text ?? now} rows={2} aria-label="Texto da cena" style={{ ...field, resize: 'vertical' }}
+        onChange={(e) => { setText(e.target.value); if (e.target.value.trim()) put(editPerformance(b, { text: e.target.value })); }} onBlur={() => setText(null)} />
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+        <select value={b.data.keyword || ''} onChange={(e) => put(editPerformance(b, { keyword: e.target.value }))} style={field} aria-label="Palavra forte" disabled={b.type === 'pf-count'}>
+          {[...new Set([b.data.keyword, ...words.map((w) => w.w)].filter(Boolean))].map((w) => <option key={w} value={w}>{w}</option>)}
+        </select>
+        <select value={b.data.look} onChange={(e) => put({ ...b, data: { ...b.data, look: e.target.value } })} style={field} aria-label="Cor e letra">
+          {Object.entries(PERFORMANCE_LOOKS).map(([id, l]) => <option key={id} value={id}>{l.label}</option>)}
+        </select>
+      </div>
+    </div>
+  );
+}
+
 function MotionEditor({ scene, onChange }) {
+  if (scene.style === 'performance') return <PerformanceEditor scene={scene} onChange={onChange} />;
   const types = MOTION_STYLES[scene.style] || [];
   const lw = (x) => String(x || '').toLowerCase();
   const setBeat = (i, patch) => onChange({ ...scene, beats: scene.beats.map((b, j) => (j === i ? { ...b, ...patch } : b)) });

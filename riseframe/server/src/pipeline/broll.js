@@ -91,7 +91,7 @@ export function fitBrollWithScenes(moments, scenes, max) {
     if (chosen.length >= want) break;
     if (outside.includes(m)) continue;
     // dentro de um motion por prompt: não (essa cena não abre espaço)
-    if ((scenes || []).some((sc) => sc.style === 'prompt' && Math.min(Number(sc.end), Number(m.end)) - Math.max(Number(sc.start), Number(m.start)) > 0.2)) continue;
+    if ((scenes || []).some((sc) => ['prompt', 'performance'].includes(sc.style) && Math.min(Number(sc.end), Number(m.end)) - Math.max(Number(sc.start), Number(m.start)) > 0.2)) continue;
     // espaço entre um B-roll e outro (pelo menos 1,5 s de motion ou de fala no meio)
     if (chosen.some((c) => Math.min(Number(c.end), Number(m.end)) - Math.max(Number(c.start), Number(m.start)) > -1.5)) continue;
     chosen.push(m);

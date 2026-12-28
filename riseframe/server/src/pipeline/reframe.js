@@ -299,14 +299,15 @@ async function runTracker(input, sampleFps = 5) {
 /**
  * Média (0–1) do centro do sujeito no vídeo, priorizando pontos de ROSTO. Usado para
  * enquadrar a pessoa no rosto na tela dividida. Retorna null se não houver tracking.
+ * `fps`: quadros olhados por segundo; `maxFrames`: teto do detector em JavaScript.
  * @returns {Promise<{x:number,y:number,source:string}|null>}
  */
-export async function averageSubjectCenter(input, { onError } = {}) {
+export async function averageSubjectCenter(input, { onError, fps = 5, maxFrames } = {}) {
   let data = null;
   let engine = 'python';
   let failure = null;
   try {
-    data = await runTracker(input);
+    data = await runTracker(input, fps);
   } catch (err) {
     failure = err;
   }
@@ -317,7 +318,7 @@ export async function averageSubjectCenter(input, { onError } = {}) {
   const facePts = (d) => (d?.points || []).filter((p) => p.src === 'face').length;
   if (!data || facePts(data) < 3) {
     try {
-      const js = await trackFacesJs(input);
+      const js = await trackFacesJs(input, maxFrames ? { maxFrames } : {});
       if (!data || facePts(js) > facePts(data)) {
         data = js;
         engine = 'js';
@@ -334,6 +335,12 @@ export async function averageSubjectCenter(input, { onError } = {}) {
   }
   const s = subjectFromTrack(data);
   return s ? { ...s, engine } : null;
+}
+
+/** Só o rosto médio, olhando ~24 quadros espalhados (o rastreio completo lê 5 por segundo). → { x, y, h } ou null */
+export async function quickFace(input, duration) {
+  const s = await averageSubjectCenter(input, { fps: Math.max(0.05, Math.min(5, 24 / Math.max(1, Number(duration) || 60))), maxFrames: 24 }).catch(() => null);
+  return s?.face?.h > 0.03 ? s.face : null;
 }
 
 /**

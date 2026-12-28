@@ -43,8 +43,7 @@ export function suggestThemes(segments, { people = 0, max = 3 } = {}) {
     ['fantasma', 'claro', [1.3 * n.advice, 'conselho ou motivação, com a palavra em luz'], [0.5 * n.faith, 'mensagem de fé, com a palavra em luz']],
     ['colagem', 'papel', [kinds >= 2 ? 0.75 * kinds : 0, 'cita objetos que dá para mostrar']],
     ['vox', 'papel', [0.9 * n.news, 'explica uma história ou notícia'], [0.7 * asks, 'faz perguntas e responde']],
-    ['criador', 'pessoa', [1.6, 'deixa você na tela, com a câmera chegando perto']],
-    ['premium-total', 'mistura', [1.5, 'mistura os estilos: cada trecho ganha o seu']],
+    ['premium-total', 'pessoa', [1.6, 'deixa você na tela: câmera a cada frase e a palavra forte atrás da cabeça']],
   ].map(([id, family, ...parts]) => ({ id, family, score: parts.reduce((t, p) => t + p[0], 0), why: parts.reduce((b, p) => (p[0] > b[0] ? p : b))[1] }))
     .filter((x) => x.score >= 1.4).sort((a, b) => b.score - a.score);
   const out = [];

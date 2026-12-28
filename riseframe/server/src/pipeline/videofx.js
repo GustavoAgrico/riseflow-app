@@ -11,6 +11,7 @@ const FX = {
   nostalgic: ['colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131', 'vignette=PI/5'],
   grain: ['noise=alls=26:allf=t+u'],
   vignette: ['vignette=PI/4'],
+  softvignette: ['vignette=PI/7'],
   // Moldura de filme: faixas pretas em cima e embaixo (cinema).
   film: ['drawbox=x=0:y=0:w=iw:h=ih*0.11:color=black:t=fill', 'drawbox=x=0:y=ih*0.89:w=iw:h=ih*0.11:color=black:t=fill'],
   blur: ['gblur=sigma=14'],

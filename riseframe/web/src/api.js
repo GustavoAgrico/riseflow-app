@@ -701,13 +701,26 @@ export async function getJob(id) {
 
 export const sourceUrl = (id) => `${BASE}/jobs/${id}/source`;
 /** Rosto do vídeo de origem { x, y, h } (ou {}): a prévia da tela dividida enquadra a pessoa. */
-export async function getSubject(id) {
-  const r = await fetch(`${BASE}/jobs/${id}/subject`);
+export async function getSubject(id, { quick = false } = {}) {
+  const r = await fetch(`${BASE}/jobs/${id}/subject${quick ? '?quick=1' : ''}`);
   if (!r.ok) return null;
   const d = await r.json().catch(() => null);
   if (d && Number.isFinite(d.x)) return d;
   // sem rosto: { unavailable: 'python' | 'opencv' | 'sem-rosto' | 'erro' }
   return d && d.unavailable ? { unavailable: String(d.unavailable) } : null;
+}
+/** Recorte da pessoa num trecho do vídeo de origem: { fps, n, size, data } (128×128 por quadro) ou null. */
+const _mattes = new Map();
+export function getMatte(id, t, len) {
+  const key = `${id}:${t.toFixed(2)}:${len.toFixed(2)}`;
+  if (!_mattes.has(key)) {
+    if (_mattes.size > 80) _mattes.delete(_mattes.keys().next().value);
+    const p = fetch(`${BASE}/jobs/${id}/matte?t=${t.toFixed(2)}&len=${len.toFixed(2)}`).then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((b) => (b ? { fps: 12, size: 128, n: Math.floor(b.byteLength / 16384), data: new Uint8Array(b) } : null));
+    p.catch(() => _mattes.delete(key));
+    _mattes.set(key, p);
+  }
+  return _mattes.get(key).catch(() => null);
 }
 /** Quem fala em cada trecho, pela voz: { people, turns: [{ start, end, who }] } (espera o cálculo). */
 export async function speakersApi(id, segments, { tries = 30 } = {}) {

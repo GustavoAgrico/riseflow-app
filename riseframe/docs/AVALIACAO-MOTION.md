@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.155)
+# Avaliação de motion e interações do editor (v1.113 → v1.158)
 
 ## O que o editor já tinha
 
@@ -143,6 +143,35 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   travava o FFmpeg em ~1 de cada 6 renders e segurou a publicação. Agora a camada e a máscara
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
+
+## v1.158 — Alta performance: a direção inteira do vídeo, pela fala
+
+Pedido do dono: "performance melhor em dinâmicas, entradas e motions no momento correto, algo bem premium" e "refaça
+esses modelos que não ficaram premium". Régua: os 43 vídeos que o dono mandou, medidos quadro a quadro.
+
+| | Referências | Antes (Premium / Criador) | Agora |
+|---|---|---|---|
+| Novidades por 10 s (mesmo vídeo de 33 s) | 8,0 (mediana) | 5,5 / 4,6 | 8,3 |
+| Primeira entrada | até 0,2 s | cena vazia por 0,5–1 s | primeiro quadro |
+| Maior trecho sem nada novo | ~3 s | 9 s no começo, 15 s no fim | 3 s |
+
+- **`shared/performancePlan.js`** (puro): lê a fala em frases e decide TUDO junto. Câmera que troca de plano a cada
+  frase e toca na palavra forte; a palavra gigante atrás da cabeça; a frase que bate em tela cheia; "isto riscado →
+  aquilo"; número contando; botão da chamada; som em cada entrada. Palavra fraca ("tiver", "não", "jeito") nunca é a
+  grande; nada entra depois de falado; a última palavra fica ao menos 0,8 s.
+- **`shared/performanceDraw.js`** (puro): bloco apertado (a ligação encosta na grande), UMA cor, letra acendendo uma a
+  uma em 0,27 s. Seis visuais tirados das referências; "Automática" escolhe pela fala. Fundo transparente.
+- **Rosto que enche o quadro**: a imagem recua e abre espaço para a palavra atrás da cabeça (antes ela sumia).
+- **"Premium — todas as referências" e "Criador" foram refeitos** sobre isto. O misturador antigo e o `creatorMotion.js`
+  saíram; projetos salvos com as cenas antigas abrem iguais.
+- **Editor**: cada cena é um clipe (mover, encurtar, apagar, trocar texto, palavra forte, tipo e cor). A prévia põe a
+  pessoa na frente do texto com o recorte do servidor (`GET /jobs/:id/matte`).
+- **Consertos que valem para tudo**: a cor automática media o vídeo já com as cenas escuras e clareava tudo (preto virava
+  cinza); o recorte da pessoa podia falhar em trechos curtos; na prévia, a vinheta escondia o efeito curto por cima.
+- As cenas de motion agora são desenhadas em paralelo.
+
+Limites: sem rosto no vídeo não há palavra atrás da cabeça (vira texto embaixo). Vídeo em pé exportado deitado sai sem
+o rosto conhecido (a câmera usa o centro).
 
 ## v1.157 — Motion que sai do vídeo: fotos vivas, pessoa na frente do texto, camada que segue
 

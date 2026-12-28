@@ -205,6 +205,7 @@ export function visualLayerParts(vis, { W, H, fps, dur }) {
     }
     chain += layerAdjustVf(m);
     let rgba = false;
+    if (m.alpha === true) { chain += ',format=rgba'; rgba = true; } // cena desenhada sobre fundo transparente
     // Chroma key: o fundo verde/azul vira transparência (antes do resto da camada)
     const kv = keyVf(m.chroma);
     if (kv) {

@@ -24,7 +24,7 @@ import { startUpload, uploadStatus, receiveChunk, fromChunkedUpload } from '../c
 import { parseYoutubeUrl, resolveYtDlp } from '../pipeline/youtube.js';
 import { saveCustomFont, listCustomFonts, resolveCustomFont, deleteCustomFont } from '../customFonts.js';
 import { probeSummary, runFfmpeg, sdrVf } from '../pipeline/ffmpeg.js';
-import { averageSubjectCenter } from '../pipeline/reframe.js';
+import { averageSubjectCenter, quickFace } from '../pipeline/reframe.js';
 import { analyze } from '../pipeline/analyze.js';
 import { remuxByKeepSegments, remapTranscript, snapKeep } from '../pipeline/timeline.js';
 import { markFillers } from '../pipeline/cleanup.js';
@@ -60,6 +60,10 @@ import { cleanAudiogram } from '../../../shared/audiogram.js';
 import { cleanTextLayers, cleanFxMoments, cleanKey } from '../../../shared/textLayers.js';
 import { ELEMENT_MOTIONS } from '../../../shared/elementMotion.js';
 import { KINETIC_THEMES } from '../../../shared/kinetic.js';
+import { gzipSync } from 'node:zlib';
+import { matteStrip } from '../pipeline/personMask.js';
+import { cleanPerformanceData, cleanWord } from '../../../shared/performancePlan.js';
+import { PERFORMANCE_LOOKS } from '../../../shared/performanceDraw.js';
 import { DEFAULT_NOTE_OPEN, DEFAULT_NOTE_CLOSE } from '../../../shared/editFlow.js';
 import { MOTION_STYLES } from '../../../shared/motionEngine.js';
 import { sanitizePromptSpec } from '../../../shared/promptMotion.js';
@@ -481,14 +485,21 @@ function sanitizeSilenceCuts(raw) {
 function cleanMotionScenes(raw) {
   const str = (v, n = 120) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').slice(0, n);
   const out = [];
-  for (const sc of raw.slice(0, 30)) {
+  for (const sc of raw.slice(0, 300)) {
+    if (out.length >= 30 && sc?.style !== 'performance') continue; // as curtas do Alta performance são muitas
     const start = clampNum(sc?.start, 0, 100000, NaN);
     const end = clampNum(sc?.end, 0, 100000, NaN);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end - start < 1 || end - start > 60) continue;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end - start < (sc?.style === 'performance' ? 0.4 : 1) || end - start > 60) continue;
     if (sc?.style === 'prompt') {
       // motion por prompt: o roteiro passa pela mesma validação da rota (vocabulário fechado)
       const spec = sanitizePromptSpec(sc.spec);
       if (spec) out.push({ start, end, style: 'prompt', spec, beats: [] });
+      continue;
+    }
+    if (sc?.style === 'performance') {
+      const beats = (Array.isArray(sc.beats) ? sc.beats : []).filter((b) => MOTION_STYLES.performance.includes(b?.type)).slice(0, 2)
+        .map((b) => ({ type: b.type, start: clampNum(b.start, start, end, start), end: clampNum(b.end, start, end, end), words: (Array.isArray(b.words) ? b.words : []).slice(0, 14).map(cleanWord), data: cleanPerformanceData(b.data, PERFORMANCE_LOOKS) }));
+      if (beats.length) out.push({ start, end, style: 'performance', over: true, ...(sc.soft === true ? { soft: true } : {}), beats });
       continue;
     }
     const style = Object.hasOwn(MOTION_STYLES, sc?.style) ? sc.style : 'explicativo';
@@ -711,6 +722,7 @@ export function parseOptions(raw) {
     ...(Array.isArray(o.motionScenes) && o.motionScenes.length ? { motionScenes: cleanMotionScenes(o.motionScenes) } : {}),
     // padrão: o estilo da referência (creme/preto, grotesca, chave vermelha)
     kineticTheme: Object.hasOwn(KINETIC_THEMES, o.kineticTheme) ? o.kineticTheme : 'estrategia',
+    performanceLook: Object.hasOwn(PERFORMANCE_LOOKS, o.performanceLook) ? o.performanceLook : 'auto',
     // Corte de podcast: estilo (dinamico | autoridade | ensinamento | conselho | documentario) e a
     // chamada da tela final (opcional)
     podcastStyle: cleanPodcastStyle(o.podcastStyle),
@@ -2611,6 +2623,12 @@ jobsRouter.get('/jobs/:id/subject', async (req, res) => {
   const known = job.report?.fromClip?.face;
   if (known?.h) return res.json({ ...known, source: 'face', track: [] });
   try {
+    if (req.query.quick) { // só o rosto médio, em poucos segundos
+      const qk = `q:${job.inputPath}`;
+      if (!subjectCache.has(qk)) subjectCache.set(qk, probeSummary(job.inputPath).then((m) => quickFace(job.inputPath, m.duration)).catch(() => null));
+      const q = await subjectCache.get(qk);
+      return res.json(q ? { x: q.x, y: q.y, h: q.h, source: 'face' } : { unavailable: 'sem-rosto' });
+    }
     const key = `${job.id}:${job.inputPath}`;
     if (!subjectCache.has(key)) {
       if (subjectCache.size > 300) subjectCache.delete(subjectCache.keys().next().value);
@@ -2633,6 +2651,30 @@ jobsRouter.get('/jobs/:id/subject', async (req, res) => {
     // e a metade da pessoa mostra o topo do vídeo, sem chutar onde está a cabeça
     if (why !== 'sem-rosto') subjectCache.delete(key); // instalou o OpenCV: tenta de novo
     res.set('Cache-Control', 'no-store').json({ unavailable: why });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/jobs/:id/matte?t=&len= → o recorte da pessoa no vídeo de origem (128×128 por quadro, 12 por segundo),
+// para a prévia pôr a pessoa na frente da palavra como o render. Guarda os últimos na memória.
+const matteCache = new Map();
+jobsRouter.get('/jobs/:id/matte', async (req, res) => {
+  const job = queue.get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'job não encontrado' });
+  if (!job.inputPath || !fs.existsSync(job.inputPath)) return res.status(410).json({ error: 'o vídeo de origem expirou' });
+  const t = Math.max(0, Number(req.query.t) || 0);
+  const len = Math.max(0.2, Math.min(8, Number(req.query.len) || 2));
+  try {
+    const key = `${job.inputPath}:${t.toFixed(2)}:${len.toFixed(2)}`;
+    if (!matteCache.has(key)) {
+      if (matteCache.size >= 60) matteCache.delete(matteCache.keys().next().value);
+      const p = matteStrip(job.inputPath, t, len, 12).then((b) => gzipSync(b));
+      p.catch(() => matteCache.delete(key));
+      matteCache.set(key, p);
+    }
+    const body = await matteCache.get(key);
+    res.set({ 'Content-Type': 'application/octet-stream', 'Content-Encoding': 'gzip', 'Cache-Control': 'private, max-age=3600' }).end(body);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

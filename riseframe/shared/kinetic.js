@@ -29,11 +29,11 @@ export function textWidthEm(text, font, tracking = 0) {
 // com eles voltam para o Estratégia).
 export const KINETIC_THEMES = {
   // o Claude Opus 5.5 cria as cenas sozinho, lendo a fala (e seguindo as referências da pessoa)
-  // um estilo por cena, escolhido pela fala, entre TODOS os estilos tirados das referências
-  'premium-total': '⭐ Premium — todas as referências (automático)',
+  // a direção inteira: câmera, texto atrás da cabeça, golpes em tela cheia e som, pela fala (performancePlan.js)
+  'premium-total': '⚡ Alta performance (câmera, texto e som na hora certa)',
   'premium-ia': '✨ Premium com IA (Claude)',
-  // criador: tipografia limão sobre a pessoa, zoom no rosto com anel, risco, alertas e sons
-  criador: '🎬 Criador (limão, câmera e som)',
+  // a mesma direção, com a cor e o brilho do Criador
+  criador: '🎬 Criador (limão com brilho)',
   // Motion Design: cenas que se transformam, câmera contínua, texto em foco no centro
   design: '🎞️ Motion Design (cenas que se transformam)',
   // cortes de podcast: câmeras no fim da frase, legenda com sentido, gráficos na palavra, som do estilo

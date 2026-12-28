@@ -8,6 +8,7 @@ import CaptionPreview from './CaptionPreview.jsx';
 import CaptionGallery, { presetPatch, currentPreset, CAPTION_PRESETS } from './CaptionGallery.jsx';
 import CostLine from './CostLine.jsx';
 import { KINETIC_THEMES } from '../../../shared/kinetic.js';
+import { isPerformance } from '../../../shared/performancePlan.js';
 import { PODCAST_STYLES } from '../../../shared/podcastCut.js';
 import PodcastPeople from './PodcastPeople.jsx';
 import { ClipModelGrid, ClipSettings, clipModelOf } from './ClipModels.jsx';
@@ -82,23 +83,28 @@ function drawPodcastThumb(ctx, W, H) {
   ctx.fillStyle = '#2ED47A';
   ctx.fillText('↑', W * 0.82, H * 0.2);
 }
-/** Miniatura do estilo Criador: pessoa no escuro, palavra limão com brilho, risco e anel. */
-function drawCreatorThumb(ctx, W, H) {
-  const g = ctx.createRadialGradient(W * 0.5, H * 0.35, 4, W * 0.5, H * 0.4, H * 0.7);
-  g.addColorStop(0, '#3a3130'); g.addColorStop(1, '#0b0a0c');
+/** Miniatura do Alta performance e do Criador: a palavra atrás da cabeça, com o mesmo desenho do vídeo. */
+function drawPerformanceThumb(ctx, W, H, style) {
+  const canvas = () => Object.assign(document.createElement('canvas'), { width: W, height: H });
+  const mask = canvas();
+  const p = mask.getContext('2d');
+  p.beginPath(); p.ellipse(W * 0.5, H * 0.45, W * 0.2, H * 0.135, 0, 0, Math.PI * 2); p.fill();
+  p.beginPath(); p.ellipse(W * 0.5, H * 0.98, W * 0.46, H * 0.4, 0, Math.PI, 0); p.fill();
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#2a2a30'); g.addColorStop(1, '#121216');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#5a4a44';
-  ctx.beginPath(); ctx.ellipse(W * 0.5, H * 0.34, W * 0.15, H * 0.1, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(W * 0.5, H * 0.72, W * 0.36, H * 0.26, 0, Math.PI, 0); ctx.fill();
-  ctx.strokeStyle = '#F6E7C1'; ctx.lineWidth = 1.6;
-  ctx.beginPath(); ctx.arc(W * 0.5, H * 0.34, W * 0.26, 0, Math.PI * 2); ctx.stroke();
-  ctx.font = '700 8px Inter, sans-serif'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
-  ctx.fillText('seu', W * 0.32, H * 0.58);
-  ctx.font = '900 19px Inter, sans-serif'; ctx.shadowColor = '#C6FF1A'; ctx.shadowBlur = 8; ctx.fillStyle = '#D8FF3C';
-  ctx.fillText('Conteúdo', W * 0.5, H * 0.66);
-  ctx.shadowBlur = 0; ctx.strokeStyle = '#FF2B3A'; ctx.lineWidth = 2.4;
-  ctx.beginPath(); ctx.moveTo(W * 0.12, H * 0.655); ctx.lineTo(W * 0.88, H * 0.625); ctx.stroke();
-  ctx.font = '700 8px Inter, sans-serif'; ctx.fillStyle = '#fff'; ctx.fillText('está falhando', W * 0.62, H * 0.71);
+  const body = canvas();
+  const q = body.getContext('2d');
+  q.drawImage(mask, 0, 0); q.globalCompositeOperation = 'source-in';
+  const s = q.createLinearGradient(0, H * 0.3, 0, H); s.addColorStop(0, '#8d8078'); s.addColorStop(1, '#3a3c48');
+  q.fillStyle = s; q.fillRect(0, 0, W, H);
+  ctx.drawImage(body, 0, 0);
+  const layer = canvas().getContext('2d');
+  const top = canvas();
+  drawExplainer(top.getContext('2d'), previewScene(style), 2, {
+    W, H, mask: () => mask, layer: (k) => { layer.setTransform(1, 0, 0, 1, 0, 0); layer.globalCompositeOperation = 'source-over'; layer.clearRect(0, 0, W, H); layer.scale(k, k); return layer; },
+  });
+  ctx.drawImage(top, 0, 0);
 }
 
 /** Trilha sonora original gerada para o vídeo (sobe antes das cenas e bate na entrada). */
@@ -201,9 +207,9 @@ function MotionStyleThumb({ style, selected, onClick, label }) {
     const H = 192;
     c.width = W;
     c.height = H;
-    if (style === 'criador' || style === 'design' || style === 'podcast') {
+    if (isPerformance(style) || style === 'design' || style === 'podcast') {
       const ctx = c.getContext('2d');
-      if (style === 'design') drawDesignThumb(ctx, W, H); else if (style === 'podcast') drawPodcastThumb(ctx, W, H); else drawCreatorThumb(ctx, W, H);
+      if (style === 'design') drawDesignThumb(ctx, W, H); else if (style === 'podcast') drawPodcastThumb(ctx, W, H); else drawPerformanceThumb(ctx, W, H, style);
       _thumbCache.set(key, ctx.getImageData(0, 0, W, H));
       return;
     }
@@ -287,9 +293,8 @@ function aiTasks({ options, mode, caps }) {
       set: (v) => (v ? { broll: true, niche: 'faith', imageSource: 'youtube', brollLayout: 'top', brollMax: 8 } : { broll: false, niche: 'auto', imageSource: 'mix', brollLayout: 'fullscreen', brollMax: 6 }),
       off: notClips || (options.brollMedia?.length ? 'você enviou os seus vídeos de apoio' : null),
     },
-    // um clique: o vídeo pronto já sai com o motion premium que mistura TODAS as referências
-    // (cada trecho da fala ganha o estilo que combina com ele — shared/motionStyles.js mixStyleFor)
-    { id: 'premiumAll', icon: 'star', title: 'Estilo premium no vídeo pronto', desc: 'Motion com todas as referências: cada trecho ganha o visual que combina com a fala (holofote, número com foto, neon, colagem, editorial…), com sons', on: options.kinetic === true && options.kineticTheme === 'premium-total', set: (v) => (v ? { kinetic: true, kineticTheme: 'premium-total', vsl: false } : { kinetic: false }), off: notClips },
+    // um clique: a direção inteira tirada das referências (shared/performancePlan.js)
+    { id: 'premiumAll', icon: 'star', title: 'Alta performance', desc: 'O vídeo já sai pronto: câmera a cada frase, a palavra forte atrás da sua cabeça ou em tela cheia, e o som na hora certa', on: options.kinetic === true && options.kineticTheme === 'premium-total', set: (v) => (v ? { kinetic: true, kineticTheme: 'premium-total', vsl: false } : { kinetic: false }), off: notClips },
     { id: 'kinetic', icon: 'sparkles', title: 'Motion tipográfico', desc: 'Frases animadas palavra por palavra, com sons', on: options.kinetic === true, set: (v) => ({ kinetic: v, ...(v ? { vsl: false } : {}) }), off: notClips },
     { id: 'textBehind', icon: 'user', title: 'Texto atrás da pessoa', desc: 'Palavra-chave gigante atrás de você (recorte com IA)', on: options.textBehind === true, set: (v) => ({ textBehind: v }), off: notClips },
     {
