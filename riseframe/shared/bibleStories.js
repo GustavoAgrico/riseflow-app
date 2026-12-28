@@ -80,16 +80,16 @@ export const BIBLE_STORIES = [
   { id: 'paulo-silas', title: 'Paulo e Silas na prisão', book: 'Acts', ch: 16, who: [/\bpaulo\b|\bpaul\b/, /\bsilas\b/], cue: /pris|cadeias?|terremoto|carcereiro|cantavam|prison|earthquake|jailer/, must: ['paul', 'silas', 'prison'], beats: [[/acoit|pres|cadeia|prison/, 'paul and silas in prison chains', 'Paulo e Silas presos'], [/cant|meia-?noite|louv|sing/, 'paul and silas singing in prison', 'louvor na prisão'], [/terremoto|portas|earthquake/, 'earthquake opens prison doors paul silas', 'o terremoto'], [/carcereiro|salvo|jailer/, 'jailer saved paul silas', 'o carcereiro']] },
 ];
 
-/** A fala conta qual passagem? A que tem todos os personagens e mais pistas. → história ou null. Puro. */
-export function storyOf(text) {
+/** A fala conta qual passagem? A que tem todos os personagens e mais pistas. `short`: uma frase só (a descrição de uma cena), basta um momento, mas com duas pistas (um Paulo a cavalo não é o apóstolo). → história ou null. Puro. */
+export function storyOf(text, { short = false } = {}) {
   const t = fold(text);
   let best = null;
   for (const s of BIBLE_STORIES) {
     if (!s.who.every((re) => re.test(t))) continue;
     const cues = new Set((t.match(new RegExp(s.cue.source, 'g')) || []).map((x) => x.slice(0, 6)));
-    if (cues.size < (s.min || 1)) continue;
+    if (cues.size < (short && !/\b(jesus|cristo|christ)\b/.test(t) ? 2 : s.min || 1)) continue;
     const beats = s.beats.filter(([re]) => re.test(t)).length;
-    if (beats < Math.min(2, s.beats.length)) continue;
+    if (beats < Math.min(short ? 1 : 2, s.beats.length)) continue;
     const sc = cues.size * 2 + beats + s.who.length;
     if (!best || sc > best.sc) best = { s, sc };
   }

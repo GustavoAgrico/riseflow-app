@@ -1,6 +1,6 @@
 // O que se pede ao Gemini para cada momento do B-roll (v1.154): uma foto de cena, realista, com os mesmos
 // personagens do começo ao fim. Puro: a tela mostra o mesmo texto que o servidor manda.
-import { BIBLE_STORIES } from './bibleStories.js';
+import { BIBLE_STORIES, storyOf } from './bibleStories.js';
 
 /** Modelos de imagem do Gemini (preço de tabela por imagem de ~1 megapixel; quem cobra é o Google). */
 export const GEMINI_IMAGE_MODELS = [
@@ -50,27 +50,46 @@ export function storyOfMoment(bible) {
   return BIBLE_STORIES.find((s) => s.id === id) || null;
 }
 
+const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/** O momento da história que o texto conta, em inglês. Puro. */
+const beatOf = (story, text) => (story.beats.find(([re]) => re.test(fold(text))) || story.beats[0])[1];
+
 /**
  * O pedido da imagem. `m`: { query, queryPt, bible }; `said`: a frase daquele momento; `speech`: a fala
  * do vídeo (contexto); `extra`: o que a pessoa escreveu para esta cena; `ref`: vai junto uma imagem de
  * referência dos personagens. Puro.
  */
 export function imagePrompt(m, { said = '', speech = '', extra = '', ref = false } = {}) {
-  const q = String(m?.query || '');
-  const story = storyOfMoment(m?.bible);
+  // a cena que a pessoa descreveu (ou a frase, num momento criado à mão) também diz qual é a história
+  const own = storyOf(extra, { short: true }) || (!m?.bible && !m?.query ? storyOf(said, { short: true }) : null);
+  const story = own || storyOfMoment(m?.bible);
+  const q = own ? beatOf(own, extra || said) : String(m?.query || '');
   const bible = Boolean(story || m?.bible);
   const cast = bible ? CAST.filter(([re]) => re.test(q.toLowerCase())).map(([, d]) => d) : [];
   const clip = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
   return [
     LOOK,
-    extra ? `Scene (written by the video author, in Portuguese; follow it): ${clip(extra, 400)}` : `Scene: ${clip(m?.queryPt ? `${q} ("${m.queryPt}")` : q || said, 240)}.`,
-    said ? `At this exact moment the narrator says, in Portuguese: "${clip(said, 260)}". Show this action, as it happens, so that a viewer without sound understands it.` : '',
+    extra ? `Scene (written by the video author, in Portuguese; follow it): ${clip(extra, 400)}` : `Scene: ${clip(q && m?.queryPt && !own ? `${q} ("${m.queryPt}")` : q || said, 240)}.`,
+    said ? `At this exact moment the narrator says, in Portuguese: "${clip(said, 260)}". ${extra ? 'That is only the context: show the scene described above.' : 'Show this action, as it happens, so that a viewer without sound understands it.'}` : '',
     story ? `It is one moment of a Bible story (${story.title}, ${story.book} ${story.ch}). Setting: ${era(story.book)}. Historically plausible clothes and objects; nothing modern.` : bible ? 'A Bible scene. Historically plausible ancient clothes and places; nothing modern.' : '',
     cast.length ? `Characters, always with this same look: ${cast.join('. ')}.` : '',
     ref && cast.length ? 'The attached image is a previous scene of the same film: keep the same faces, clothes and color mood for the same characters, but make a completely new composition.' : '',
-    !bible && speech ? `The whole video, for context (Portuguese): "${clip(speech, 900)}". Present-day Brazil unless the speech says otherwise.` : '',
+    !bible && speech ? `The whole video, for context (Portuguese): "${clip(speech, 900)}". Present-day Brazil unless the scene or the speech says otherwise.` : '',
     'Clear, simple composition with the main action in the center, faces fully inside the frame.',
     NEVER,
+  ].filter(Boolean).join('\n');
+}
+
+const SHAPE = { '9:16': 'vertical', '3:4': 'vertical', '4:5': 'vertical', '1:1': 'square' };
+/**
+ * O mesmo pedido para colar no APP do Gemini, que é grátis (v1.160). O app não tem campo de formato nem imagem
+ * anexa: o formato vai escrito, e `again` (já saiu outra cena nesta conversa) pede os mesmos personagens. Puro.
+ */
+export function appPrompt(m, { aspect = '9:16', again = false, ...o } = {}) {
+  return [
+    `Create one image now, do not ask me anything first. Format: ${SHAPE[aspect] || 'horizontal'}, aspect ratio ${aspect}.`,
+    imagePrompt(m, { ...o, ref: false }),
+    again ? 'If there are earlier images in this chat, they are scenes of the same film: keep the same faces, clothes and color mood for the same characters, with a completely new composition.' : '',
   ].filter(Boolean).join('\n');
 }
 
