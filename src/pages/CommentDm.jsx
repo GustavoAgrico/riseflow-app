@@ -365,7 +365,7 @@ function Editor({ initial, isDemoMode, saving, flowReady, onSave, onCancel }) {
               <>
                 {d.channel !== 'facebook' && (
                   <Step n={3} title="Só para quem segue o perfil" on={f.follow_on} onToggle={(v) => setD(x => ({ ...x, flow: { ...x.flow, ...(v ? { ...FOLLOW, ...(x.flow.follow_text ? { follow_text: x.flow.follow_text, follow_button: x.flow.follow_button } : {}) } : { follow_on: false }) } }))}>
-                    <Field label="Mensagem para quem ainda não segue" hint="O CRM confere no Instagram: quem já segue pula este passo.">{area('Mensagem para seguir', f.follow_text, (v) => setF('follow_text', v))}</Field>
+                    <Field label="Mensagem para quem ainda não segue" hint="O CRM confere no Instagram. Quem já segue pula este passo; quem não segue só recebe depois de seguir (o CRM percebe sozinho em até 2 minutos).">{area('Mensagem para seguir', f.follow_text, (v) => setF('follow_text', v))}</Field>
                     <Field label="Botão">{input('Botão de quem seguiu', f.follow_button, (v) => setF('follow_button', v), { maxLength: 20 })}</Field>
                   </Step>
                 )}

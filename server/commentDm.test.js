@@ -177,13 +177,36 @@ describe('fluxo com botões', () => {
     await tap()
     expect(texts()[3]).toBe('Aqui está, Ana!')
   })
-  it('se a Meta não informa se segue, pergunta uma vez e confia no toque', async () => {
+  it('se a Meta não informa se segue, não entrega: pede para responder e confere de novo', async () => {
     follows = 'erro'
     await handle(igChange('c1', 'QUERO'))
     await tap()
     expect(texts()[1]).toBe('Só para seguidores')
     await tap()
-    expect(texts()[2]).toBe('Aqui está, Ana!')
+    expect(texts()[2]).toMatch(/Me responde "já sigo"/)
+    expect(ev()).toMatchObject({ step: 'follow', error: expect.stringMatching(/não informou/) })
+    expect(ev().delivered_at).toBeFalsy()
+    follows = true
+    await reply({ text: 'Já sigo!' })
+    expect(texts()[3]).toBe('Aqui está, Ana!')
+    expect(ev().error).toBeNull()
+  })
+  it('quando a pessoa passa a seguir, recebe sozinha, uma vez só e dentro das 24 h', async () => {
+    const release = () => cdm.releaseFollowers({ page: PAGE, triggers: tables.comment_dm_triggers, http, db: fakeDb(tables) })
+    follows = false
+    await handle(igChange('c1', 'QUERO'))
+    await tap()
+    expect(await release()).toBe(0)
+    expect(posts).toHaveLength(2)
+    follows = true
+    age(24 * 3600_000)
+    expect(await release()).toBe(0)
+    age(3600_000)
+    expect(await release()).toBe(1)
+    expect(texts().slice(2)).toEqual(['Aqui está, Ana!', 'Me manda seu WhatsApp?'])
+    expect(ev()).toMatchObject({ step: 'phone', follows: true })
+    expect(await release()).toBe(0)
+    expect(posts).toHaveLength(4)
   })
   it('toque duplo não manda duas vezes; tocar de novo mais tarde reenvia só o link', async () => {
     await handle(igChange('c1', 'QUERO'))
