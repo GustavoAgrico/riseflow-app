@@ -469,7 +469,12 @@ export function buildAss(segments, meta, style = {}) {
         const cw = ch.words;
         const topIdx = cw.map((_, j) => j).filter((j) => j < ch.big);
         const botIdx = cw.map((_, j) => j).filter((j) => j >= ch.big);
-        const bigScale = Math.max(...botIdx.map((j) => (cw[j].emBig ? 1.3 : 1)));
+        // a linha grande sempre cabe na tela: com palavra de ênfase (1,3×), ela passava das bordas
+        const bigFm = ch.glow && kwFace ? fontMetrics(kwFace.family) : FM;
+        const base = ch.glow ? em : plainEm;
+        const wide = botIdx.reduce((a, j, q) => a + (bigFm.width(cw[j].word) + (q ? 0.26 : 0)) * base * (ch.glow && cw[j].emBig ? 1.3 : 1), 0) + 2 * glowBord;
+        const fit = Math.min(1, (w * 0.88) / Math.max(1, wide));
+        const bigScale = Math.max(...botIdx.map((j) => (cw[j].emBig ? 1.3 : 1))) * fit;
         const lineHs = [...(topIdx.length ? [em * STRUT] : []), em * STRUT * bigScale];
         const box = place(lineHs, cw[0]);
         for (let i = 0; i < cw.length; i++) {
@@ -484,9 +489,9 @@ export function buildAss(segments, meta, style = {}) {
             if (!big) {
               look = `\\fn${smallDef.family}\\fs${fsOf(smallEm, SM)}${smallIt}\\b1\\c${emC || WHITE}\\bord0\\shad${Math.max(1, Math.round(smallEm * 0.06))}\\blur0`;
             } else if (glowing) {
-              look = `\\fn${kwFace ? kwFace.family : fontName}\\fs${fsOf(wd.emBig ? em * 1.3 : em)}\\b0\\c${emC || fillC}\\3c${emC || glowC}\\bord${glowBord}\\blur${glowBlur}\\shad0`;
+              look = `\\fn${kwFace ? kwFace.family : fontName}\\fs${fsOf((wd.emBig ? em * 1.3 : em) * fit)}\\b0\\c${emC || fillC}\\3c${emC || glowC}\\bord${glowBord}\\blur${glowBlur}\\shad0`;
             } else {
-              look = `\\fn${fontName}\\fs${fsOf(plainEm)}\\b0\\c${emC || WHITE}\\3c&H000000&\\bord${Math.max(1, Math.round(plainEm * 0.04))}\\blur1\\shad0`;
+              look = `\\fn${fontName}\\fs${fsOf(plainEm * fit)}\\b0\\c${emC || WHITE}\\3c&H000000&\\bord${Math.max(1, Math.round(plainEm * 0.04))}\\blur1\\shad0`;
             }
             const shown = glowing ? '\\1a&H00&\\3a&H60&\\4a&HFF&' : '\\1a&H00&\\3a&H40&\\4a&H80&';
             if (j > i) return `{${look}\\1a&HFF&\\3a&HFF&\\4a&HFF&}${escapeAss(wd.word)}`;

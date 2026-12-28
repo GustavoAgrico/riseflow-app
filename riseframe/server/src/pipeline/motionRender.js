@@ -10,6 +10,8 @@ import { createCanvas, GlobalFonts, ImageData, loadImage, DOMMatrix } from '@nap
 // a foto dentro dos algarismos (motion "Monocromo") usa padrão com DOMMatrix, como no navegador
 if (typeof globalThis.DOMMatrix === 'undefined' && DOMMatrix) globalThis.DOMMatrix = DOMMatrix;
 import { drawExplainer, EXPLAINER_FONT_FILES } from '../../../shared/motionEngine.js';
+import { growMask, headOf, headTrack } from '../../../shared/performanceDraw.js';
+import { STAGE_LOOKS, toneVf } from '../../../shared/performanceStages.js';
 import { ffmpegPath } from './ffmpeg.js';
 import { trackChild } from '../jobContext.js';
 import { elementFile } from './elements.js';
@@ -37,8 +39,8 @@ async function sceneImages(scene) {
 }
 
 /** Os quadros do trecho, um de cada vez e no tamanho do vídeo (nada fica guardado). */
-function frameReader(video, start, len, { W, H, fps }) {
-  const p = spawn(ffmpegPath, ['-v', 'error', '-ss', start.toFixed(3), '-t', len.toFixed(3), '-i', video, '-an', '-vf', `fps=${fps},scale=${W}:${H},format=rgba`, '-f', 'rawvideo', '-'], { stdio: ['ignore', 'pipe', 'ignore'] });
+function frameReader(video, start, len, { W, H, fps, vf = '' }) {
+  const p = spawn(ffmpegPath, ['-v', 'error', '-ss', start.toFixed(3), '-t', len.toFixed(3), '-i', video, '-an', '-vf', `fps=${fps},scale=${W}:${H}${vf ? `,${vf}` : ''},format=rgba`, '-f', 'rawvideo', '-'], { stdio: ['ignore', 'pipe', 'ignore'] });
   p.on('error', () => {});
   const it = p.stdout[Symbol.asyncIterator]();
   const size = W * H * 4;
@@ -71,14 +73,18 @@ async function personEnv(scene, { W, H, fps, video }) {
   const mask = createCanvas(256, 256);
   const mc = mask.getContext('2d');
   const im = mc.createImageData(256, 256);
-  const reader = (beat.data?.fit ?? 1) < 0.99 ? frameReader(video, scene.start, len, { W, H, fps }) : null;
+  const look = STAGE_LOOKS[beat.data?.look]; // modelo com palco: precisa sempre da imagem, já na cor dele
+  const reader = look || (beat.data?.fit ?? 1) < 0.99 ? frameReader(video, scene.start, len, { W, H, fps, vf: look ? toneVf(look.tone) : '' }) : null;
   const pic = reader && createCanvas(W, H);
   let ok = false;
   return {
+    head: headTrack(shapes.map((m) => headOf(m, 256, W / H)), fps, scene.start),
     layer: (k) => { layer.setTransform(1, 0, 0, 1, 0, 0); layer.globalCompositeOperation = 'source-over'; layer.globalAlpha = 1; layer.filter = 'none'; layer.clearRect(0, 0, W, H); layer.scale(k, k); return layer; },
-    mask: (t) => {
-      const m = shapes[Math.max(0, Math.min(shapes.length - 1, Math.round((t - scene.start) * fps)))];
-      for (let i = 0; i < 65536; i++) im.data[i * 4 + 3] = m[i];
+    mask: (t, { grow = 0, color = '#000000' } = {}) => {
+      const src = shapes[Math.max(0, Math.min(shapes.length - 1, Math.round((t - scene.start) * fps)))];
+      const m = grow ? growMask(src, 256, grow) : src;
+      const c = Number.parseInt(color.slice(1), 16);
+      for (let i = 0; i < 65536; i++) { im.data[i * 4] = c >> 16; im.data[i * 4 + 1] = (c >> 8) & 255; im.data[i * 4 + 2] = c & 255; im.data[i * 4 + 3] = m[i]; }
       mc.putImageData(im, 0, 0);
       return mask;
     },

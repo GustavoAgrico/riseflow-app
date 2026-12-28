@@ -41,10 +41,8 @@ import { detectSceneCuts, measureSfxPeaks, measurePreservation } from './sfxRepo
 import { snapEvents, speechWindows, sceneCutEvents, syncReport, sfxCreditLines } from '../../../shared/sfxSync.js';
 import { kineticPlan } from '../../../shared/kinetic.js';
 import { elementFile } from './elements.js';
-import { explainerPlan, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import { explainerLayers } from './motionRender.js';
 import { vslPlan, vslProofMedia, brollOutsideVsl } from '../../../shared/vslPlan.js';
-import { designPlan } from '../../../shared/designMotion.js';
 import { podcastPlan, applyEmphasis, PODCAST_STYLES } from '../../../shared/podcastCut.js';
 import { stackOutside } from '../../../shared/podcastStack.js';
 import { faceInFrame, isPerformance, performanceCaption, performanceLookOf, performancePlan } from '../../../shared/performancePlan.js';
@@ -179,7 +177,7 @@ function buildPlan(mode, options) {
     const hasRemoval = options.cutSilence !== false || options.autoClean === true || options.editNotes === true || mode === 'render' || Number(options.shortTarget) > 0;
     // Alta performance e Criador (câmera e efeitos de vídeo vêm do plano) e trilha original gerada
     // (Motion Design e Corte de podcast também mexem na câmera: a etapa de zoom precisa estar ligada)
-    const creatorAuto = options.kinetic === true && (isPerformance(options.kineticTheme) || ['design', 'podcast'].includes(options.kineticTheme)) && mode !== 'render';
+    const creatorAuto = options.kinetic === true && (isPerformance(options.kineticTheme) || ['podcast', 'premium-ia'].includes(options.kineticTheme)) && mode !== 'render';
     const autoSoundtrack = (Object.hasOwn(SOUNDTRACK_STYLES, options.soundtrack || '') || isFreeMusicChoice(options.soundtrack)) && mode !== 'render';
     all = [
       { key: 'probe', label: 'Sondando o vídeo', weight: 2, enabled: true },
@@ -751,10 +749,13 @@ export async function runPipeline(job, onUpdate = () => {}) {
     const r = await directMotion({
       segments: transcript.segments, duration: meta.duration, amount: options.kineticAmount,
       aspect: W > H ? '16:9' : W === H ? '1:1' : '9:16', guide: await loadGuide(job.ownerId), available: new Set(Object.keys(SFX_LIBRARY)),
+      face: faceInFrame(await quickFace(input, meta.duration), meta.width / meta.height, W / H),
     }, cfgUse);
     options.kinetic = false;
     if (r.scenes.length) {
       options.motionScenes = r.scenes;
+      if (r.keys?.length && !(Array.isArray(options.transformKeys) && options.transformKeys.length)) options.transformKeys = r.keys;
+      if (r.fx?.length) options.fxMoments = [...(options.fxMoments || []), ...r.fx];
       options.sfxMoments = [...(options.sfxMoments || []), ...r.sfx];
       const inScene = (w) => r.scenes.some((sc) => (w.start + w.end) / 2 >= sc.start && (w.start + w.end) / 2 <= sc.end);
       transcript = { ...transcript, segments: transcript.segments.map((sg) => (sg.words?.length ? { ...sg, words: sg.words.map((w) => (inScene(w) ? { ...w, hidden: true } : w)) } : sg)) };
@@ -769,7 +770,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
     const face = options.reframeMode === 'split' ? null : faceInFrame(await quickFace(input, meta.duration), meta.width / meta.height, outAr);
     const look = performanceLookOf(options.kineticTheme, options.performanceLook, transcript.segments);
     const plan = performancePlan({ segments: transcript.segments, dur: meta.duration, aspect: outAr, face, amount: options.kineticAmount, look, available: new Set(Object.keys(SFX_LIBRARY)) });
-    Object.assign(options, performanceCaption(options));
+    Object.assign(options, performanceCaption(options, options.kineticTheme));
     options.kinetic = false;
     if (plan.scenes.length) {
       options.motionScenes = plan.scenes;
@@ -783,22 +784,6 @@ export async function runPipeline(job, onUpdate = () => {}) {
     }
     report.kinetic = { scenes: plan.scenes.length, sounds: plan.sfx.length, style: 'performance', look, ...plan.report, face: Boolean(face) };
     log.info(`alta performance (${look}): ${plan.report.beats} batidas, ${plan.report.shots} planos, no máximo ${plan.report.maxStill} s sem novidade`);
-  }
-
-  // motion explicativo (preset B) no automático: cenas desenhadas, com os sons e a legenda escondida
-  if (options.kinetic === true && mode !== 'render' && Object.hasOwn(MOTION_STYLES, options.kineticTheme)) {
-    // Reel editado: a legenda por cima da pessoa é parte do estilo (palavra dourada em serifa
-    // itálica) — entra quando a legenda está no modelo padrão
-    if (options.kineticTheme === 'reel' && (!options.captionTemplate || options.captionTemplate === 'clean')) options.captionTemplate = 'reel';
-    const plan = explainerPlan({ segments: transcript.segments, dur: meta.duration, amount: options.kineticAmount, style: options.kineticTheme });
-    options.kinetic = false;
-    if (plan.scenes.length) {
-      options.motionScenes = plan.scenes;
-      options.sfxMoments = [...(options.sfxMoments || []), ...plan.sfx];
-      const inScene = (w) => plan.scenes.some((sc) => (w.start + w.end) / 2 >= sc.start && (w.start + w.end) / 2 <= sc.end);
-      transcript = { ...transcript, segments: transcript.segments.map((sg) => (sg.words?.length ? { ...sg, words: sg.words.map((w) => (inScene(w) ? { ...w, hidden: true } : w)) } : sg)) };
-    }
-    report.kinetic = { scenes: plan.scenes.length, sounds: plan.sfx.length, style: options.kineticTheme };
   }
 
   if (options.kinetic === true && mode !== 'render') {
@@ -831,14 +816,6 @@ export async function runPipeline(job, onUpdate = () => {}) {
       report.podcast = { ...pc.report, ...(s?.face ? { face: { x: s.face.x, y: s.face.y, h: s.face.h } } : {}) };
       log.info(`corte de podcast (${pc.style}): ${pc.shots.length} planos, gancho ${pc.report.hook}, arco ${pc.report.arc}, fim ${pc.report.ending}${pc.report.graphics.length ? `, gráficos: ${pc.report.graphics.join(', ')}` : ''}`);
       plan = { scenes: [], layers: [], sfx: [], elements: [] };
-    } else if (options.kineticTheme === 'design') {
-      // Motion Design: disco que vira a próxima cena, câmera contínua (rosto no lugar), texto em foco
-      const sameFrame = Math.abs((meta.width || W) / (meta.height || H) - W / H) < 0.02;
-      const s = sameFrame ? await averageSubjectCenter(input).catch(() => null) : null;
-      plan = designPlan({ segments: transcript.segments, dur: meta.duration, aspect: W / H, face: s?.face || null, amount: options.kineticAmount, available: new Set(Object.keys(SFX_LIBRARY)) });
-      if (plan.keys.length && !(Array.isArray(options.transformKeys) && options.transformKeys.length)) options.transformKeys = plan.keys;
-      if (plan.fx.length) options.fxMoments = [...(options.fxMoments || []), ...plan.fx];
-      soundHits.push(...plan.hits);
     } else {
       plan = kineticPlan({
         segments: transcript.segments, dur: meta.duration, aspect: W / H,

@@ -3,6 +3,9 @@
 // som de cada um. Regras medidas nas referências do dono (43 vídeos): algo novo a cada 1,2–2 s, a 1ª entrada em
 // até 0,2 s, entrada de ~0,33 s, nunca mais de ~3 s parado. Nada entra depois da palavra falada. Puro.
 
+import { STAGE_LOOKS, STAGE_OF } from './performanceStages.js';
+import { conceptsIn } from './sceneElements.js';
+
 export const PERFORMANCE_BEATS = ['pf-behind', 'pf-stack', 'pf-slam', 'pf-versus', 'pf-count', 'pf-cta'];
 
 const fold = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -104,7 +107,7 @@ function ctaLabel(text) {
   return /coment/.test(f) ? ['Comentar', 'Comentado ✓'] : /salv/.test(f) ? ['Salvar', 'Salvo ✓'] : /compart/.test(f) ? ['Compartilhar', 'Enviado ✓'] : /inscrev/.test(f) ? ['Inscrever-se', 'Inscrito ✓'] : /link/.test(f) ? ['Abrir o link', 'Aberto ✓'] : ['Seguir', 'Seguindo ✓'];
 }
 /** Rosto grande demais para caber palavra em cima: quanto a imagem recua para a cabeça ficar a ~1/4 do topo. */
-const fitOf = (headTop) => r3(clamp(0.74 / (1 - (headTop ?? 0.2)), 0.7, 1));
+const fitOf = (headTop, look) => (Object.hasOwn(STAGE_LOOKS, look || '') ? r3(clamp(0.69 / (1 - (headTop ?? 0.2)), 0.6, 0.96)) : r3(clamp(0.74 / (1 - (headTop ?? 0.2)), 0.7, 1)));
 
 /** O pedaço de até `n` palavras em volta da palavra forte que faz sentido sozinho (não acaba em ligação). */
 function piece(c, n) {
@@ -128,6 +131,9 @@ const T = (w, c) => ({ w: show(w.word), t: r3(Math.max(0, w.start - 0.05)), s: c
 export function performancePlan({ segments, dur, aspect = 9 / 16, face = null, amount = 'chave', look = 'impacto', ai = [], available = null } = {}) {
   const total = Number(dur) || 0;
   const cs = readClauses(segments);
+  // modelo com palco próprio: o objeto de verdade de que a frase fala entra na cena (nunca um ícone genérico)
+  const stage = Object.hasOwn(STAGE_LOOKS, look);
+  if (stage) for (const c of cs) { const o = conceptsIn(c.ws).find((x) => x.real && x.id !== 'leader'); if (o) { c.object = o.real; c.power += 0.6; } }
   const empty = { scenes: [], keys: [], fx: [], sfx: [], hits: [], shots: [], report: { beats: 0, maxStill: total } };
   if (!cs.length || total < 3) return empty;
   for (const a of ai || []) {
@@ -188,12 +194,12 @@ export function performancePlan({ segments, dur, aspect = 9 / 16, face = null, a
   // 4. número
   for (const c of cs) if (!used.has(c.i) && c.num >= 0 && far(c.start)) put('pf-count', [c]);
   // 5. as frases mais fortes: tela cheia (rara) e, no resto, atrás da cabeça ou na frente, alternando
-  const slamMax = Math.max(1, Math.floor(total / 11));
+  const slamMax = Math.max(1, Math.floor(total / (stage ? 8 : 11)));
   let slams = 0;
   for (const c of [...cs].sort((a, b) => b.power - a.power)) {
     if (used.has(c.i) || c.want === 'none' || c.power < 1.2 || !far(c.start)) continue;
     const len = c.end - c.start;
-    const slam = c.want === 'pf-slam' || (!c.want && slams < slamMax && c.power >= 2.6 && c.ws.length >= 2 && c.ws.length <= 6 && len >= 0.9 && len <= 2.6 && c.start > 3 && beats.every((x) => x.type !== 'pf-slam' || Math.abs(x.start - c.start) > 9));
+    const slam = c.want === 'pf-slam' || (!c.want && slams < slamMax && c.power >= 2.6 && c.ws.length >= 2 && c.ws.length <= 6 && len >= 0.9 && len <= 2.6 && c.start > 3 && beats.every((x) => x.type !== 'pf-slam' || Math.abs(x.start - c.start) > (stage ? 6 : 9)));
     if (slam && put('pf-slam', [c])) { slams++; continue; }
     const near = beats.filter((x) => x.type === 'pf-behind').some((x) => Math.abs(x.start - c.start) < 7);
     put(c.want && c.want !== 'pf-versus' ? c.want : near ? 'pf-stack' : 'pf-behind', [c]);
@@ -256,7 +262,8 @@ export function performancePlan({ segments, dur, aspect = 9 / 16, face = null, a
       const after = c.ws.slice(c.ws.indexOf(big[big.length - 1]) + 1);
       while (after.length && WEAK.has(bare(after[after.length - 1].word))) after.pop();
       words = [...c.ws.slice(Math.max(0, i0 - 4), i0).map((w) => ({ ...T(w, c), pre: true })), ...after.map((w) => T(w, null))];
-      data.fit = fitOf(data.headTop);
+      data.fit = fitOf(data.headTop, look);
+      if (stage) data.cx = r3(F.x);
     } else if (b.type === 'pf-stack' || b.type === 'pf-count') {
       const list = c.ws.length > 6 ? piece(c, 6) : c.ws;
       words = list.map((w) => T(w, c));
@@ -274,6 +281,7 @@ export function performancePlan({ segments, dur, aspect = 9 / 16, face = null, a
       Object.assign(data, { label, done, tap: r3(Math.min(b.end - 0.6, b.start + 1)) });
     }
     data.index = beats.indexOf(b);
+    if (b.type === 'pf-slam' && c.object) data.element = c.object;
     // o que já foi dito antes da cena abrir entra junto, em cascata rápida; "o rei": o artigo vai na linha da palavra
     let q = 0;
     if (b.type !== 'pf-versus') words = words.map((w) => (w.t < b.start + 0.02 || (b === beats[0] && w.pre) ? { ...w, t: r3(b.start + 0.05 * q++) } : w));
@@ -330,7 +338,8 @@ export function cleanPerformanceData(d, looks) {
   if (Object.hasOwn(looks, d?.look)) out.look = d.look;
   for (const [k, n] of [['text', 160], ['keyword', 60], ['big', 40], ['num', 24], ['label', 24], ['done', 24]]) if (d?.[k]) out[k] = str(d[k], n);
   for (const k of ['bigAt', 'strike', 'numAt', 'tap']) { const v = num(d?.[k], 0, 1e5); if (v !== null) out[k] = v; }
-  for (const k of ['headTop', 'chin', 'fit']) { const v = num(d?.[k], 0, 1); if (v !== null) out[k] = v; }
+  for (const k of ['headTop', 'chin', 'fit', 'cx']) { const v = num(d?.[k], 0, 1); if (v !== null) out[k] = v; }
+  if (/^[a-z0-9-]+(\/[a-z0-9-]+)?$/.test(d?.element || '')) out.element = d.element;
   const i = num(d?.index, 0, 999); if (i !== null) out.index = i;
   for (const k of ['no', 'yes']) if (Array.isArray(d?.[k])) out[k] = d[k].slice(0, 10).map((w) => cleanWord(w));
   return out;
@@ -351,9 +360,9 @@ export function lookFor(segments) {
 }
 
 /** Os visuais do motion que usam esta direção. */
-export const isPerformance = (theme) => theme === 'premium-total' || theme === 'criador';
+export const isPerformance = (theme) => theme === 'premium-total' || theme === 'criador' || Object.hasOwn(STAGE_OF, theme || '');
 /** O visual escolhido: o do tema, o da pessoa ou o que combina com a fala. */
-export const performanceLookOf = (theme, choice, segments) => (theme === 'criador' ? 'criador' : choice && choice !== 'auto' ? choice : lookFor(segments));
+export const performanceLookOf = (theme, choice, segments) => (Object.hasOwn(STAGE_OF, theme || '') ? STAGE_OF[theme] : theme === 'criador' ? 'criador' : choice && choice !== 'auto' ? choice : lookFor(segments));
 /** O rosto no quadro FINAL: o vídeo deitado que vira em pé é cortado no rosto (a altura não muda); outra mudança, não dá para saber. */
 export function faceInFrame(face, srcAr, outAr) {
   if (!(face?.h > 0.03) || !(srcAr > 0) || !(outAr > 0)) return null;
@@ -361,8 +370,9 @@ export function faceInFrame(face, srcAr, outAr) {
   return srcAr > outAr ? { x: 0.5, y: face.y, h: face.h } : null;
 }
 /** A legenda das referências (pequena, limpa, embaixo, uma linha), onde a pessoa não escolheu outra. */
-export function performanceCaption(o = {}) {
+export function performanceCaption(o = {}, theme = '') {
   if (o.captionTemplate && o.captionTemplate !== 'clean') return {};
+  if (theme === 'reel') return { captionTemplate: 'reel' }; // a palavra dourada na legenda é parte do Reel editado
   const free = (k, d) => o[k] === undefined || o[k] === null || o[k] === '' || o[k] === d;
   return {
     ...(free('captionFont', 'auto') ? { captionFont: 'inter' } : {}),
@@ -376,7 +386,7 @@ export function performanceCaption(o = {}) {
 /** Nomes na tela dos tipos de batida. */
 export const PERFORMANCE_BEAT_LABELS = { 'pf-behind': 'Palavra atrás da cabeça', 'pf-stack': 'Texto embaixo', 'pf-slam': 'Tela cheia', 'pf-versus': 'Isto × aquilo (separe com /)', 'pf-count': 'Número contando', 'pf-cta': 'Botão de chamada' };
 /** A batida com outro texto, outra palavra forte ou outro tipo: os tempos seguem os das palavras de antes. Puro. */
-export function editPerformance(b, { type = b.type, text, keyword } = {}) {
+export function editPerformance(b, { type = b.type, text, keyword, look = b.data.look } = {}) {
   const old = b.type === 'pf-behind' ? [...(b.words || []).filter((w) => w.pre), { w: b.data.big, t: b.data.bigAt }, ...(b.words || []).filter((w) => !w.pre)] : (b.words || []);
   const now = b.type === 'pf-versus' ? `${(b.data.no || []).map((w) => w.w).join(' ')} / ${(b.data.yes || []).map((w) => w.w).join(' ')}` : old.map((w) => w.w).join(' ');
   const raw = String(text ?? now).trim();
@@ -392,9 +402,9 @@ export function editPerformance(b, { type = b.type, text, keyword } = {}) {
   let key = parts.findIndex(same);
   if (key < 0) key = parts.map((p, i) => [WEAK.has(bare(p)) ? -1 : bare(p).length, i]).sort((x, y) => y[0] - x[0])[0][1];
   const words = parts.map((w, i) => ({ w, t: at(i), s: i === key ? 2 : WEAK.has(bare(w)) ? 0 : 1 }));
-  const data = { look: b.data.look, index: b.data.index, headTop: b.data.headTop ?? 0.2, chin: b.data.chin ?? 0.62, text: raw, keyword: parts[key] };
+  const data = { look, ...(b.data.element && type === 'pf-slam' ? { element: b.data.element } : {}), index: b.data.index, headTop: b.data.headTop ?? 0.2, chin: b.data.chin ?? 0.62, text: raw, keyword: parts[key] };
   if (kind === 'pf-behind') {
-    Object.assign(data, { big: parts[key], bigAt: words[key].t, fit: fitOf(data.headTop) });
+    Object.assign(data, { big: parts[key], bigAt: words[key].t, fit: fitOf(data.headTop, look), ...(b.data.cx !== undefined ? { cx: b.data.cx } : {}) });
     return { ...b, type: kind, data, words: words.map((w, i) => (i < key ? { ...w, pre: true } : w)).filter((_, i) => i !== key) };
   }
   if (kind === 'pf-versus') {

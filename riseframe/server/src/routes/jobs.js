@@ -63,7 +63,7 @@ import { KINETIC_THEMES } from '../../../shared/kinetic.js';
 import { gzipSync } from 'node:zlib';
 import { matteStrip } from '../pipeline/personMask.js';
 import { cleanPerformanceData, cleanWord } from '../../../shared/performancePlan.js';
-import { PERFORMANCE_LOOKS } from '../../../shared/performanceDraw.js';
+import { ALL_LOOKS, PERFORMANCE_LOOKS } from '../../../shared/performanceDraw.js';
 import { DEFAULT_NOTE_OPEN, DEFAULT_NOTE_CLOSE } from '../../../shared/editFlow.js';
 import { MOTION_STYLES } from '../../../shared/motionEngine.js';
 import { sanitizePromptSpec } from '../../../shared/promptMotion.js';
@@ -498,7 +498,7 @@ function cleanMotionScenes(raw) {
     }
     if (sc?.style === 'performance') {
       const beats = (Array.isArray(sc.beats) ? sc.beats : []).filter((b) => MOTION_STYLES.performance.includes(b?.type)).slice(0, 2)
-        .map((b) => ({ type: b.type, start: clampNum(b.start, start, end, start), end: clampNum(b.end, start, end, end), words: (Array.isArray(b.words) ? b.words : []).slice(0, 14).map(cleanWord), data: cleanPerformanceData(b.data, PERFORMANCE_LOOKS) }));
+        .map((b) => ({ type: b.type, start: clampNum(b.start, start, end, start), end: clampNum(b.end, start, end, end), words: (Array.isArray(b.words) ? b.words : []).slice(0, 14).map(cleanWord), data: cleanPerformanceData(b.data, ALL_LOOKS) }));
       if (beats.length) out.push({ start, end, style: 'performance', over: true, ...(sc.soft === true ? { soft: true } : {}), beats });
       continue;
     }

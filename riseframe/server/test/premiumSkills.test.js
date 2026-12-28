@@ -110,8 +110,8 @@ test('VOX: cada cena desenha o papel creme, a tinta de destaque (carimbo/círcul
     if (type !== 'vx-focus') assert.ok(red / n > 0.004, `${type}: tinta de destaque ${(red / n).toFixed(4)}`);
     if (type === 'vx-stamp' || type === 'vx-circle') assert.ok(gray / n > 0.01, `${type}: recorte em preto e branco ${(gray / n).toFixed(3)}`);
   }
-  const prev = previewScene('vox');
-  assert.equal(prev.beats[0].type, 'vx-stamp');
+  // cenas antigas salvas em projetos seguem com este desenho; o modelo novo é o palco 'st-vox' (stages.test.js)
+  assert.equal(previewScene('vox').beats[0].data.look, 'st-vox');
 });
 
 test('Unsplash: foto com crédito, licença, página e o aviso de download só para a API do Unsplash', async () => {

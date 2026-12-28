@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.158)
+# Avaliação de motion e interações do editor (v1.113 → v1.159)
 
 ## O que o editor já tinha
 
@@ -143,6 +143,33 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   travava o FFmpeg em ~1 de cada 6 renders e segurou a publicação. Agora a camada e a máscara
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
+
+## v1.159 — Os outros 19 modelos de motion, refeitos
+
+Pedido do dono: "refaça os outros modelos de motion que não ficaram premium". Vistos lado a lado com a mesma fala, os 18
+modelos desenhados e o Motion Design tinham os mesmos defeitos: letra pequena numa tela vazia, palavra fraca em destaque
+("sobe,", "quando"), começo de cena em branco, ícone sem relação com a fala e a pessoa coberta quase o vídeo inteiro.
+
+- Todos passaram para a direção do Alta performance (câmera, tempo, som e escolha da palavra). O que muda de um para o
+  outro está em `shared/performanceStages.js`: fundo com textura e luz, letra, marca da palavra forte (tarja,
+  marca-texto, risco, seleção), entrada (letra a letra, deslize, foco, carimbo) e a moldura.
+- **A pessoa entra na arte**, no lugar do ícone genérico: foto P&B na capa de revista (Editorial), retícula sobre
+  vermelho (Retrô), recorte de papel com fita (VOX, Colagem), disco (Monocromo), arco (Editorial claro), contorno de
+  luz (Neon)… A cabeça salta para fora da moldura, na frente da palavra.
+- **A cabeça é medida em cada cena** (`headOf`), no recorte: quem grava longe, ou um trecho em tela dividida, também cai
+  no lugar certo.
+- Objeto de verdade (dado, moeda, relógio…) só quando a frase fala dele.
+- **Motion Design**: a regra do pacote do dono, "toda troca é uma forma que cresce e vira a cena seguinte".
+- **Premium com IA**: sem a IA, cai no Premium novo, com câmera.
+- Consertos: a legenda de duas letras (Klickpin, Premium) passava da largura da tela com palavra em ênfase, o que
+  aparecia no Corte de podcast; "Usar meus fundos" era ignorado no editor.
+
+As cenas antigas salvas em projetos continuam abrindo com o desenho antigo. Sem rosto no vídeo, a palavra fica no texto de
+baixo e nas telas cheias.
+
+- **Corte de câmera no meio da cena:** a cabeça é medida por plano (`headTrack`), então a arte se reajusta no corte.
+  Na prévia (12 medidas por segundo) o ajuste pode errar 1 quadro no instante do corte; no vídeo final, não.
+- Sobra fina do fundo acima da cabeça não conta mais como topo dela, e não aparece por cima da palavra.
 
 ## v1.158 — Alta performance: a direção inteira do vídeo, pela fala
 
