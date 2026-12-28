@@ -205,7 +205,7 @@ const DRAW = {
       if (f < 0.995) { // as bordas se desfazem no fundo
         g.globalCompositeOperation = 'destination-in';
         const l = (BW - BW * f) / 2;
-        const w = 150 * go;
+        const w = 90 * go;
         const H1 = g.createLinearGradient(l, 0, BW - l, 0);
         const e = Math.min(0.3, (w + 1) / (BW * f));
         [[0, 0], [e, 1], [1 - e, 1], [1, 0]].forEach(([p, v]) => H1.addColorStop(p, `rgba(0,0,0,${v})`));
@@ -223,12 +223,12 @@ const DRAW = {
       // o recorte da pessoa termina na borda da imagem: escurece até ela (por baixo da palavra), senão aparece um risco
       const l = (BW - BW * f) / 2;
       for (const x of [l, BW - l]) {
-        const S = ctx.createLinearGradient(x - 190, 0, x + 190, 0);
+        const S = ctx.createLinearGradient(x - 90, 0, x + 90, 0);
         S.addColorStop(0, 'rgba(0,0,0,0)');
         S.addColorStop(0.5, `rgba(0,0,0,${0.6 * dim * go})`);
         S.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = S;
-        ctx.fillRect(x - 190, -2, 380, VH + 4);
+        ctx.fillRect(x - 90, -2, 180, VH + 4);
       }
     }
     const top = VH - VH * (1 - (b.data.headTop ?? 0.2)) * (frame ? b.data.fit : 1);

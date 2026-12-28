@@ -151,7 +151,7 @@ esses modelos que não ficaram premium". Régua: os 43 vídeos que o dono mandou
 
 | | Referências | Antes (Premium / Criador) | Agora |
 |---|---|---|---|
-| Novidades por 10 s (mesmo vídeo de 33 s) | 8,0 (mediana) | 5,5 / 4,6 | 8,3 |
+| Novidades por 10 s (mesmo vídeo de 33 s) | 8,0 (mediana) | 5,5 / 4,6 | 7,1 a 8,3 (muda com a cor) |
 | Primeira entrada | até 0,2 s | cena vazia por 0,5–1 s | primeiro quadro |
 | Maior trecho sem nada novo | ~3 s | 9 s no começo, 15 s no fim | 3 s |
 
