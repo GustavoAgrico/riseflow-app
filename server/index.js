@@ -412,6 +412,7 @@ server.listen(PORT, () => {
     campaignEngine.start()
     require('./team/routing').start()
     scheduleEngine.start()
+    require('./commentDm').start() // lê os comentários do Instagram a cada 2 min (além do webhook)
     require('./prospecting/watcher').start() // busca automática do Pino
     require('./prospecting/outreach').start() // abordagem aprovada: envio devagar, no horário comercial
     require('./insights/memory').start()      // análise de conversas + memória do cliente

@@ -46,7 +46,10 @@ async function findClientByPhone(userId, phone) {
   if (!userId || !phone) return null
   if (isChannelId(phone)) {
     const { data } = await supabase.from('clients').select('*').eq('user_id', userId).eq('phone', phone).limit(1)
-    return data?.[0] ?? null
+    if (data?.[0]) return data[0]
+    // Deixou o WhatsApp no Direct ("Comente e receba"): a ficha guarda o id do canal em source_meta.
+    const { data: moved } = await supabase.from('clients').select('*').eq('user_id', userId).eq('source_meta->>chat_id', phone).limit(1)
+    return moved?.[0] ?? null
   }
   const d = digitsOf(phone)
   if (!d) return null
