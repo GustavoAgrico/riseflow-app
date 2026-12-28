@@ -64,7 +64,7 @@ export async function depthOf(files, { waitMs = 0 } = {}) {
 /** Grava o trecho: a câmera `move` andando pela foto por `seconds`, no tamanho W×H (até 1920 no lado maior). */
 export async function photoClip({ file, dest, W, H, seconds, move, fx = 0.5, fy = 0.5, zoom = 1, depth = null, fps = 30 }) {
   const m = await probeSummary(file);
-  const k = Math.min(1, 1920 / Math.max(W, H));
+  const k = Math.min(1, (clipFits() ? 1920 : 1280) / Math.max(W, H)); // servidor pequeno: metade da conta
   const ev = (n) => Math.max(2, Math.round((n * k) / 2) * 2);
   const [w, h] = [ev(W), ev(H)];
   const s = photoSize(m.width, m.height, w, h, zoom);

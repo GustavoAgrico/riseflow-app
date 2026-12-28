@@ -32,6 +32,7 @@ import ErrorBoundary from './ErrorBoundary.jsx';
 import { keyZoomMoments } from '../../../shared/keyMoments.js';
 import { suggestSfx, SFX_STYLES } from '../../../shared/autoMoments.js';
 import { kineticPlan, KINETIC_THEMES, KINETIC_AMOUNT } from '../../../shared/kinetic.js';
+import { suggestThemes } from '../../../shared/themeSuggest.js';
 import { SOUNDTRACK_STYLES, soundtrackHits } from '../../../shared/soundtrack.js';
 import { MUSIC_MOODS, musicHitSfx } from '../../../shared/freeMusic.js';
 import { creatorPlan } from '../../../shared/creatorMotion.js';
@@ -7408,6 +7409,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       {vslOn && <span style={{ fontSize: 10.5, color: C.faint }}>{vslFace ? 'Card posicionado no rosto achado no vídeo.' : subjectMissing ? 'Rosto não achado no vídeo: o card usa o centro (arraste a pessoa na tela dividida para ajustar e refaça).' : ''}</span>}
     </div>
   );
+  const [kinAll, setKinAll] = useState(false); // todos os visuais, além dos três que combinam
+  const kinSuggest = useMemo(() => suggestThemes(segments, { people: pcTurns?.people || 0 }), [segments, pcTurns?.people]);
   const autoMotionCard = (
     <div style={{ ...autoCardStyle, marginBottom: 0 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
@@ -7417,7 +7420,21 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       <span style={{ fontSize: 11, color: C.muted, lineHeight: 1.4 }}>Monta a frase em camadas: palavras de ligação pequenas em itálico, palavras-chave grandes, números em tarja — cada uma entra no instante em que é falada, em cenas de fundo (escuro premium, branco com objetos recortados, roxo com vidro) ou sobre o vídeo, com objetos 3D do assunto. Com sons premium em cada entrada. A legenda some durante a cena e volta ao tirar.</span>
       <div style={{ display: 'grid', gap: 5 }}>
         <span style={{ fontSize: 10.5, color: C.faint, fontWeight: 700 }}>Visual</span>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, opacity: kinBgs.length ? 0.45 : 1 }}>{Object.entries(KINETIC_THEMES).map(([id, label]) => chip(kinTheme === id && !kinBgs.length, () => { setKinTheme(id); setKinBgs([]); }, label, id))}</div>
+        {kinSuggest.length > 0 && (
+          <div data-theme-suggest style={{ display: 'grid', gap: 5, padding: '8px 9px', borderRadius: 9, border: '1px solid rgba(255,107,53,0.35)', background: 'rgba(255,107,53,0.07)' }}>
+            <span style={{ fontSize: 11, fontWeight: 700 }}>Combinam com este vídeo</span>
+            {kinSuggest.map(({ id, why }) => (
+              <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {chip(kinTheme === id && !kinBgs.length, () => { setKinTheme(id); setKinBgs([]); }, KINETIC_THEMES[id], `sug-${id}`)}
+                <span style={{ fontSize: 11, color: C.muted }}>{why}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {kinSuggest.length > 0 && (
+          <button type="button" data-all-themes onClick={() => setKinAll((v) => !v)} style={{ justifySelf: 'start', height: 24, padding: '0 10px', borderRadius: 999, border: `1px solid ${C.border}`, background: 'transparent', color: C.text, fontSize: 10.5, fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer' }}>{kinAll ? '▾ Todos os visuais' : `▸ Ver todos os ${Object.keys(KINETIC_THEMES).length} visuais`}</button>
+        )}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, opacity: kinBgs.length ? 0.45 : 1 }}>{Object.entries(KINETIC_THEMES).filter(([id]) => !kinSuggest.length || kinAll || (id === kinTheme && !kinSuggest.some((x) => x.id === id))).map(([id, label]) => chip(kinTheme === id && !kinBgs.length, () => { setKinTheme(id); setKinBgs([]); }, label, id))}</div>
         {kinTheme === 'podcast' && (
           <div data-podcast-styles style={{ display: 'grid', gap: 5, padding: '8px 9px', borderRadius: 9, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.03)' }}>
             <span style={{ fontSize: 10.5, color: C.faint, fontWeight: 700 }}>Estilo do corte (das suas referências)</span>

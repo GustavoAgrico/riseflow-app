@@ -144,6 +144,28 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
 
+## v1.157 — Motion que sai do vídeo: fotos vivas, pessoa na frente do texto, camada que segue
+
+Pedido do dono: "agora faça as melhorias de motion" (as cinco da avaliação).
+
+- **Fotos do B-roll com movimento e profundidade** (`shared/photoMove.js`, `photoDepth.js`, `BrollPhoto.jsx`): a
+  câmera aproxima, afasta, desliza, sobe ou desce conforme a frase (nunca dois iguais seguidos; dá para trocar em
+  cada momento), e a frente anda mais que o fundo. A profundidade vem do Depth Anything V2 Small (Apache-2.0,
+  27 MB, baixado uma vez): 1,7 s por foto. A prévia (canvas) e o vídeo final chamam a mesma função, pixel a pixel.
+  Sem o modelo, a foto anda plana. Substitui o zoom lento de 7% que era igual para todas. Liga/desliga na aba B-roll.
+- **Texto atrás da pessoa sem Python** (`personMask.js`): MediaPipe Selfie Segmentation (Apache-2.0, 0,5 MB, dentro
+  do instalador), ~11 ms por quadro. Antes pedia Python + modelo de 176 MB e, no app de PC, não acontecia. A
+  silhueta também escolhe a ALTURA da palavra (~3/4 visível): no centro-alto fixo, o rosto grande escondia o meio
+  da palavra ("P…SO"). Rosto tomando a tela toda: sem palavra.
+- **Seguir um objeto** (`shared/objectTrack.js`, Propriedades da camada): clique no rosto, na mão ou em um objeto e o
+  texto, a forma ou a imagem acompanha, guardando a distância. Vira quadros-chave de posição normais. Passa por
+  corte de cena e mudança de tamanho; se há outro lugar parecido no quadro (testa × parede), para em vez de errar.
+  Conferido num vídeo real com 4 cortes: óculos em 162 de 165 quadros. Objeto que muda de forma (mão) é menos
+  preciso. No formato com enquadramento automático, o quadro anda no vídeo final e a posição não é exata (a tela avisa).
+- **Visual sugerido** (`shared/themeSuggest.js`): dos 23, mostra até 3 que combinam com a fala, com o motivo; os
+  outros ficam em "Ver todos os visuais".
+- `modelStore.js`: um lugar só para baixar e conferir modelos (CLIP e profundidade).
+
 ## v1.156 — B-roll escolhido pelo que a imagem mostra
 
 Pedido do dono: melhorar as imagens e as fontes do B-roll ("começar pelo B-roll"). As fontes já eram muitas; o
@@ -793,4 +815,5 @@ A referência (Reel de criador, 17 s) foi analisada quadro a quadro e pelo áudi
 - Criador: texto atrás da pessoa automático na palavra mais forte (usa o recorte do "Texto atrás da pessoa").
 - Criador: balão de notificação ao lado do anel no zoom (como na referência).
 - B-roll: Internet Archive (Prelinger) e Coverr como fontes, depois de conferir a licença de cada uma.
-- Foto do B-roll com profundidade (frente e fundo separados) e movimento conforme a fala.
+- Seguir um objeto no enquadramento automático (usar o mesmo caminho do quadro que o render usa).
+- Prévia do "Texto atrás da pessoa" (hoje só no vídeo final).
