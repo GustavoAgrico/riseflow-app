@@ -524,6 +524,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   // Layout do B-roll (igual à escolha do início, editável aqui): tela cheia ou tela
   // dividida com o B-roll em cima (você embaixo) ou embaixo (você em cima).
   // Fonte das imagens/vídeos do B-roll (igual à escolha do início, editável aqui).
+  // o acervo da pessoa entra na escolha das imagens (começa desligado: pode ter coisa particular)
+  const [brollLibrary, setBrollLibrary] = useState(options?.brollLibrary === true);
   const [imageSource, setImageSource] = useState(BROLL_SOURCES.some((b) => b.id === options?.imageSource) ? options.imageSource : 'mix');
   const [brollLayoutSel, setBrollLayoutSel] = useState(['fullscreen', 'top', 'bottom', 'cartoes'].includes(options?.brollLayout) ? options.brollLayout : 'fullscreen');
   const personSide = brollLayoutSel === 'top' ? 'bottom' : 'top';
@@ -795,14 +797,14 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   const overlaySegs = useMemo(() => mergeExtraCaptions(capSegments, visXcaps), [capSegments, visXcaps]);
   const histState = {
     segments, cuts, keptPauses, keptNoises, gains, videoCrop, cropRanges, fitRanges, blanks, projMediaIds, avLinked, media, brollReview, brollOn, zoomMoments, headline, cover,
-    colorLook, colorAdj, cap, fx, voice, audioVolume, audioMute, speed, cutBreaths, cutCoughs, brollLayoutSel, imageSource, volKeys, pauseAuto, aiCleaned, lead, v1Gaps,
+    colorLook, colorAdj, cap, fx, voice, audioVolume, audioMute, speed, cutBreaths, cutCoughs, brollLayoutSel, imageSource, brollLibrary, volKeys, pauseAuto, aiCleaned, lead, v1Gaps,
     aspectSel, quality, reframeMode, splitSwap, framingMode, focus, zoom, splitManual, vsplits, sfxMoments, transformKeys, textLayers, fxMoments, transitions, laneHide, laneLock, markers, speedRanges, freezes, extraCaps, audiogram,
   };
   const histSet = {
     segments: setSegments, cuts: setCuts, videoCrop: setVideoCrop, cropRanges: setCropRanges, fitRanges: setFitRanges, blanks: setBlanks, projMediaIds: setProjMediaIds, avLinked: setAvLinked, keptPauses: setKeptPauses, keptNoises: setKeptNoises, gains: setGains, media: setMedia,
     brollReview: setBrollReview, brollOn: setBrollOn, zoomMoments: setZoomMoments, headline: setHeadline,
     cover: setCover, colorLook: setColorLook, colorAdj: (v) => setColorAdj(normColorAdj(v)), cap: setCap, fx: setFx, voice: setVoice,
-    audioVolume: setAudioVolume, audioMute: setAudioMute, speed: setSpeed, cutBreaths: setCutBreaths, brollLayoutSel: setBrollLayoutSel, imageSource: setImageSource, volKeys: setVolKeys, pauseAuto: setPauseAuto, aiCleaned: setAiCleaned, lead: setLead, v1Gaps: setV1Gaps,
+    audioVolume: setAudioVolume, audioMute: setAudioMute, speed: setSpeed, cutBreaths: setCutBreaths, brollLayoutSel: setBrollLayoutSel, imageSource: setImageSource, brollLibrary: (v) => setBrollLibrary(v === true), volKeys: setVolKeys, pauseAuto: setPauseAuto, aiCleaned: setAiCleaned, lead: setLead, v1Gaps: setV1Gaps,
     cutCoughs: setCutCoughs, aspectSel: setAspectSel, quality: setQuality, reframeMode: setReframeMode,
     splitSwap: setSplitSwap, framingMode: setFramingMode, focus: setFocus, zoom: setZoom, splitManual: setSplitManual,
     vsplits: setVsplits, sfxMoments: setSfxMoments, transformKeys: setTransformKeys, textLayers: setTextLayers, extraCaps: setExtraCaps, fxMoments: setFxMoments, transitions: setTransitions, laneHide: setLaneHide, laneLock: setLaneLock, markers: setMarkers, speedRanges: setSpeedRanges, freezes: setFreezes, audiogram: setAudiogram,
@@ -1841,6 +1843,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     if (m.myMediaId) return `m:${m.myMediaId}${m.myAt > 0 ? `@${m.myAt}` : ''}`;
     const c = m.candidates?.[m.pick];
     if (!c || c.logo) return null;
+    if (c.mediaId) return `m:${c.mediaId}${c.at > 0 ? `@${c.at}` : ''}`;
     const u = c.thumb || c.link;
     return typeof u === 'string' && /^https?:\/\//.test(u) ? u : null;
   };
@@ -3357,13 +3360,13 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     }
   }
 
-  async function reviewBroll(srcOverride, trOverride = null) {
+  async function reviewBroll(srcOverride, trOverride = null, libOverride = null) {
     setBrollOn(true); // revisar as imagens = quer usar B-roll
     setBrollErr('');
     setBrollBusy(true);
     try {
       const src = typeof srcOverride === 'string' ? srcOverride : imageSource;
-      const plan = await fetchBrollPlan(sourceId, trOverride || currentTranscript(), { ...options, ...cap, broll: true, imageSource: src });
+      const plan = await fetchBrollPlan(sourceId, trOverride || currentTranscript(), { ...options, ...cap, broll: true, imageSource: src, brollLibrary: src !== 'gemini' && (libOverride ?? brollLibrary) });
       // VSL montado: B-roll nas telas divididas (dentro do card) e no gancho começa desligado
       const vslBlock = [
         ...media.filter((m) => m.vslPart === 'frame').map((m) => ({ start: Number(m.start) - 0.4, end: Number(m.start) + Number(m.duration) + 0.4 })),
@@ -3576,6 +3579,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       if (m.myMediaId) return { start: m.start, end: m.end, mediaId: m.myMediaId, kind: m.myKind, query: m.term, ...(m.myKind === 'video' && m.myAt > 0 ? { at: m.myAt } : {}), ...(m.gemini ? { drift: true, credit: 'Imagem criada com IA (Gemini)' } : {}), ...frame };
       const c = m.candidates[m.pick];
       if (!c) return { start: m.start, end: m.end, remove: true };
+      if (c.mediaId) return { start: m.start, end: m.end, mediaId: c.mediaId, kind: c.kind, query: m.term, ...(c.kind === 'video' ? { at: c.at || 0 } : { drift: true }), ...frame }; // do acervo da pessoa
       return { start: m.start, end: m.end, url: c.link, thumb: c.thumb || undefined, kind: c.kind, ...(c.logo ? { logo: true } : {}), ...(c.drift && c.kind !== 'video' ? { drift: true } : {}), query: m.term, credit: c.credit || null, ...(c.license ? { license: c.license } : {}), ...(c.page ? { page: c.page } : {}), ...(c.ping ? { ping: c.ping } : {}), ...(c.source === 'youtube' ? { query: m.query || m.term, ...(Number.isFinite(m.ytAt) ? { at: m.ytAt } : Number.isFinite(c.at) ? { at: c.at } : {}), ...(c.own ? { own: true } : {}) } : {}), ...frame };
     });
   }
@@ -3766,6 +3770,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         // Layout do B-roll escolhido aqui (tela cheia ou tela dividida).
         brollLayout: brollLayoutSel,
         imageSource,
+        brollLibrary,
         textBehind: textBehindOn,
       },
       ));
@@ -10443,6 +10448,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                     style={{ ...framingTab(imageSource === o.id), flex: '1 1 auto' }}>{o.label}</button>
                 ))}
               </div>
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12, color: C.text, marginBottom: 12, cursor: brollBusy ? 'default' : 'pointer' }}>
+                <input type="checkbox" data-broll-library checked={brollLibrary} disabled={brollBusy} style={{ marginTop: 2 }}
+                  onChange={(e) => { const v = e.target.checked; setBrollLibrary(v); if (brollReview && !['gemini', 'own'].includes(brollReview.source)) reviewBroll(null, null, v); }} />
+                <span>Procurar também no meu acervo<span style={{ display: 'block', color: C.muted, fontSize: 11, lineHeight: 1.4 }}>As fotos e os vídeos que você já enviou têm preferência quando combinam com a fala.</span></span>
+              </label>
               <div style={{ fontSize: 11.5, color: C.muted, marginBottom: 10 }}>
                 Veja as imagens/vídeos que o sistema escolheu para cada trecho e <b>troque, substitua pela sua mídia ou remova</b> antes de gerar.
                 {billing && !billing.unlimited && <> Cada imagem inserida custa <b>{billing.costs.image} créditos</b>.</>}
@@ -10457,7 +10467,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               <input ref={brollUploadRef} type="file" accept="image/*,video/*" onChange={onPickBrollMedia} style={{ display: 'none' }} />
               {!brollReview && (
                 <button onClick={() => reviewBroll()} disabled={brollBusy} style={{ ...framingTab(false), width: '100%', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: 6, opacity: brollBusy ? 0.6 : 1, cursor: brollBusy ? 'not-allowed' : 'pointer' }}>
-                  <Icon name="image" size={13} strokeWidth={2} /> {brollBusy ? 'Analisando o vídeo…' : 'Revisar / trocar imagens'}
+                  <Icon name="image" size={13} strokeWidth={2} /> {brollBusy ? 'Procurando e olhando as imagens (até 1 minuto)…' : 'Revisar / trocar imagens'}
                 </button>
               )}
               {brollErr && <div style={{ fontSize: 11, color: C.red, marginTop: 6 }}>{brollErr}</div>}
@@ -10493,7 +10503,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                               <span style={{ fontSize: 10.5, color: C.muted, minWidth: 34, textAlign: 'center' }}>{m.removed ? '—' : m.gemini ? 'Gemini' : m.myMediaId ? (m.own ? 'meu vídeo' : 'minha') : n ? `${m.pick + 1}/${n}` : '0'}</span>
                               {!m.removed && !m.myMediaId && m.candidates[m.pick] && (
                                 <span style={{ fontSize: 9.5, fontWeight: 700, borderRadius: 5, padding: '1px 5px', color: '#fff', background: m.candidates[m.pick].kind === 'video' ? C.purple : m.candidates[m.pick].source === 'google' ? '#1a73e8' : 'rgba(255,255,255,0.18)' }}>
-                                  {m.candidates[m.pick].kind === 'video' ? '▶ vídeo' : SOURCE_LABEL[m.candidates[m.pick].source] || 'imagem'}
+                                  {m.candidates[m.pick].source === 'acervo' ? 'Seu acervo' : m.candidates[m.pick].kind === 'video' ? '▶ vídeo' : SOURCE_LABEL[m.candidates[m.pick].source] || 'imagem'}
                                 </span>
                               )}
                               <button onClick={() => cycleCand(i, 1)} disabled={n < 2 || m.removed} style={{ ...zoomBtn, width: 24, height: 22 }} title="Próxima">›</button>
@@ -10528,6 +10538,9 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                                 No Google, abra a imagem que quiser, clique com o botão direito → <b>Copiar imagem</b> e volte aqui: aperte <b>Ctrl+V</b> (no Mac, ⌘+V). Também dá para <b>arrastar</b> a imagem para este quadro ou salvar e usar <b>Minha</b>.
                                 <div style={{ color: C.faint, marginTop: 3 }}>Imagens do Google costumam ter dono: use só as que você pode usar.</div>
                               </div>
+                            )}
+                            {!m.removed && !m.myMediaId && m.candidates[m.pick]?.why && (
+                              <div style={{ fontSize: 10.5, color: C.orangeSoft }}>{WHY_OUT[m.candidates[m.pick].why] || 'Esta opção não combina com a fala.'}</div>
                             )}
                             {!m.removed && m.candidates[m.pick]?.credit && !m.myMediaId && (
                               <div style={{ fontSize: 10.5, color: C.faint }}>Crédito: {m.candidates[m.pick].credit}</div>
@@ -13730,7 +13743,9 @@ const BROLL_SOURCES = [
   { id: 'wikimedia', label: 'Wikimedia', hint: 'Acervo livre (fotos e vídeos com licença livre)' },
   { id: 'google', label: 'Google Imagens', hint: 'Imagens contextuais — atenção a direitos autorais' },
 ];
-const SOURCE_LABEL = { google: 'Google', pexels: 'Pexels', pixabay: 'Pixabay', unsplash: 'Unsplash', wikimedia: 'Wikimedia' };
+/** Por que o editor deixou a opção no fim da lista (shared/brollPick.js). */
+const WHY_OUT = { desenho: 'Parece desenho ou pintura, não uma imagem real.', texto: 'Tem texto ou título na imagem.', fala: 'Parece alguém falando para a câmera.', 'sem relação': 'Parece não ter relação com a fala.' };
+const SOURCE_LABEL = { acervo: 'Seu acervo', google: 'Google', pexels: 'Pexels', pixabay: 'Pixabay', unsplash: 'Unsplash', wikimedia: 'Wikimedia' };
 
 const INTENSITIES = [{ id: 'suave', label: 'Suave' }, { id: 'medio', label: 'Médio' }, { id: 'forte', label: 'Forte' }];
 const COLOR_SLIDERS = [

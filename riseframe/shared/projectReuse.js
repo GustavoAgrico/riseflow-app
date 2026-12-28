@@ -7,7 +7,7 @@
 /** O que passa para o vídeo novo (chaves do estado do editor). */
 export const REUSE_KEYS = [
   'cap', 'colorLook', 'colorAdj', 'fx', 'voice', 'audioVolume', 'aspectSel', 'quality', 'reframeMode', 'framingMode',
-  'focus', 'zoom', 'brollLayoutSel', 'imageSource', 'brollOn', 'cutBreaths', 'cutCoughs', 'pauseAuto', 'audiogram', 'headline',
+  'focus', 'zoom', 'brollLayoutSel', 'imageSource', 'brollLibrary', 'brollOn', 'cutBreaths', 'cutCoughs', 'pauseAuto', 'audiogram', 'headline',
   'textLayers', 'media', 'sfxMoments', 'fxMoments', 'transitions', 'transformKeys', 'zoomMoments', 'projMediaIds',
 ];
 /** Fica de fora (é da fala/conteúdo do vídeo antigo). */

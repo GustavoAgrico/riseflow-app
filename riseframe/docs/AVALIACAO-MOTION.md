@@ -144,6 +144,39 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
 
+## v1.156 — B-roll escolhido pelo que a imagem mostra
+
+Pedido do dono: melhorar as imagens e as fontes do B-roll ("começar pelo B-roll"). As fontes já eram muitas; o
+fraco era a escolha: cada busca trazia ~6 opções e, sem IA com visão, valia a descrição do banco.
+
+- **Dezenas de opções, todas olhadas** (`server/src/pipeline/brollLook.js`): a mesma quantidade de buscas agora
+  traz até 40 opções por momento (170 imagens no vídeo todo) e o modelo local da v1.155 (CLIP) compara cada
+  miniatura com a cena pedida. A IA com visão, quando existe, decide só entre as 6 melhores.
+- **Fora sozinhos** (`shared/brollPick.js`): desenho, pintura, slide/imagem com texto e, no YouTube, gente
+  falando para a câmera — salvo quando a busca pede isso (na Bíblia, desenho nunca). Na revisão nada some: as
+  recusadas ficam no fim da lista, com o motivo.
+- **Sem repetição**: imagem quase igual à de outro momento não entra; dois planos abertos (ou dois rostos)
+  seguidos trocam pela opção quase empatada.
+- **Seu acervo** (opção "Procurar também no meu acervo", começa desligada): as fotos e as cenas dos vídeos que
+  a pessoa já enviou concorrem com os bancos e têm preferência quando combinam. Lido uma vez por arquivo
+  (`data/broll-acervo`), até 40 arquivos mais novos.
+- **Sem o modelo** (1ª vez baixando, servidor com pouca memória): tudo funciona como antes, pela descrição.
+- App de PC: a busca pela conta do site aceita até 40 opções; a visão da conta olha as finalistas, não as
+  primeiras da busca.
+
+Medidas (modelo de verdade; 1.000 fotos do Flickr8k, 300 desenhos/pinturas do PACS, 100 slides gerados):
+
+| O quê | Antes (texto) | Agora |
+|---|---|---|
+| Foto certa em 1º entre 40 parecidas | 38% | 63% |
+| Foto certa entre as 6 primeiras (as que a IA vê) | 62% | 93% |
+
+Desenhos reconhecidos: 81% (quadrinho), 86% (pintura), 98% (esboço); slides 87%; fotos reais recusadas por
+engano: 2% como desenho e 4% como texto. Sem IA para conferir, a imagem só entra sozinha com nota ≥ 0,236 (passam 3%
+das erradas; com 0,20 passavam 20%). Tempo: 160 imagens em 19 s num computador de 4 núcleos; de novo, ~2 s
+(memória). Não medido: vídeos de banco de verdade (sem chave aqui) e o filtro de "alguém falando" (não havia
+imagens de pregador para testar; na foto comum ele erra 5%, por isso só vale no YouTube).
+
 ## v1.155 — Vídeos de apoio enviados antes: o editor sincroniza sozinho
 
 Pedido: subir os vídeos de apoio junto com o principal e o editor pôr cada um "no momento ideal de cada cena e
@@ -759,4 +792,5 @@ A referência (Reel de criador, 17 s) foi analisada quadro a quadro e pelo áudi
 - VSL no editor: guardar os prints e as escolhas de tela no projeto (hoje ficam na sessão do editor).
 - Criador: texto atrás da pessoa automático na palavra mais forte (usa o recorte do "Texto atrás da pessoa").
 - Criador: balão de notificação ao lado do anel no zoom (como na referência).
-- B-roll: a IA conferir a miniatura de cada candidato antes de usar (coerência pela imagem, não só pela descrição).
+- B-roll: Internet Archive (Prelinger) e Coverr como fontes, depois de conferir a licença de cada uma.
+- Foto do B-roll com profundidade (frente e fundo separados) e movimento conforme a fala.
