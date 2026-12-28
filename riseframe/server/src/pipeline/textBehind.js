@@ -1,33 +1,19 @@
 // Texto ATRÁS da pessoa: nas frases fortes, a palavra-chave aparece GIGANTE no fundo e a
 // pessoa fica na frente dela (como as edições de VSL/Reels). A pessoa é recortada quadro a
-// quadro só nesses trechos (person_mask.py + U^2-Net, Apache 2.0) e o FFmpeg junta tudo:
+// quadro só nesses trechos (personMask.js, dentro do app) e o FFmpeg junta tudo:
 // vídeo com o texto onde não é pessoa, vídeo original onde é (maskedmerge). Entra antes da
 // legenda, então a legenda continua por cima de tudo.
 import fs from 'node:fs/promises';
 import fss from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { config } from '../config.js';
 import { runFfmpeg, x264Fast } from './ffmpeg.js';
-import { resolvePython } from './python.js';
+import { personMask } from './personMask.js';
 import { fontsDirArg } from './captions.js';
 import { fontMetrics } from './fontMetrics.js';
 import { pickKeyword } from '../../../shared/captionKeyword.js';
 import { makeLogger } from '../logger.js';
-import { trackChild } from '../jobContext.js';
 
 const log = makeLogger('texto-atras');
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-/** Modelo de recorte de pessoas (baixado na 1ª vez e conferido pelo SHA-256). */
-export const MASK_MODEL = {
-  url: 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx',
-  file: 'u2net_human_seg.onnx',
-  size: 175997641,
-  sha256: '01eb6a29a5c4d8edb30b56adad9bb3a2a0535338e480724a213e0acfd2d1c73c',
-};
 
 const clean = (w) => String(w?.word ?? '').replace(/[^\p{L}\p{N}-]/gu, '');
 const overlaps = (a, b, list) => list.some((x) => Math.min(b, Number(x.end)) - Math.max(a, Number(x.start)) > 0.05);
@@ -83,6 +69,31 @@ export function behindFontSize(text, { width, height }) {
   return Math.round(Math.min(height * 0.35, (width * BEHIND_FILL * m.cell) / em));
 }
 
+// medidas da Anton no ASS: altura da maiúscula e quanto ela fica abaixo do centro da célula (× tamanho)
+const CAP = 0.51;
+const DROP = 0.065;
+/**
+ * A altura em que a palavra se lê E passa por trás da pessoa: perto de 3/4 visível. `shape`: a silhueta média
+ * do trecho (0–1, n×n). → centro (fração do quadro), ou null se em nenhuma altura metade dela aparece. Puro.
+ */
+export function behindSpot(shape, n, fontSize, { width, height, text }) {
+  const w = Math.min(BEHIND_FILL, (fontMetrics('Anton').width(String(text)) * fontSize) / fontMetrics('Anton').cell / width);
+  const h = (fontSize * CAP) / height;
+  const drop = (fontSize * DROP) / height;
+  const x0 = Math.round(((1 - w) / 2) * n);
+  const x1 = Math.round(((1 + w) / 2) * n);
+  let best = null;
+  for (let y = h / 2 + 0.02; y <= 0.5; y += 0.01) {
+    let hid = 0;
+    let all = 0;
+    for (let j = Math.round((y - h / 2) * n); j < Math.round((y + h / 2) * n); j++) for (let i = x0; i < x1; i++) { hid += shape[j * n + i]; all++; }
+    const seen = 1 - hid / Math.max(1, all);
+    const cost = Math.abs(seen - 0.76) + (seen < 0.6 ? 0.2 : 0) + Math.abs(y - BEHIND_Y) * 0.1;
+    if (seen >= 0.5 && (!best || cost < best.cost)) best = { y: +(y - drop).toFixed(3), cost };
+  }
+  return best ? best.y : null;
+}
+
 /** .ass das palavras gigantes (Anton branco, acima da cabeça, entra crescendo). Puro. */
 export function behindAss(plan, { width, height }) {
   const W = Math.round(width);
@@ -96,7 +107,7 @@ export function behindAss(plan, { width, height }) {
   ];
   const lines = plan.map((p) => {
     const fs = behindFontSize(p.text, { width: W, height: H });
-    const tags = `\\pos(${Math.round(W / 2)},${Math.round(H * BEHIND_Y)})\\fs${fs}\\fad(120,200)\\fscx80\\fscy80\\t(0,350,\\fscx100\\fscy100)`;
+    const tags = `\\pos(${Math.round(W / 2)},${Math.round(H * (p.y ?? BEHIND_Y))})\\fs${fs}\\fad(120,200)\\fscx80\\fscy80\\t(0,350,\\fscx100\\fscy100)`;
     return `Dialogue: 0,${assTime(p.start)},${assTime(p.end)},Behind,,0,0,0,,{${tags}}${p.text}`;
   });
   return `${[...head, ...lines].join('\n')}\n`;
@@ -108,87 +119,30 @@ export function behindFilter({ width, height, assName = 'behind.ass', fontsRel =
     '[0:v]split[pre][t]',
     `[t]subtitles=${assName}:fontsdir=${fontsRel},format=gbrp[a]`,
     '[pre]format=gbrp[b]',
-    `[1:v]scale=${width}:${height}:flags=bilinear,format=gray,format=gbrp[m]`,
+    `[1:v]scale=${width}:${height}:flags=bicubic,format=gray,gblur=sigma=${Math.max(1, width / 700).toFixed(1)},format=gbrp[m]`,
     '[a][b][m]maskedmerge,format=yuv420p[v]',
   ].join(';');
 }
 
-let modelPromise = null;
-let modelFailedAt = 0;
-/** Caminho do modelo (baixa e confere na 1ª vez); null se não deu (tenta de novo em 10 min). */
-export function ensureMaskModel({ fetchImpl = globalThis.fetch, dir = path.join(config.paths.data, 'models') } = {}) {
-  if (modelPromise) return modelPromise;
-  if (modelFailedAt && Date.now() - modelFailedAt < 10 * 60_000) return Promise.resolve(null);
-  modelPromise = (async () => {
-    const file = path.join(dir, MASK_MODEL.file);
-    const st = await fs.stat(file).catch(() => null);
-    if (st?.size === MASK_MODEL.size) return file;
-    await fs.mkdir(dir, { recursive: true });
-    log.info('baixando o modelo de recorte de pessoas (176 MB, uma vez só)…');
-    const res = await fetchImpl(MASK_MODEL.url, { redirect: 'follow' });
-    if (!res.ok) throw new Error(`download do modelo: HTTP ${res.status}`);
-    const buf = Buffer.from(await res.arrayBuffer());
-    const sum = crypto.createHash('sha256').update(buf).digest('hex');
-    if (buf.length !== MASK_MODEL.size || sum !== MASK_MODEL.sha256) throw new Error('modelo baixado não confere (tamanho/SHA-256)');
-    const tmp = `${file}.part`;
-    await fs.writeFile(tmp, buf);
-    await fs.rename(tmp, file);
-    log.ok('modelo de recorte de pessoas pronto');
-    return file;
-  })().catch((e) => {
-    log.warn(`modelo de recorte indisponível: ${e.message}`);
-    modelPromise = null;
-    modelFailedAt = Date.now();
-    return null;
-  });
-  return modelPromise;
-}
-
-function runMask(python, args, onProgress) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(python, [path.join(__dirname, 'person_mask.py'), ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
-    trackChild?.(child);
-    let err = '';
-    child.stdout.on('data', (d) => {
-      for (const line of String(d).split('\n')) {
-        const m = /^p ([\d.]+)/.exec(line.trim());
-        if (m) onProgress?.(Number(m[1]));
-      }
-    });
-    child.stderr.on('data', (d) => { err += String(d); });
-    child.on('error', reject);
-    child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`recorte da pessoa falhou (${code}): ${err.slice(-300)}`))));
-  });
-}
-
 /**
- * Aplica o texto atrás da pessoa. → { output, items } ou null (nada a fazer, ou sem Python/
- * modelo: aí o vídeo segue sem o efeito, e o relatório avisa).
+ * Aplica o texto atrás da pessoa. → { output, items } ou null (nada a fazer).
  */
 export async function applyTextBehind(input, work, meta, segments, { exclude = [] } = {}, onProgress) {
-  const plan = behindPlan(segments, meta.duration, { exclude });
-  if (!plan.length) return null;
-  const python = await resolvePython();
-  if (!python) {
-    log.warn('sem Python: texto atrás da pessoa pulado');
-    return { output: input, items: [], skipped: 'sem Python no servidor' };
-  }
-  onProgress?.(0.02);
-  const model = await ensureMaskModel();
-  if (!model) return { output: input, items: [], skipped: 'modelo de recorte indisponível' };
   const W = meta.width;
   const H = meta.height;
-  const mw = Math.max(2, Math.round(W / 4) * 2);
-  const mh = Math.max(2, Math.round(H / 4) * 2);
-  const maskPath = path.join(work, 'person_mask.avi');
-  await runMask(python, [input, model, maskPath, JSON.stringify(plan.map((p) => [p.start, p.end])), String(mw), String(mh), '2'], (p) => onProgress?.(0.05 + 0.7 * p));
+  const found = behindPlan(segments, meta.duration, { exclude });
+  if (!found.length) return null;
+  const mask = await personMask(input, path.join(work, 'person_mask.mkv'), found.map((p) => [p.start, p.end]), { fps: Math.min(60, Math.max(10, Number(meta.fps) || 30)), duration: meta.duration, onProgress: (p) => onProgress?.(0.02 + 0.6 * p) });
+  // cada palavra na altura em que se lê; rosto que toma o quadro todo: sem palavra
+  const plan = found.map((p, i) => ({ ...p, y: behindSpot(mask.shapes[i], mask.size, behindFontSize(p.text, { width: W, height: H }), { width: W, height: H, text: p.text }) })).filter((p) => p.y !== null);
+  if (!plan.length) return { output: input, items: [], skipped: 'a pessoa ocupa a tela toda: a palavra ficaria escondida' };
   await fs.writeFile(path.join(work, 'behind.ass'), behindAss(plan, { width: W, height: H }), 'utf8');
   const fontsRel = await fontsDirArg(work);
   const output = path.join(work, 'text_behind.mp4');
-  const args = ['-i', input, '-i', maskPath, '-filter_complex', behindFilter({ width: W, height: H, fontsRel }), '-map', '[v]'];
+  const args = ['-i', input, '-i', mask.file, '-filter_complex', behindFilter({ width: W, height: H, fontsRel }), '-map', '[v]'];
   if (meta.hasAudio) args.push('-map', '0:a?', '-c:a', 'copy');
   args.push(...x264Fast(), '-movflags', '+faststart', '-y', output);
-  await runFfmpeg(args, { label: 'texto-atras', totalDuration: meta.duration, onProgress: (p) => onProgress?.(0.75 + 0.25 * p), cwd: work });
+  await runFfmpeg(args, { label: 'texto-atras', totalDuration: meta.duration, onProgress: (p) => onProgress?.(0.62 + 0.38 * p), cwd: work });
   if (!fss.existsSync(output)) throw new Error('texto atrás da pessoa: o vídeo não saiu');
   log.ok(`${plan.length} palavra(s) atrás da pessoa`);
   return { output, items: plan };
