@@ -22,6 +22,7 @@ const GRAPH = 'https://graph.facebook.com/v24.0'
 const CACHE_MS = 60_000
 const PER_HOUR = 500          // a Meta aceita 750 respostas privadas por hora por conta
 const SCAN_MS = 2 * 60_000
+const REPLY_MS = 20_000        // leitura das respostas no Direct (conversas recentes)
 const SCAN_BATCH = 40         // comentários por conta a cada ciclo
 const SAME_PERSON_H = 24      // a mesma pessoa no mesmo gatilho: um Direct por dia
 const REPLY_WINDOW_D = 7
@@ -401,7 +402,8 @@ const CLAIM_STALE_MS = 2 * 60_000
 
 // { handled } — true quando a resposta é do gatilho (a IA e os fluxos não respondem por cima).
 // `after` grava no Chat o que foi enviado; quem chama roda depois de gravar a mensagem da pessoa.
-async function onReply({ page, phone, text, payload = null, http = axios, db = supabase, configured = isConfigured }) {
+// at: hora da mensagem. O mesmo toque pode chegar pelo aviso da Meta e pela leitura do Direct; vale uma vez.
+async function onReply({ page, phone, text, payload = null, at = null, http = axios, db = supabase, configured = isConfigured }) {
   const no = { handled: false }
   if (!configured || !page?.userId || !page?.token) return no
   const userId = page.userId
@@ -412,6 +414,7 @@ async function onReply({ page, phone, text, payload = null, http = axios, db = s
   const { data, error } = await q.limit(1)
   const ev = !error && data?.[0]
   if (!ev || !ev.step || (ev.contact_phone && ev.contact_phone !== phone)) return no
+  if (at && new Date(at).getTime() <= new Date(ev.updated_at || 0).getTime()) return byButton ? { handled: true } : no
 
   const { data: trigger } = await db.from('comment_dm_triggers').select('*').eq('id', ev.trigger_id).eq('user_id', userId).maybeSingle()
   if (!trigger) return no
@@ -501,6 +504,50 @@ async function releaseFollowers({ page, triggers, http = axios, db = supabase })
   }
   return released
 }
+
+// ── Leitura das respostas no Direct (sem depender do webhook) ─────────────────
+// A Meta nem sempre avisa o toque no botão, mas ele aparece na conversa com o título do botão.
+const pausedReads = new Map() // conversa que a Meta recusou → quando tentar de novo
+async function readReplies({ pageOf, sinceMs, http = axios, db = supabase, configured = isConfigured, save = null, limit = 50 }) {
+  const { data, error } = await db.from('comment_dm_events').select('*').eq('status', 'sent').eq('channel', 'instagram')
+    .in('step', ['opened', 'follow', 'phone']).gte('updated_at', new Date(Date.now() - sinceMs).toISOString())
+    .order('updated_at', { ascending: false }).limit(limit)
+  if (error) throw error
+  const seen = new Set()
+  let handled = 0
+  for (const ev of data || []) {
+    const key = `${ev.user_id}:${ev.contact_phone}`
+    if (!ev.contact_phone || seen.has(key) || (pausedReads.get(key) || 0) > Date.now()) continue
+    seen.add(key)
+    const page = pageOf(ev.user_id)
+    if (!page?.token || !page.pageId) continue
+    const id = ev.contact_phone.slice(2)
+    let list = []
+    try {
+      const r = await http.get(`${GRAPH}/${page.pageId}/conversations`, { params: { platform: 'instagram', user_id: id, fields: 'messages.limit(10){id,created_time,from,message}', access_token: page.token }, timeout: 15_000 })
+      list = r.data?.data?.[0]?.messages?.data || []
+      pausedReads.delete(key)
+    } catch (e) {
+      // Sem acesso a essa pessoa (falta a aprovação): não insiste a cada ciclo.
+      pausedReads.set(key, Date.now() + (e?.response?.data?.error?.code === 200 ? 60 : 5) * 60_000)
+      console.warn('[comente-receba] leitura do Direct:', graphMsg(e))
+      continue
+    }
+    const fresh = list.filter(m => String(m.from?.id) === id && m.message && new Date(m.created_time) > new Date(ev.updated_at))
+      .sort((a, b) => new Date(a.created_time) - new Date(b.created_time))
+    for (const m of fresh) {
+      const step = await onReply({ page, phone: ev.contact_phone, text: m.message, at: m.created_time, http, db, configured })
+      if (!step.handled || !step.after) continue
+      handled += 1
+      if (save) await save({ userId: page.userId, phone: ev.contact_phone, name: step.name || ev.contact_phone, text: m.message, channel: 'ig', quiet: true })
+      await step.after()
+    }
+  }
+  return handled
+}
+const replyTick = (sinceMs, limit) => readReplies({
+  sinceMs, limit, pageOf: (userId) => require('./metaClient').pageOf(userId, 'instagram'), save: require('./inbox').saveIncomingMessage,
+})
 
 // ── Leitura dos comentários (sem depender do webhook) ─────────────────────────
 // since: só comentários a partir daqui. Sem `since`, vale desde a última mudança de cada gatilho —
@@ -620,6 +667,7 @@ async function scanTick() {
 }
 
 let timer = null
+let replyTimer = null
 function start() {
   if (timer || !isConfigured) return
   let running = false
@@ -628,6 +676,17 @@ function start() {
     running = true
     try { await scanTick() } catch (e) { console.warn('[comente-receba]', e?.message ?? e) } finally { running = false }
   }, SCAN_MS)
+  // Conversa quente (última meia hora) a cada 20 s; as demais, dos últimos 7 dias, a cada 2 min.
+  let reading = false
+  let n = 0
+  replyTimer = setInterval(async () => {
+    if (reading) return
+    reading = true
+    n += 1
+    try { await replyTick(n % 6 ? 30 * 60_000 : REPLY_WINDOW_D * 86400_000, n % 6 ? 20 : 100) }
+    catch (e) { if (!isMissing(e)) console.warn('[comente-receba] respostas:', e?.message ?? e) }
+    finally { reading = false }
+  }, REPLY_MS)
 }
 
 // O Direct aparece no Chat como mensagem enviada (a conversa continua de lá quando a pessoa responder).
@@ -746,7 +805,7 @@ async function recentMedia(page, channel, http = axios) {
 
 module.exports = {
   parseKeywords, matches, pickTrigger, firstName, render, parseChange, cleanTrigger, cleanFlow, statsOf, findPhone, buildMessage,
-  handleComment, onReply, onInbound, releaseFollowers, scan, sendToPast, retryFailed, startRetry, start,
+  handleComment, onReply, onInbound, readReplies, releaseFollowers, scan, sendToPast, retryFailed, startRetry, start,
   listTriggers, createTrigger, updateTrigger, deleteTrigger, summary, recentMedia,
   sendPrivateReply, isMissing, NO_ACCESS_ERR, PER_HOUR, _forget: forget,
 }

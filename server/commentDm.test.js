@@ -191,6 +191,33 @@ describe('fluxo com botões', () => {
     expect(texts()[3]).toBe('Aqui está, Ana!')
     expect(ev().error).toBeNull()
   })
+  it('lê o toque direto na conversa quando a Meta não avisa, uma vez só', async () => {
+    follows = false
+    await handle(igChange('c1', 'QUERO'))
+    age(60_000)
+    const at = (ms) => new Date(Date.now() - ms).toISOString().replace(/\.\d+Z$/, '+0000')
+    let msgs = [{ id: 'm2', created_time: at(30_000), from: { id: '9001' }, message: 'Quero o link' }, { id: 'm1', created_time: at(59_000), from: { id: 'IG1' }, message: 'sim' }]
+    const saved = []
+    const conv = { ...http, get: async (url, o) => (/\/P1\/conversations$/.test(url) ? { data: { data: [{ messages: { data: msgs } }] } } : http.get(url, o)) }
+    const read = (h = conv) => cdm.readReplies({ pageOf: () => PAGE, sinceMs: 3600_000, http: h, db: fakeDb(tables), configured: true, save: async (m) => { saved.push(m.text) } })
+    expect(await read()).toBe(1)
+    expect(texts()[1]).toBe('Só para seguidores')
+    expect(ev().step).toBe('follow')
+    expect(saved).toEqual(['Quero o link'])
+    // O mesmo toque de novo (na conversa ou no aviso atrasado da Meta) não repete o passo.
+    expect(await read()).toBe(0)
+    expect(await reply({ payload: `cdm:${ev().id}`, at: Date.now() - 30_000 })).toEqual({ handled: true })
+    expect(posts).toHaveLength(2)
+    // Pergunta não é toque: fica para a IA.
+    age(60_000)
+    msgs = [{ id: 'm3', created_time: at(20_000), from: { id: '9001' }, message: 'quanto custa?' }]
+    expect(await read()).toBe(0)
+    // Recusa da Meta: para de insistir nessa conversa por um tempo.
+    let calls = 0
+    const denied = { ...http, get: async () => { calls += 1; throw { response: { data: { error: { code: 200, message: 'no access' } } } } } }
+    await read(denied); await read(denied)
+    expect(calls).toBe(1)
+  })
   it('quando a pessoa passa a seguir, recebe sozinha, uma vez só e dentro das 24 h', async () => {
     const release = () => cdm.releaseFollowers({ page: PAGE, triggers: tables.comment_dm_triggers, http, db: fakeDb(tables) })
     follows = false

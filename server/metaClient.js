@@ -260,7 +260,7 @@ async function handleWebhookEvent(body) {
       }
 
       // Resposta de um gatilho "Comente e receba": ele manda o próximo passo e a IA não entra.
-      const step = await commentDm.onReply({ page, phone, text, payload: tap?.payload || null })
+      const step = await commentDm.onReply({ page, phone, text, payload: tap?.payload || null, at: ev.timestamp || null })
         .catch((e) => { console.error('[comente-receba]', e?.message ?? e); return null })
       const handled = !!step?.handled || !!tap
       if (step?.name && pushName === phone) pushName = step.name
