@@ -10584,7 +10584,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                   B-roll desligado: o vídeo sai sem imagens de apoio. Suas escolhas abaixo ficam guardadas — ligue de novo quando quiser.
                 </div>
               )}
-              <BrollOwnSources C={C} tab={framingTab} moments={brollReview?.moments || null} sel={selBroll} ensureMoments={ensureBrollMoments} said={saidAt}
+              <BrollOwnSources C={C} tab={framingTab} moments={brollReview?.moments || null} sel={selBroll} onSel={(i) => { setSelBroll(i); const m = brollReview?.moments?.[i]; if (m) seek(m.start + 0.05); }} ensureMoments={ensureBrollMoments} said={saidAt}
                 speech={() => segments.flatMap((s) => s.words).filter((w) => !w.removed).map((w) => w.word).join(' ')} apply={patchMoments}
                 film={ownFilm} onVideos={(files) => placeOwnVideos(files)} own={{ ...ownRun, stop: () => { ownStop.current = true; } }}
                 layout={brollLayoutSel} frameAspect={fmtAr} disabled={brollBusy} />

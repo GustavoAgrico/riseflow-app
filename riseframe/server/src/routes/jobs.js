@@ -1367,7 +1367,7 @@ jobsRouter.post('/broll/generate', requireAuth, requireVerified, async (req, res
     const pub = registerMedia({ id, filePath: file, kind: 'image', originalname: `Gemini: ${(moment.queryPt || said || 'cena').slice(0, 60)}.${imageExt(img.type)}`, ownerId: req.user.id });
     res.status(201).json({ ...pub, model: img.model });
   } catch (err) {
-    res.status(err.badKey ? 400 : err.quota ? 429 : 502).json({ error: err.message || 'não deu para criar a imagem', ...(err.badKey ? { code: 'GEMINI_KEY' } : err.quota ? { code: 'GEMINI_QUOTA' } : {}) });
+    res.status(err.badKey ? 400 : err.quota ? 429 : 502).json({ error: err.message || 'não deu para criar a imagem', ...(err.badKey ? { code: 'GEMINI_KEY' } : err.free ? { code: 'GEMINI_FREE' } : err.quota ? { code: 'GEMINI_QUOTA' } : {}) });
   }
 });
 

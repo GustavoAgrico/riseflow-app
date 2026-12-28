@@ -10,7 +10,7 @@ import { bestPairs, centered, numbered, orderEvidence, phrasesOf, placeScenes } 
 import { BIBLE_STORIES } from '../../shared/bibleStories.js';
 import { STORY_LOOK, lookOf } from '../../shared/bibleLook.js';
 import { wordPieces } from '../src/pipeline/wordPieces.js';
-import { geminiAspect, imagePrompt, storyOfMoment } from '../../shared/imagePrompt.js';
+import { appPrompt, geminiAspect, imagePrompt, storyOfMoment } from '../../shared/imagePrompt.js';
 
 const DIR = tmpDir('broll-own-');
 process.env.DATA_DIR = DIR;
@@ -195,6 +195,23 @@ test('pedido ao Gemini: cena da história, personagens fixos, foto e não desenh
   assert.equal(geminiAspect('fullscreen', 9 / 16), '9:16');
   assert.ok(['1:1', '5:4'].includes(geminiAspect('top', 9 / 16)));
   assert.equal(geminiAspect('cartoes', 9 / 16), '4:5');
+});
+
+test('momento criado à mão: a cena descrita diz a história; o pedido para o app do Gemini leva o formato', () => {
+  const p = appPrompt({ query: '', queryPt: 'nova imagem' }, { extra: 'jogam Daniel na cova dos leões', said: 'procuraram um erro na vida dele', speech: 'a fala', aspect: '9:16' });
+  assert.match(p, /vertical, aspect ratio 9:16/);
+  assert.match(p, /jogam Daniel/);
+  assert.match(p, /Daniel: an old man/);
+  assert.match(p, /ancient Babylon/);
+  assert.doesNotMatch(p, /Brazil|nova imagem|earlier images/);
+  assert.match(p, /only the context/);
+  assert.match(appPrompt({ query: 'x' }, { aspect: '16:9', again: true }), /horizontal[\s\S]*earlier images in this chat/);
+  // nome comum numa cena de hoje não vira passagem bíblica
+  for (const extra of ['Paulo monta a cavalo', 'Daniel abre a janela do escritório', 'Pedro jogando futebol na praia']) assert.doesNotMatch(imagePrompt({ query: '' }, { extra, speech: 'x' }), /Bible/, extra);
+  // a frase sozinha também serve, e nunca o nome provisório do momento
+  assert.match(imagePrompt({ query: '', queryPt: 'nova imagem' }, { said: 'reuni a equipe' }), /Scene: reuni a equipe\./);
+  assert.ok(geminiError(429, { error: { message: 'free_tier_requests, limit: 0' } }).free);
+  assert.ok(!geminiError(429, { error: { message: 'Resource exhausted' } }).free);
 });
 
 const ok = (bytes = 5000) => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'pronto' }, { inlineData: { mimeType: 'image/png', data: Buffer.alloc(bytes, 7).toString('base64') } }] } }] }), { status: 200 });

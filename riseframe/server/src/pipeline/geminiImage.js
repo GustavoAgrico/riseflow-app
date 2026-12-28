@@ -21,7 +21,7 @@ export function geminiError(status, body = {}) {
   if (status === 403) return fail('esta chave do Google não tem permissão para o Gemini: crie uma nova em aistudio.google.com/apikey', { status, badKey: true });
   if (status === 429 || /RESOURCE_EXHAUSTED/.test(why)) {
     const free = /limit: 0|free_tier/i.test(msg);
-    return fail(free ? 'o plano grátis do Google não cria imagens pela API: ative o faturamento da chave em aistudio.google.com' : 'limite do Gemini atingido agora: espere um minuto ou confira os créditos em aistudio.google.com', { status, quota: true });
+    return fail(free ? 'o plano grátis do Google não cria imagens pela API: ative o faturamento da chave em aistudio.google.com' : 'limite do Gemini atingido agora: espere um minuto ou confira os créditos em aistudio.google.com', { status, quota: true, free });
   }
   if (status === 404) return fail('este modelo de imagem do Gemini não está disponível para a sua chave', { status, noModel: true });
   if (status >= 500) return fail('o Gemini está fora do ar ou sobrecarregado agora', { status, retry: true });

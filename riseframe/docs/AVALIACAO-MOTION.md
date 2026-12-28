@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.159)
+# Avaliação de motion e interações do editor (v1.113 → v1.160)
 
 ## O que o editor já tinha
 
@@ -143,6 +143,22 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   travava o FFmpeg em ~1 de cada 6 renders e segurou a publicação. Agora a camada e a máscara
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
+
+## v1.160 — Imagens do Gemini de graça, pelo app
+
+O dono tentou "Criar só esta" e o Google recusou: a chave do plano grátis não cria imagens pela API.
+
+- **B-roll → Criar com Gemini** tem dois caminhos: *Grátis, pelo app do Gemini* e *Automático, com chave paga*. Sem chave,
+  abre no grátis; se o Google disser que a chave é do plano grátis (`GEMINI_FREE`), passa para ele com a cena já escrita.
+- No grátis, cena por cena: **1.** copia o pedido pronto (`appPrompt`) e abre o Gemini; **2.** a imagem volta com Ctrl+V,
+  arquivo ou arrastar, e entra só naquele momento. As setas e "Ir para a próxima cena" percorrem o vídeo.
+- **O pedido entende a cena descrita**: "jogam Daniel na cova dos leões" traz a passagem, a época e a aparência do
+  personagem, e não mais "Brasil de hoje". Nome comum numa cena atual ("Paulo monta a cavalo") não vira passagem.
+- Consertos: "Criar só esta" num momento feito à mão refazia a lista e podia criar para outro momento; "Usar meus vídeos"
+  agora avisa que as imagens achadas pelo editor saem.
+
+O app do Gemini não foi testado de dentro do projeto (precisa da conta da pessoa): limite diário e marca no canto são
+regras do Google.
 
 ## v1.159 — Os outros 19 modelos de motion, refeitos
 
