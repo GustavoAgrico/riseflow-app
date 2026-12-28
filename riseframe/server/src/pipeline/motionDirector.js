@@ -3,14 +3,14 @@
 // gancho, chamada final) e cria cada cena premium com o vocabulário do motion
 // (shared/promptMotion.js), sincronizada com a fala; depois revisa olhando quadros
 // renderizados. Segue o guia de estilo aprendido das referências da pessoa (motionRefs.js).
-// Sem IA: cai no motion "Premium" desenhado pelas regras (explainerPlan).
+// Sem IA: cai no "Premium" pelas regras, com câmera e a pessoa na arte (performancePlan).
 
 import { askClaude, askText, llmAvailable, parseJsonLoose } from './llm.js';
 import { makeLogger } from '../logger.js';
 import {
   sanitizePromptSpec, promptMotionSystem, promptMotionSfx, drawPromptMotion, PM_PALETTES,
 } from '../../../shared/promptMotion.js';
-import { explainerPlan } from '../../../shared/motionEngine.js';
+import { performancePlan } from '../../../shared/performancePlan.js';
 import { guideText } from './motionRefs.js';
 
 const log = makeLogger('motion-director');
@@ -147,14 +147,14 @@ export async function reviewScenes(scenes, { aspect, guide = null }, cfg, ask = 
 
 /**
  * Motion premium automático para o vídeo inteiro.
- * @returns {Promise<{scenes:object[], sfx:object[], source:'ia'|'regras', notes:string[]}>}
+ * @returns {Promise<{scenes:object[], sfx:object[], keys?:object[], fx?:object[], source:'ia'|'regras', notes:string[]}>}
  */
-export async function directMotion({ segments, duration, amount = 'chave', aspect = '9:16', guide = null, palette = null, available = null }, cfg, { ask = null, review = true } = {}) {
+export async function directMotion({ segments, duration, amount = 'chave', aspect = '9:16', guide = null, palette = null, available = null, face = null }, cfg, { ask = null, review = true } = {}) {
   const lines = speechLines(segments);
   const count = sceneCount(duration, amount);
   const rules = () => {
-    const plan = explainerPlan({ segments, dur: duration, amount, style: 'premium' });
-    return { scenes: plan.scenes, sfx: plan.sfx, source: 'regras', notes: [] };
+    const plan = performancePlan({ segments, dur: duration, face, amount, look: 'st-premium', available });
+    return { scenes: plan.scenes, sfx: plan.sfx, keys: plan.keys, fx: plan.fx, source: 'regras', notes: [] };
   };
   if (!lines.length) return { scenes: [], sfx: [], source: 'regras', notes: ['sem fala para ler'] };
   if (!llmAvailable(cfg)) return rules();

@@ -54,7 +54,7 @@ test('câmera: quadros-chave em ordem, com zoom que muda a cada plano e sem most
 });
 
 test('visual: pelo tema, pela escolha ou pela fala; o rosto acompanha o formato final; legenda só onde ninguém mexeu', () => {
-  assert.ok(isPerformance('premium-total') && isPerformance('criador') && !isPerformance('neon'));
+  assert.ok(isPerformance('premium-total') && isPerformance('criador') && !isPerformance('podcast'));
   assert.equal(performanceLookOf('criador', 'neon', SEGS), 'criador');
   assert.equal(performanceLookOf('premium-total', 'neon', SEGS), 'neon');
   assert.equal(performanceLookOf('premium-total', 'auto', SEGS), lookFor(SEGS));

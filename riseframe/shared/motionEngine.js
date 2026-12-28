@@ -10,7 +10,8 @@ import { emphasisScore } from './keyMoments.js';
 import { STYLE_BEATS, styleBeatsFor, styleSfx, drawStyle, STYLE_FONT_FILES, reelType } from './motionStyles.js';
 import { drawPromptMotion, PM_SHOWCASE } from './promptMotion.js';
 import { drawPerformance } from './performanceDraw.js';
-import { isPerformance } from './performancePlan.js';
+import { isPerformance, performanceLookOf } from './performancePlan.js';
+import { STAGE_OF } from './performanceStages.js';
 
 export const EXPLAINER = {
   bg: '#DADADE', indigo: '#2A0A9A', violet: '#7A1FD6', magenta: '#B0309E', orange: '#F5A623', lime: '#B8E03A',
@@ -221,7 +222,7 @@ export function previewScene(style) {
   if (style === 'premium-ia') return { style: 'prompt', start: 0, end: 4, spec: PM_SHOWCASE, beats: [] };
   if (style === 'performance' || isPerformance(style)) {
     const words = [{ w: 'seu', t: 0, s: 0, pre: true }, { w: 'na', t: 0, s: 0 }, { w: 'tela', t: 0, s: 1 }];
-    return { style: 'performance', start: 0, end: 4, over: true, beats: [{ type: 'pf-behind', start: 0, end: 4, words, data: { look: style === 'criador' ? 'criador' : 'impacto', keyword: 'motion', big: 'motion', bigAt: 0, headTop: 0.32, fit: 1 } }] };
+    return { style: 'performance', start: 0, end: 4, over: true, beats: [{ type: 'pf-behind', start: 0, end: 4, words, data: { look: performanceLookOf(style, 'impacto'), keyword: 'motion', big: 'motion', bigAt: 0, headTop: 0.32, chin: 0.72, cx: 0.5, fit: Object.hasOwn(STAGE_OF, style) ? 0.95 : 1 } }] };
   }
   const types = style === 'estrategia' ? ['a-plain'] : STYLE_BEATS[style];
   if (!types) return null;

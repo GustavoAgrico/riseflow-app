@@ -40,28 +40,6 @@ function loadStyleFonts() {
 // Quadro da miniatura: depois que todas as palavras do exemplo entraram (a última em ~1 s).
 const PREVIEW_T = 2.2;
 const _thumbCache = new Map();
-/** Miniatura do estilo Motion Design: disco crescendo (a próxima cena), texto em foco no centro. */
-function drawDesignThumb(ctx, W, H) {
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#2b2633');
-  g.addColorStop(1, '#141118');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = 'rgba(255,255,255,0.18)';
-  ctx.beginPath(); ctx.ellipse(W / 2, H * 0.4, W * 0.2, H * 0.12, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillRect(W * 0.22, H * 0.52, W * 0.56, H * 0.5);
-  ctx.fillStyle = '#0D0B14';
-  ctx.beginPath(); ctx.arc(W * 0.5, H * 0.5, W * 0.34, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = 'rgba(185,166,255,0.6)';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.arc(W * 0.5, H * 0.5, W * 0.4, 0, Math.PI * 2); ctx.stroke();
-  ctx.textAlign = 'center';
-  ctx.font = '700 11px Poppins, sans-serif';
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillText('Cada cena vira', W / 2, H * 0.74);
-  ctx.fillStyle = '#B9A6FF';
-  ctx.fillText('a próxima.', W / 2, H * 0.74 + 13);
-}
 /** Miniatura do Corte de podcast: pessoa no microfone, legenda com palavra vermelha e seta. */
 function drawPodcastThumb(ctx, W, H) {
   const g = ctx.createRadialGradient(W * 0.5, H * 0.32, 4, W * 0.5, H * 0.4, H * 0.7);
@@ -99,10 +77,13 @@ function drawPerformanceThumb(ctx, W, H, style) {
   const s = q.createLinearGradient(0, H * 0.3, 0, H); s.addColorStop(0, '#8d8078'); s.addColorStop(1, '#3a3c48');
   q.fillStyle = s; q.fillRect(0, 0, W, H);
   ctx.drawImage(body, 0, 0);
+  const whole = canvas(); // o "vídeo" da miniatura: a pessoa no fundo dela
+  whole.getContext('2d').drawImage(ctx.canvas, 0, 0);
+  const tinted = (color) => { const c = canvas(); const x = c.getContext('2d'); x.drawImage(mask, -W * 0.015, -H * 0.01, W * 1.03, H * 1.02); x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, W, H); return c; };
   const layer = canvas().getContext('2d');
   const top = canvas();
   drawExplainer(top.getContext('2d'), previewScene(style), 2, {
-    W, H, mask: () => mask, layer: (k) => { layer.setTransform(1, 0, 0, 1, 0, 0); layer.globalCompositeOperation = 'source-over'; layer.clearRect(0, 0, W, H); layer.scale(k, k); return layer; },
+    W, H, mask: (_, { grow = 0, color } = {}) => (grow ? tinted(color) : mask), frame: () => whole, layer: (k) => { layer.setTransform(1, 0, 0, 1, 0, 0); layer.globalCompositeOperation = 'source-over'; layer.clearRect(0, 0, W, H); layer.scale(k, k); return layer; },
   });
   ctx.drawImage(top, 0, 0);
 }
@@ -207,9 +188,9 @@ function MotionStyleThumb({ style, selected, onClick, label }) {
     const H = 192;
     c.width = W;
     c.height = H;
-    if (isPerformance(style) || style === 'design' || style === 'podcast') {
+    if (isPerformance(style) || style === 'podcast') {
       const ctx = c.getContext('2d');
-      if (style === 'design') drawDesignThumb(ctx, W, H); else if (style === 'podcast') drawPodcastThumb(ctx, W, H); else drawPerformanceThumb(ctx, W, H, style);
+      if (style === 'podcast') drawPodcastThumb(ctx, W, H); else drawPerformanceThumb(ctx, W, H, style);
       _thumbCache.set(key, ctx.getImageData(0, 0, W, H));
       return;
     }

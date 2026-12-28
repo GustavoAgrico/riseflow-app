@@ -560,7 +560,7 @@ export function CaptionWords({ words, wi = 0, look, options, fontPx, keyId = 0, 
     return <span key={`${keyId}-${wi}-${look.animKind}`} style={{ ...style, ...(px !== fontPx ? look.textStyle(px) : null), whiteSpace: 'nowrap', textAlign: 'center', ...(em ? { color: em.color || style.color } : null) }}>{up(w.word)}</span>;
   }
 
-  if (T.premium) return <PremiumWords words={words} wi={still ? words.length - 1 : wi} look={look} options={options} fontPx={fontPx} still={still} />;
+  if (T.premium) return <PremiumWords words={words} wi={still ? words.length - 1 : wi} look={look} options={options} fontPx={fontPx} still={still} frameW={frameW} />;
 
   const kw = T.highlightKeyword ? pickKeyword(words) : -1;
   // Reel editado: a palavra-chave em outra fonte (serifa itálica) e cor própria (dourada quando a cor
@@ -652,7 +652,7 @@ function tintHex(hex, t) {
  * Premium (prévia): mesmo bloco de até 4 palavras do render; as já faladas aparecem, a
  * da vez entra (desfoque + esticada nas grandes) e as próximas ficam reservadas.
  */
-function PremiumWords({ words, wi, look, options, fontPx, still }) {
+function PremiumWords({ words, wi, look, options, fontPx, still, frameW = 0 }) {
   const T = look.T;
   const chunks = premiumChunks(words, 0);
   let off = 0;
@@ -684,10 +684,13 @@ function PremiumWords({ words, wi, look, options, fontPx, still }) {
   };
   const top = ch.words.slice(0, ch.big);
   const bottom = ch.words.slice(ch.big);
+  // a linha grande cabe sempre na tela (igual ao render)
+  const wide = bottom.reduce((a, wd, q) => a + (textEm(wd.word, ch.glow && kwFaceP ? kwFaceP.family : look.fontFamily, 400) + (q ? 0.26 : 0)) * fontPx * (ch.glow ? (wd.emBig ? 1.3 : 1) : 0.78), 0);
+  const fit = frameW && !still ? Math.min(1, (frameW * 0.88) / Math.max(1, wide)) : 1;
   return (
     <span key={ch.words[0].start} style={{ display: 'inline-block', textAlign: 'center', maxWidth: '92%', lineHeight: 1.02, fontSize: fontPx, fontWeight: 800, letterSpacing: 0 }}>
       {top.length > 0 && <span style={{ display: 'block' }}>{top.map((wd, j) => <React.Fragment key={j}>{j > 0 ? ' ' : ''}{span(wd, j)}</React.Fragment>)}</span>}
-      <span style={{ display: 'block' }}>{bottom.map((wd, j) => <React.Fragment key={j}>{j > 0 ? ' ' : ''}{span(wd, ch.big + j)}</React.Fragment>)}</span>
+      <span style={{ display: 'block', whiteSpace: 'nowrap', fontSize: `${fit}em` }}>{bottom.map((wd, j) => <React.Fragment key={j}>{j > 0 ? ' ' : ''}{span(wd, ch.big + j)}</React.Fragment>)}</span>
     </span>
   );
 }
