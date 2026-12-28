@@ -423,6 +423,8 @@ export function uploadMedia(file, onProgress) {
   });
 }
 
+/** Onde está, no tempo da camada, o que foi clicado no vídeo: { t, x, y, size, start, end } → { track, found }. */
+export const trackObject = (jobId, body) => jsonCall(`/jobs/${jobId}/track`, 'POST', body);
 /** Foto pequena + mapa de profundidade, para a prévia da câmera andando. `from`: { url } ou { mediaId }. */
 export const brollPhoto = (from) => jsonCall('/broll/photo', 'POST', from);
 /** Rostos de uma imagem do B-roll (miniatura da web ou mídia própria), para o enquadramento

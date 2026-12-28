@@ -2638,6 +2638,24 @@ jobsRouter.get('/jobs/:id/subject', async (req, res) => {
   }
 });
 
+// POST /api/jobs/:id/track { t, x, y, size, start, end } → { track: [{ t, x, y, k, ok }], found }: segue o que a
+// pessoa clicou no vídeo de origem (x, y: 0–1), para uma camada acompanhar (pipeline/trackObject.js).
+jobsRouter.post('/jobs/:id/track', requireAuth, requireVerified, async (req, res) => {
+  const job = queue.get(String(req.params.id));
+  if (!job || (job.ownerId && job.ownerId !== req.user.id)) return res.status(404).json({ error: 'vídeo não encontrado' });
+  if (!job.inputPath || !fs.existsSync(job.inputPath)) return res.status(410).json({ error: 'o vídeo de origem expirou; reenvie' });
+  const b = req.body || {};
+  const start = clampNum(b.start, 0, 12 * 3600, 0);
+  const end = clampNum(b.end, 0, 12 * 3600, start + 3);
+  if (!(end > start)) return res.status(400).json({ error: 'camada sem duração' });
+  try {
+    const { trackObject } = await import('../pipeline/trackObject.js');
+    res.json(await trackObject(job.inputPath, { t: clampNum(b.t, 0, 12 * 3600, start), x: clampNum(b.x, 0, 1, 0.5), y: clampNum(b.y, 0, 1, 0.5), size: clampNum(b.size, 0.06, 0.5, 0.16), start, end }));
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || 'não deu para seguir' });
+  }
+});
+
 jobsRouter.get('/jobs/:id/source', (req, res) => {
   const job = queue.get(req.params.id);
   if (!job) return res.status(404).json({ error: 'job não encontrado' });

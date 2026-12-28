@@ -7,7 +7,7 @@ import BrollOwnSources from './BrollOwnSources.jsx';
 import Processing from './Processing.jsx';
 import { pickExportTarget, setPendingExport } from '../exportTarget.js';
 import { parseYoutubeUrl } from '../../../shared/youtubeUrl.js';
-import { sourceUrl, brollScenes, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, speakersApi, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl, voiceStudioApi, generateVoiceApi, processMediaApi, musicBeatsApi } from '../api.js';
+import { sourceUrl, trackObject, brollScenes, editSourceUrl, editSourceStatus, coverUrl, colorFrameUrl, colorScopeUrl, filmstripUrl, getPeaks, uploadMedia, addProjectMedia, sfxUrl, sfxOnlineUrl, searchSfxOnline, mediaFileUrl, mediaPreviewUrl, elementUrl, mediaStatus, relinkMedia, sourceStatus, relinkSource, saveProject, loadProject, fetchBrollPlan, previewVoice, searchBroll, preciseCuts, getMediaLibrary, removeLibraryMedia, getJob, subscribeJob, createSequence, transcribeRange, cleanSpeechApi, listTemplatesApi, saveTemplateApi, getMotionLibraryApi, saveMotionLibraryApi, deleteTemplateApi, defaultTemplateApi, brollFaces, getSubject, speakersApi, motionAuto, exportInterchange, generateSoundtrack, searchFreeMusicApi, useFreeMusicApi, realSfxApi, realSfxAudioUrl, voiceStudioApi, generateVoiceApi, processMediaApi, musicBeatsApi } from '../api.js';
 import { MASK_SHAPES, cleanMask, maskGrid, cleanSpeed, SPEED_PRESETS } from '../../../shared/layerMask.js';
 import { reuseData, fitReuse, REUSE_KEYS } from '../../../shared/projectReuse.js';
 import CostLine, { openPlans } from './CostLine.jsx';
@@ -59,6 +59,7 @@ import { CAPTION_FONT_LIST, CAPTION_COLOR_LIST, fontById, fontStyles } from '../
 import { faceFocus, brollRegionAspect } from '../../../shared/brollFocus.js';
 import { PHOTO_MOVES, planMoves } from '../../../shared/photoMove.js';
 import BrollPhoto from './BrollPhoto.jsx';
+import { followKeys, frameToVideo, videoToFrame } from '../../../shared/objectTrack.js';
 import { splitPersonCrop, splitFaceInWindow, fullFaceCrop } from '../../../shared/splitFrame.js';
 import { layoutCaption } from '../../../shared/captionKeyword.js';
 import { captionCues, toSrt, toVtt, toTxt, skipMapper } from '../../../shared/captionExport.js';
@@ -4525,6 +4526,72 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       </div>
     );
   };
+  // ── Seguir um objeto: a pessoa clica no vídeo e a camada selecionada acompanha (vira quadros-chave de posição) ──
+  const [follow, setFollow] = useState(null); // { pick: true } esperando o clique · { busy } · { note } · { err }
+  const [followSize, setFollowSize] = useState(0.16);
+  const followLayer = () => {
+    if (selKind === 'media' && selMediaItem && selMediaItem.kind !== 'audio') return { kind: 'media', it: selMediaItem, start: Number(selMediaItem.start), end: Number(selMediaItem.start) + Number(selMediaItem.duration) };
+    if (selKind === 'text' && selTextItem) return { kind: 'text', it: selTextItem, start: Number(selTextItem.start), end: Number(selTextItem.end) };
+    return null;
+  };
+  function followStart() {
+    const L = followLayer();
+    if (!L) return;
+    if (cur < L.start || cur >= L.end) seek(L.start + 0.1);
+    setFollow({ pick: true });
+  }
+  async function followPick(px, py) {
+    const L = followLayer();
+    const geo = videoGeo();
+    if (!L) return setFollow(null);
+    if (!geo) return setFollow({ err: 'Aqui o vídeo está dividido ou coberto pelo B-roll. Leve a agulha para um ponto da camada em que o vídeo aparece inteiro.' });
+    const t = Math.max(L.start, Math.min(L.end - 0.05, cur));
+    const ar = fmtAr;
+    const at = (s) => [geo, keyAt(transformKeys, s), motionAt(fx.videoMotion, fx.motionIntensity, s, dur, liveRef.current.windows), ar];
+    const src = frameToVideo({ x: px, y: py }, ...at(t));
+    if (src.x < 0 || src.x > 1 || src.y < 0 || src.y > 1) return setFollow({ err: 'Clique dentro da imagem do vídeo.' });
+    setFollow({ busy: true });
+    try {
+      const r = await trackObject(sourceId, { t, x: src.x, y: src.y, size: followSize, start: Math.max(0, L.start), end: Math.min(dur, L.end) });
+      const now = L.kind === 'text' ? textLayerAt(L.it, t) : layerAt(L.it, t);
+      const from = L.kind === 'text' ? [Number(now.x ?? 0.5), Number(now.y ?? 0.5)] : [Number(now.cx ?? 0.5), Number(now.cy ?? 0.5)];
+      const pts = r.track.map((p) => ({ t: p.t - L.start, ...videoToFrame(p, ...at(p.t)) })).filter((p) => p.t >= -0.001);
+      const pos = followKeys(pts, { at: t - L.start, from, max: L.kind === 'text' ? 150 : 30 });
+      const put = (it) => ({ ...it, kf: { ...(it.kf || {}), pos }, ...(L.kind === 'media' && it.mode !== 'pip' ? { mode: 'pip', scale: 1, cx: it.cx ?? 0.5, cy: it.cy ?? 0.5 } : {}) });
+      if (L.kind === 'text') setTextLayers((l) => l.map((x) => (x.key === L.it.key ? put(x) : x)));
+      else setMedia((l) => l.map((x) => (x.key === L.it.key ? put(x) : x)));
+      const auto = aspectSel !== 'original' && reframeMode === 'auto' && framingMode !== 'manual';
+      setFollow({ note: `${r.found >= 0.9 ? 'Pronto: a camada acompanha o que você clicou. Toque o trecho para conferir.' : r.found >= 0.5 ? `Acompanha em ${Math.round(r.found * 100)}% do tempo; onde o objeto some, ela fica parada.` : 'O objeto some em boa parte do trecho. Tente clicar em algo com mais contorno, como o rosto.'}${auto ? ' No enquadramento automático o quadro anda sozinho no vídeo final: para a posição ficar exata, use “Posição que eu escolher”.' : ''}` });
+    } catch (e) { setFollow({ err: e.message || 'não deu para seguir' }); }
+    return undefined;
+  }
+  const followOverlay = (box) => follow?.pick && box && (
+    <div data-follow-pick role="button" aria-label="Clique no que a camada deve seguir" onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); followPick((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }}
+      style={{ position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h, zIndex: 60, cursor: 'crosshair', background: 'rgba(0,0,0,0.18)', boxShadow: `inset 0 0 0 2px ${C.orange}` }}>
+      <span style={{ position: 'absolute', left: '50%', top: 10, transform: 'translateX(-50%)', maxWidth: '92%', textAlign: 'center', fontSize: 12, fontWeight: 700, color: '#fff', background: 'rgba(0,0,0,0.75)', borderRadius: 8, padding: '5px 10px' }}>Clique no que a camada deve seguir</span>
+    </div>
+  );
+  const followCard = () => {
+    const L = followLayer();
+    if (!L) return null;
+    const has = L.it.kf?.pos?.length > 1;
+    return (
+      <div data-follow style={{ border: `1px solid ${follow?.pick ? C.orange : C.border}`, borderRadius: 10, padding: 10, display: 'grid', gap: 8, marginBottom: 10 }}>
+        <div style={{ fontSize: 12.5, fontWeight: 700 }}>Seguir um objeto do vídeo</div>
+        <div style={{ fontSize: 11, color: C.muted, lineHeight: 1.4 }}>Ponha a camada onde quer e clique no rosto, na mão ou em um objeto: ela acompanha, guardando a distância.</div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button data-follow-go disabled={follow?.busy || !sourceId} onClick={() => (follow?.pick ? setFollow(null) : followStart())} style={{ ...framingTab(!!follow?.pick), flex: '1 1 auto' }}>{follow?.busy ? 'Seguindo…' : follow?.pick ? 'Cancelar' : has ? 'Escolher outro objeto' : 'Escolher no vídeo'}</button>
+          {has && <button onClick={() => { const { pos, ...kf } = L.it.kf; const v = Object.keys(kf).length ? kf : undefined; const now = L.kind === 'text' ? textLayerAt(L.it, cur) : layerAt(L.it, cur); if (L.kind === 'text') setTextLayers((l) => l.map((x) => (x.key === L.it.key ? { ...x, x: now.x, y: now.y, kf: v } : x))); else setMedia((l) => l.map((x) => (x.key === L.it.key ? { ...x, cx: now.cx, cy: now.cy, kf: v } : x))); setFollow(null); }} style={{ ...framingTab(false) }}>Parar de seguir</button>}
+        </div>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 11.5, color: C.muted }}>Tamanho do objeto
+          {[[0.1, 'Pequeno'], [0.16, 'Médio'], [0.28, 'Grande']].map(([v, label]) => <button key={v} onClick={() => setFollowSize(v)} style={{ ...framingTab(followSize === v), padding: '3px 8px', fontSize: 11 }}>{label}</button>)}
+        </div>
+        {follow?.note && <div data-follow-note style={{ fontSize: 11.5, color: C.green, lineHeight: 1.4 }}>{follow.note}</div>}
+        {follow?.err && <div data-follow-err style={{ fontSize: 11.5, color: C.red, lineHeight: 1.4 }}>{follow.err}</div>}
+      </div>
+    );
+  };
+  useEffect(() => { setFollow(null); }, [selText, selMedia, selKind]);
   const propTarget = selKind === 'media' && selMediaItem ? 'media' : selKind === 'text' && selTextItem ? 'text' : 'main';
   // ── Janela Exportar (como o Export do Premiere): formato, qualidade, legenda e o resumo da
   // saída antes de gerar. Abre pelo botão Exportar, Ctrl+M ou o menu do app.
@@ -5609,6 +5676,18 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   // Tela dividida: a pessoa preenche a metade, enquadrada no rosto (como o render)
   const splitContain = previewMode === 'split' && !podSplit;
   if (!splitContain) splitPivotRef.current = null;
+  /** Onde o vídeo inteiro cai no quadro final (fração do quadro), como a prévia desenha: para seguir um objeto. */
+  const videoGeo = () => {
+    if (aspectSel === 'original' && framingMode !== 'manual') return { x: 0, y: 0, w: 1, h: 1 };
+    const sd = vdim || (vbox?.vw ? { w: vbox.vw, h: vbox.vh } : null);
+    if (!sd || !pbox?.w || !pbox?.h || previewMode !== 'video' || podSplit) return null;
+    if (fitMode || fitNow) {
+      const k = Math.min(pbox.w / sd.w, pbox.h / sd.h);
+      return { x: (1 - (sd.w * k) / pbox.w) / 2, y: (1 - (sd.h * k) / pbox.h) / 2, w: (sd.w * k) / pbox.w, h: (sd.h * k) / pbox.h };
+    }
+    const g = personCropStyle;
+    return { x: g.left / pbox.w, y: g.top / pbox.h, w: g.width / pbox.w, h: g.height / pbox.h };
+  };
   const personCropStyle = (() => {
     if (fitNow && !fitMode && aspectSel !== 'original') return { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', background: '#000', filter: videoFilterFx };
     if (fitMode) return { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', filter: videoFilterFx };
@@ -5757,6 +5836,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }}
         selTexts={selTexts} onTextShift={toggleMultiText} onPickText={pickText} pathOps={pathOps} onMarquee={marqueeTexts} selKind={selKind}
         selMedias={selMedias} onMediaShift={(k) => toggleMulti('media', k)} onGroupStart={groupStart} onGroupEnd={() => { groupSnapRef.current = null; }} preview={stagePreview} />}
+      {followOverlay(cbox)}
     </div>
   );
 
@@ -10204,6 +10284,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                   onMedia={(key, patch) => { patchLayer(key, patch); setSelMedia(key); setSelKind('media'); }} onText={(key, patch) => { updateText(key, patch); setSelText(key); setSelKind('text'); }}
         selTexts={selTexts} onTextShift={toggleMultiText} onPickText={pickText} pathOps={pathOps} onMarquee={marqueeTexts} selKind={selKind}
         selMedias={selMedias} onMediaShift={(k) => toggleMulti('media', k)} onGroupStart={groupStart} onGroupEnd={() => { groupSnapRef.current = null; }} preview={stagePreview} />}
+                {!showFormatPreview && followOverlay(vbox)}
                 {framingMode === 'manual' && (
                   <div
                     ref={framingBoxRef}
@@ -10386,6 +10467,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
               selecionado. Formato e qualidade ficam na janela de Exportar. */}
           {tab === 'enquadramento' && (
             <div style={{ display: 'grid', gap: 12, marginBottom: 12 }}>
+              {followCard()}
               {propsBlockFn()}
               <button onClick={() => setExportOpen(true)} style={{ ...framingTab(false), padding: '9px 12px', textAlign: 'left', fontSize: 12.5 }}>
                 Formato do vídeo ({aspectSel === 'original' ? 'Original' : aspectSel}) e qualidade de exportação: na janela <b>Exportar</b> →
@@ -10955,6 +11037,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
 
           {tab === 'texto' && textBlock}
           {tab === 'graficos' && <div style={{ display: 'grid', gap: 12 }}>{vslCard}{promptMotionCard}{autoMotionCard}{soundtrackCard}{textBehindCard}{graficosBlock}</div>}
+          {tab === 'propriedades' && followCard()}
           {tab === 'propriedades' && propsBlockFn()}
 
           {tab === 'cor' && (
