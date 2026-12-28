@@ -29,6 +29,7 @@ import { CommentDm } from './CommentDm'
 const T = { id: 't1', name: 'Reels clareamento', channel: 'instagram', keywords: ['QUERO'], match_mode: 'contains', media_id: null, dm_text: 'Oi {nome}! Link: https://x.co', public_reply: null, enabled: true, stats: { comments: 10, sent: 8, replied: 4, failed: 1, skipped: 1, replyRate: 50 } }
 const SUMMARY = {
   days: 30,
+  flowReady: true,
   channels: { instagram: { connected: true, pageName: 'Sorriso' }, facebook: { connected: false } },
   total: { comments: 10, sent: 8, replied: 4, failed: 1, skipped: 1, replyRate: 50 },
   triggers: [T],
@@ -65,8 +66,48 @@ describe('Comente e receba', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Escolher post' }))
     fireEvent.click(await screen.findByRole('button', { name: /Post do clareamento/ }))
     fireEvent.click(screen.getByRole('button', { name: /Salvar gatilho/ }))
+    expect(screen.getByRole('alert')).toHaveTextContent(/Coloque o link/)
+    expect(calls.find(c => c.method === 'POST')).toBeFalsy()
+    fireEvent.change(screen.getByLabelText('Link'), { target: { value: 'https://x.co/guia' } })
+    fireEvent.click(screen.getByRole('button', { name: /Salvar gatilho/ }))
     await waitFor(() => expect(calls.find(c => c.method === 'POST')).toBeTruthy())
-    expect(calls.find(c => c.method === 'POST').body).toMatchObject({ keywords: 'EU QUERO, cupom', channel: 'instagram', media_id: 'M1', media_caption: 'Post do clareamento', dm_text: 'Oi {nome}, seu cupom: X10', name: 'Comente EU QUERO' })
+    expect(calls.find(c => c.method === 'POST').body).toMatchObject({ keywords: 'EU QUERO, cupom', channel: 'instagram', media_id: 'M1', media_caption: 'Post do clareamento', dm_text: 'Oi {nome}, seu cupom: X10', name: 'Comente EU QUERO', flow: { open_button: 'Quero o link', link_url: 'https://x.co/guia', follow_on: false, ask_phone: false } })
+  })
+
+  it('modelo "Captar WhatsApp" mostra a conversa inteira e salva todos os passos', async () => {
+    renderPage()
+    fireEvent.click((await screen.findAllByRole('button', { name: /Novo gatilho/ }))[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Captar WhatsApp' }))
+    expect(screen.getByText('se ainda não segue o perfil:')).toBeInTheDocument()
+    expect(screen.getByText(/o WhatsApp entra na ficha do lead/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Link'), { target: { value: 'https://x.co' } })
+    fireEvent.click(screen.getByRole('button', { name: /Salvar gatilho/ }))
+    await waitFor(() => expect(calls.find(c => c.method === 'POST')).toBeTruthy())
+    expect(calls.find(c => c.method === 'POST').body.flow).toMatchObject({ follow_on: true, ask_phone: true, link_url: 'https://x.co', follow_button: 'Já estou seguindo' })
+  })
+
+  it('banco sem os passos: avisa o SQL e salva como mensagem simples', async () => {
+    routes['GET /comment-dm/summary'] = { ...SUMMARY, flowReady: false }
+    renderPage()
+    expect(await screen.findByText(/comment_dm_fluxo.sql/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Editar/ }))
+    expect(screen.queryByLabelText('Primeira mensagem com botão')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Salvar gatilho/ }))
+    await waitFor(() => expect(calls.find(c => c.method === 'PUT')).toBeTruthy())
+    expect(calls.find(c => c.method === 'PUT').body.flow).toBeUndefined()
+  })
+
+  it('avisa quando a Meta ainda bloqueia e envia para quem já comentou só com confirmação', async () => {
+    routes['GET /comment-dm/access'] = { state: 'blocked' }
+    renderPage()
+    expect(await screen.findByText(/O Direct ainda não chega para o público/)).toBeInTheDocument()
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    fireEvent.click(screen.getByRole('button', { name: /Enviar para quem já comentou/ }))
+    expect(calls.find(c => c.method === 'POST')).toBeFalsy()
+    ask.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: /Enviar para quem já comentou/ }))
+    await waitFor(() => expect(calls.find(c => c.method === 'POST')).toMatchObject({ url: '/comment-dm/triggers/t1/past' }))
+    ask.mockRestore()
   })
 
   it('liga/desliga o gatilho', async () => {

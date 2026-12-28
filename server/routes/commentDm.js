@@ -32,6 +32,16 @@ router.post('/triggers', run((req) => cdm.createTrigger(req.user.sub, req.body |
 router.put('/triggers/:id', run((req) => cdm.updateTrigger(req.user.sub, req.params.id, req.body || {})))
 router.delete('/triggers/:id', run((req) => cdm.deleteTrigger(req.user.sub, req.params.id)))
 
+// Dispara para quem comentou a palavra nos últimos 7 dias / tenta de novo os que falharam.
+router.post('/triggers/:id/past', run((req) => cdm.sendToPast(req.user.sub, req.params.id)))
+router.post('/retry-failed', run(async (req) => cdm.startRetry(req.user.sub)))
+
+// A Meta já deixa mandar Direct para qualquer pessoa? 'ok' | 'blocked' | 'unknown'
+router.get('/access', run(async (req) => {
+  const page = meta.pageOf(req.user.sub, 'instagram')
+  return { state: page ? await require('../metaSync').checkAccess({ ...page, channel: 'instagram' }) : 'unknown' }
+}))
+
 // Posts recentes do canal (para o gatilho de um post específico).
 router.get('/media', async (req, res) => {
   const channel = req.query.channel === 'facebook' ? 'facebook' : 'instagram'

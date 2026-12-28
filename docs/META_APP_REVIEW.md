@@ -134,7 +134,9 @@ para gerar o lead de teste no vídeo.
 **`instagram_manage_messages`**
 > Instagram Direct messages sent to the business arrive in the RiseFlow inbox and are answered by the
 > business's agents within the 24-hour window. We also send one private reply to a comment on the
-> business's own post when the comment contains the business's keyword.
+> business's own post when the comment contains the business's keyword. The reply has a button; only after
+> the person taps it do we send the requested content, checking whether they follow the business
+> (is_user_follow_business) when the business chose to offer it to followers only.
 
 **`instagram_manage_comments`**
 > We receive comments on the business's own Instagram posts (comments webhook) to detect the keyword
@@ -169,7 +171,7 @@ Regras que evitam reprovação:
 | 1:40 | No celular, mandar mensagem para a Página no Messenger → aparece no **Chat** → responder → resposta chega no celular | "Messenger message received and answered (pages_messaging)" |
 | 2:20 | Mesmo teste no Instagram Direct | "Instagram Direct received and answered (instagram_manage_messages)" |
 | 3:00 | **Comente e receba** → Novo gatilho → palavra QUERO → **Escolher post** (grade de posts) → Salvar | "Business creates a keyword trigger; recent posts listed (instagram_basic / pages_read_engagement)" |
-| 3:40 | No celular, comentar "QUERO" no post → o Direct chega na hora → a resposta pública aparece no comentário | "Comment detected (instagram_manage_comments) → one private reply sent" |
+| 3:40 | No celular, comentar "QUERO" no post → o Direct chega na hora com o botão → tocar no botão → confere se segue o perfil → recebe o link → a resposta pública aparece no comentário | "Comment detected (instagram_manage_comments) → one private reply sent" |
 | 4:20 | Repetir o comentário na Página do Facebook | "Page comment (feed) → private reply via Messenger (pages_messaging, pages_manage_engagement)" |
 | 4:50 | Voltar ao RiseFlow: funil "Comentários → Directs → Responderam" atualizado; conversa no Chat | "Results shown to the business" |
 

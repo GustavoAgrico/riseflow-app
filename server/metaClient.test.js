@@ -60,3 +60,17 @@ describe('assinatura da Página', () => {
     await expect(meta.subscribePage('p1', 't', async () => { throw new Error('sem pages_manage_metadata') })).rejects.toThrow(/pages_manage_metadata/)
   })
 })
+
+describe('toque num botão do "Comente e receba"', () => {
+  it('chega no Chat com o título do botão e não aciona a IA', async () => {
+    let ia = 0
+    meta.init({ socketIo: fakeIo, incomingHandler: async () => { ia += 1 } })
+    meta.registerPage({ pageId: 'pA', userId: 'A', channel: 'instagram', token: null, igId: 'igA' })
+    await meta.handleWebhookEvent({ object: 'instagram', entry: [{ id: 'igA', messaging: [{ sender: { id: '777' }, postback: { mid: 'm9', title: 'Quero o link', payload: 'cdm:e1' } }] }] })
+    expect(sent[0]).toMatchObject({ event: 'new_message', payload: { message: { text: 'Quero o link' } } })
+    expect(ia).toBe(0)
+    await meta.handleWebhookEvent(dm('instagram', 'igA', '777', 'oi'))
+    expect(ia).toBe(1)
+    meta.init({ socketIo: fakeIo, incomingHandler: null })
+  })
+})

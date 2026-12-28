@@ -53,6 +53,10 @@ async function getProducts(userId) {
 async function findClient(userId, phone) {
   const exact = await supabase.from('clients').select('id,name,phone,stage,tags').eq('user_id', userId).eq('phone', phone).limit(1)
   if (exact.data?.[0]) return exact.data[0]
+  if (/^(ig|fb)\d+$/.test(phone)) {
+    const moved = await supabase.from('clients').select('id,name,phone,stage,tags').eq('user_id', userId).eq('source_meta->>chat_id', phone).limit(1)
+    return moved.data?.[0] || null
+  }
   const tail = digits(phone).slice(-10)
   if (tail.length < 8) return null
   const like = await supabase.from('clients').select('id,name,phone,stage,tags').eq('user_id', userId).like('phone', `%${tail.slice(-8)}`).limit(5)

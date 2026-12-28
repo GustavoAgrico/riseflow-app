@@ -6,7 +6,8 @@ const { supabase, isConfigured } = require('./supabaseClient')
 
 const nowIso = () => new Date().toISOString()
 
-async function saveIncomingMessage({ userId, phone, name, text, channel = 'chat', mediaUrl = null, type = 'text' }) {
+// quiet: só grava no Chat (o "Comente e receba" já respondeu; os agentes não respondem por cima).
+async function saveIncomingMessage({ userId, phone, name, text, channel = 'chat', mediaUrl = null, type = 'text', quiet = false }) {
   if (!isConfigured || !userId || (!text && !mediaUrl)) return
   const mediaType = mediaUrl && ['image', 'audio', 'video', 'document'].includes(type) ? type : 'text'
   const preview = text || (mediaType === 'image' ? '📷 Imagem' : mediaType === 'audio' ? '🎵 Áudio' : mediaType === 'video' ? '🎬 Vídeo' : mediaType === 'document' ? '📄 Documento' : '')
@@ -39,6 +40,7 @@ async function saveIncomingMessage({ userId, phone, name, text, channel = 'chat'
   } catch (e) {
     console.warn(`[${channel}] não espelhou msg recebida:`, e?.message ?? e)
   }
+  if (quiet) return
   // Distribuição por habilidade: conversa sem responsável vai para a fila/pessoa certa (se a conta ligou).
   if (conversationId) require('./team/routing').onInbound({ userId, conversationId, phone, name, text: text || preview })
   // Prospecção (abordagem com aprovação): o lead respondeu → marca, cancela follow-up, leva ao CRM e avisa.

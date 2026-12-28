@@ -10,7 +10,8 @@ function fakeDb(tables) {
   const from = (name) => {
     const rows = (tables[name] = tables[name] || [])
     const q = { filters: [], op: 'select', payload: null, opts: {} }
-    const match = (r) => q.filters.every(([k, v, kind]) => (kind === 'gte' ? String(r[k] || '') >= v : kind === 'is' ? (r[k] ?? null) === v : r[k] === v))
+    const get = (r, k) => (k.includes('->>') ? r[k.split('->>')[0]]?.[k.split('->>')[1]] : r[k])
+    const match = (r) => q.filters.every(([k, v, kind]) => (kind === 'gte' ? String(r[k] || '') >= v : kind === 'is' ? (r[k] ?? null) === v : kind === 'in' ? v.includes(r[k]) : get(r, k) === v))
     const run = () => {
       if (q.op === 'insert') {
         const row = { id: `id${++seq}`, created_at: new Date().toISOString(), ...q.payload }
@@ -21,8 +22,8 @@ function fakeDb(tables) {
         return { data: row, error: null }
       }
       if (q.op === 'upsert') { const row = { id: `conv${++seq}`, ...q.payload }; rows.push(row); return { data: row, error: null } }
-      if (q.op === 'update') { rows.filter(match).forEach(r => Object.assign(r, q.payload)); return { data: null, error: null } }
-      const found = rows.filter(match)
+      if (q.op === 'update') { const hit = rows.filter(match); hit.forEach(r => Object.assign(r, q.payload)); return { data: hit.map(r => ({ ...r })), error: null } }
+      const found = rows.filter(match).map(r => ({ ...r }))
       if (q.opts.head) return { count: found.length, data: null, error: null }
       return { data: q.limit ? found.slice(0, q.limit) : found, error: null }
     }
@@ -34,10 +35,11 @@ function fakeDb(tables) {
       eq: (k, v) => { q.filters.push([k, v, 'eq']); return api },
       gte: (k, v) => { q.filters.push([k, v, 'gte']); return api },
       is: (k, v) => { q.filters.push([k, v, 'is']); return api },
+      in: (k, v) => { q.filters.push([k, v, 'in']); return api },
       order: () => api,
       limit: (n) => { q.limit = n; return api },
       single: () => Promise.resolve(run()),
-      maybeSingle: () => Promise.resolve(run()),
+      maybeSingle: () => { const r = run(); return Promise.resolve({ ...r, data: Array.isArray(r.data) ? r.data[0] || null : r.data }) },
       then: (ok, ko) => Promise.resolve(run()).then(ok, ko),
     }
     return api
@@ -126,6 +128,164 @@ describe('comentário → Direct', () => {
   })
   it('resposta ao Direct conta como conversa iniciada', () => {
     const s = cdm.statsOf([{ status: 'sent', replied_at: 'x' }, { status: 'sent' }, { status: 'failed' }, { status: 'skipped' }])
-    expect(s).toEqual({ comments: 4, sent: 2, replied: 1, failed: 1, skipped: 1, replyRate: 50 })
+    expect(s).toEqual({ comments: 4, sent: 2, replied: 1, delivered: 0, phones: 0, failed: 1, skipped: 1, replyRate: 50 })
+  })
+})
+
+// ── Fluxo com botões: comentário → botão → segue? → link → WhatsApp ───────────
+describe('fluxo com botões', () => {
+  const FLOW = { open_button: 'Quero o link', follow_on: true, follow_text: 'Só para seguidores', follow_button: 'Já sigo', final_text: 'Aqui está, {nome}!', link_url: 'https://x.co/guia', link_label: 'Abrir guia', ask_phone: true, ask_text: 'Me manda seu WhatsApp?' }
+  let follows
+  beforeEach(() => {
+    follows = true
+    tables.clients = []
+    Object.assign(tables.comment_dm_triggers[0], { name: 'Guia', flow: { ...FLOW }, public_reply: null })
+    http.get = async () => { if (follows === 'erro') throw { response: { data: { error: { code: 200, message: 'User consent is required' } } } }; return { data: { is_user_follow_business: follows } } }
+  })
+  const reply = (over = {}) => cdm.onReply({ page: PAGE, phone: 'ig9001', text: 'Quero o link', http, db: fakeDb(tables), configured: true, ...over })
+  const tap = () => reply({ payload: `cdm:${tables.comment_dm_events[0].id}` })
+  const ev = () => tables.comment_dm_events[0]
+  const texts = () => posts.map(p => p.body?.message?.attachment?.payload?.text || p.body?.message?.text)
+  const age = (ms) => { ev().updated_at = new Date(Date.now() - ms).toISOString() }
+
+  it('a primeira mensagem vai com botão e o comentário vira lead no CRM', async () => {
+    await handle(igChange('c1', 'QUERO'))
+    expect(posts[0].body).toMatchObject({ recipient: { comment_id: 'c1' }, message: { attachment: { type: 'template', payload: { template_type: 'button', buttons: [{ type: 'postback', title: 'Quero o link', payload: `cdm:${ev().id}` }] } } } })
+    expect(ev()).toMatchObject({ status: 'sent', step: 'opened', delivered_at: null, client_id: tables.clients[0].id })
+    expect(tables.clients[0]).toMatchObject({ name: 'ana.souza', phone: 'ig9001', source: 'comment_dm', stage: 'lead', tags: ['comente e receba', 'Guia'], source_meta: { via: 'comente_receba' } })
+  })
+  it('quem já segue recebe o link direto e depois o pedido do WhatsApp', async () => {
+    await handle(igChange('c1', 'QUERO'))
+    const r = await tap(); await r.after()
+    expect(r.handled).toBe(true)
+    expect(posts[1].body).toMatchObject({ recipient: { id: '9001' }, message: { attachment: { payload: { text: 'Aqui está, Ana!', buttons: [{ type: 'web_url', url: 'https://x.co/guia', title: 'Abrir guia' }] } } } })
+    expect(texts()[2]).toBe('Me manda seu WhatsApp?')
+    expect(ev()).toMatchObject({ step: 'phone', follows: true })
+    expect(ev().delivered_at).toBeTruthy()
+    expect(tables.messages.map(m => m.content)).toContain('Aqui está, Ana!\n🔗 Abrir guia: https://x.co/guia')
+  })
+  it('quem não segue é convidado a seguir; só recebe depois que seguir', async () => {
+    follows = false
+    await handle(igChange('c1', 'QUERO'))
+    await tap()
+    expect(texts()[1]).toBe('Só para seguidores')
+    expect(ev()).toMatchObject({ step: 'follow', follows: false })
+    await tap()
+    expect(texts()[2]).toMatch(/Ainda não apareceu/)
+    expect(ev().delivered_at).toBeFalsy()
+    follows = true
+    await tap()
+    expect(texts()[3]).toBe('Aqui está, Ana!')
+  })
+  it('se a Meta não informa se segue, pergunta uma vez e confia no toque', async () => {
+    follows = 'erro'
+    await handle(igChange('c1', 'QUERO'))
+    await tap()
+    expect(texts()[1]).toBe('Só para seguidores')
+    await tap()
+    expect(texts()[2]).toBe('Aqui está, Ana!')
+  })
+  it('toque duplo não manda duas vezes; tocar de novo mais tarde reenvia só o link', async () => {
+    await handle(igChange('c1', 'QUERO'))
+    await Promise.all([tap(), tap()])
+    expect(posts).toHaveLength(3)
+    await tap()
+    expect(posts).toHaveLength(3)
+    age(120_000)
+    await tap()
+    expect(posts).toHaveLength(4)
+    expect(texts()[3]).toBe('Aqui está, Ana!')
+  })
+  it('"sim" escrito vale como toque; pergunta segue para a IA', async () => {
+    await handle(igChange('c1', 'QUERO'))
+    expect(await reply({ text: 'quanto custa?' })).toEqual({ handled: false })
+    expect(posts).toHaveLength(1)
+    expect((await reply({ text: 'Sim!' })).handled).toBe(true)
+    expect(texts()[1]).toBe('Aqui está, Ana!')
+  })
+  it('guarda o WhatsApp respondido na ficha do lead', async () => {
+    await handle(igChange('c1', 'QUERO'))
+    await tap()
+    expect(await reply({ text: 'qual o preço?' })).toEqual({ handled: false })
+    expect((await reply({ text: 'é (43) 99999-1234' })).handled).toBe(true)
+    expect(ev()).toMatchObject({ step: 'delivered', lead_phone: '5543999991234' })
+    expect(tables.clients[0]).toMatchObject({ phone: '5543999991234', source_meta: { chat_id: 'ig9001', whatsapp: '5543999991234' } })
+  })
+  it('toque de outra pessoa ou de outra conta não avança o fluxo', async () => {
+    await handle(igChange('c1', 'QUERO'))
+    expect((await reply({ phone: 'ig555', payload: `cdm:${ev().id}` })).handled).toBe(false)
+    expect((await reply({ page: { ...PAGE, userId: 'u2' }, payload: `cdm:${ev().id}` })).handled).toBe(false)
+    expect(posts).toHaveLength(1)
+  })
+  it('falha ao entregar volta ao passo anterior, e um novo toque funciona', async () => {
+    await handle(igChange('c1', 'QUERO'))
+    const ok = http.post
+    http.post = async () => { throw { response: { data: { error: { code: 2, message: 'instável' } } } } }
+    await tap()
+    expect(ev()).toMatchObject({ step: 'opened', error: 'instável' })
+    http.post = ok
+    await tap()
+    expect(ev().step).toBe('phone')
+  })
+  it('botão recusado pela Meta: manda a mesma mensagem em texto', async () => {
+    const ok = http.post
+    http.post = async (url, body, cfg) => { if (body?.message?.attachment) throw { response: { data: { error: { code: 100, message: 'Invalid parameter' } } } }; return ok(url, body, cfg) }
+    expect((await handle(igChange('c1', 'QUERO'))).status).toBe('sent')
+    expect(posts[0].body.message.text).toMatch(/Responda "Quero o link"/)
+  })
+  it('app sem aprovação: guarda o lead, explica e responde no comentário', async () => {
+    tables.comment_dm_triggers[0].flow.fallback_reply = 'Me chama no Direct, {usuario}!'
+    http.post = async (url, body, cfg) => { posts.push({ url, body, params: cfg?.params }); if (url.endsWith('/me/messages')) throw { response: { data: { error: { code: 200, error_subcode: 2534048, message: 'App does not have Advanced Access' } } } }; return { data: {} } }
+    const r = await handle(igChange('c1', 'QUERO'))
+    expect(r).toMatchObject({ status: 'failed', error: cdm.NO_ACCESS_ERR })
+    expect(posts).toHaveLength(2)
+    expect(posts[1]).toMatchObject({ url: expect.stringMatching(/c1\/replies$/), params: { message: 'Me chama no Direct, @ana.souza!' } })
+    expect(tables.clients[0]).toMatchObject({ phone: 'ig777', source: 'comment_dm' })
+    // Depois da aprovação: tenta de novo sem repetir a resposta pública nem duplicar o lead.
+    http.post = async (url, body, cfg) => { posts.push({ url, body, params: cfg?.params }); return { data: { recipient_id: '777' } } }
+    expect(await cdm.retryFailed({ page: PAGE, http, db: fakeDb(tables), pause: 0 })).toEqual({ matched: 1, sent: 1, failed: 0 })
+    expect(posts).toHaveLength(3)
+    expect(ev()).toMatchObject({ status: 'sent', step: 'opened', contact_phone: 'ig777' })
+    expect(tables.clients).toHaveLength(1)
+  })
+  it('valida os passos', () => {
+    const base = { keywords: 'quero', dm_text: 'oi' }
+    expect(() => cdm.cleanTrigger({ ...base, flow: { follow_on: true, link_url: 'x.co' } })).toThrow(/precisa ter um botão/)
+    expect(() => cdm.cleanTrigger({ ...base, flow: { open_button: 'Quero' } })).toThrow(/depois de tocar/)
+    expect(() => cdm.cleanTrigger({ ...base, flow: { open_button: 'Quero', link_url: 'javascript:alert(1)' } })).toThrow(/link/)
+    expect(cdm.cleanTrigger({ ...base, flow: { open_button: 'Quero', link_url: 'x.co/a' } }).flow.link_url).toBe('https://x.co/a')
+  })
+  it('reconhece o telefone no meio da frase', () => {
+    expect(cdm.findPhone('meu zap é 43 9 9999 1234 obg')).toBe('5543999991234')
+    expect(cdm.findPhone('+55 (11) 98888-7777')).toBe('5511988887777')
+    expect(cdm.findPhone('pedido 123456')).toBeNull()
+  })
+})
+
+describe('leitura dos comentários (sem webhook)', () => {
+  const ago = (min) => new Date(Date.now() - min * 60_000).toISOString()
+  const c = (id, text, min, from = { id: `p${id}`, username: `pessoa${id}` }) => ({ id, text, timestamp: ago(min), from })
+  let list
+  beforeEach(() => {
+    tables.clients = []
+    Object.assign(tables.comment_dm_triggers[0], { flow: {}, public_reply: null, updated_at: ago(60) })
+    list = [c('1', 'quero', 10), c('2', 'quero', 120), c('3', 'lindo', 5), c('4', 'quero', 5, { id: 'IG1', username: 'eu' }), c('5', 'quero', 8 * 24 * 60)]
+    http.get = async () => ({ data: { data: [{ id: 'M1', comments: { data: list } }] } })
+  })
+  const scan = (over = {}) => cdm.scan({ page: PAGE, triggers: tables.comment_dm_triggers, http, db: fakeDb(tables), pause: 0, ...over })
+
+  it('só dispara para comentários feitos depois que o gatilho foi ligado', async () => {
+    expect(await scan()).toEqual({ matched: 1, sent: 1, failed: 0 })
+    expect(posts.map(p => p.body.recipient.comment_id)).toEqual(['1'])
+    expect(await scan()).toEqual({ matched: 0, sent: 0, failed: 0 }) // já registrado
+  })
+  it('"enviar para quem já comentou" inclui os antigos, até o prazo de 7 dias', async () => {
+    expect(await scan({ since: 0 })).toEqual({ matched: 2, sent: 2, failed: 0 })
+    expect(posts.map(p => p.body.recipient.comment_id)).toEqual(['2', '1'])
+  })
+  it('gatilho desligado não lê nada', async () => {
+    tables.comment_dm_triggers[0].enabled = false
+    http.get = async () => { throw new Error('não devia ler') }
+    expect(await scan()).toEqual({ matched: 0, sent: 0, failed: 0 })
   })
 })

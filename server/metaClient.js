@@ -226,7 +226,9 @@ async function handleWebhookEvent(body) {
       }
     }
     for (const ev of entry.messaging || []) {
-      const msg = ev.message
+      // Toque num botão do "Comente e receba" chega como postback, com o título do botão.
+      const tap = /^cdm:/.test(ev.postback?.payload || '') ? ev.postback : null
+      const msg = tap ? { mid: tap.mid, text: tap.title || 'Toque no botão' } : ev.message
       if (!msg || msg.is_echo) continue // ecos são as nossas próprias mensagens
       const text = msg.text ?? (msg.attachments?.length ? '📎 Anexo' : '')
       if (!text) continue
@@ -257,6 +259,12 @@ async function handleWebhookEvent(body) {
         } catch { /* sem permissão de perfil — segue com o id */ }
       }
 
+      // Resposta de um gatilho "Comente e receba": ele manda o próximo passo e a IA não entra.
+      const step = await commentDm.onReply({ page, phone, text, payload: tap?.payload || null })
+        .catch((e) => { console.error('[comente-receba]', e?.message ?? e); return null })
+      const handled = !!step?.handled || !!tap
+      if (step?.name && pushName === phone) pushName = step.name
+
       console.log(`[meta] ← ${phone} (${pushName}): ${text.slice(0, 50)}`)
 
       // 1) Tempo real para o Chat — só para a conta dona da página.
@@ -267,7 +275,9 @@ async function handleWebhookEvent(body) {
       })
 
       // 2) Persistência (Chat carrega histórico de conversations/messages).
-      await saveIncomingMessage({ userId: page.userId, phone, name: pushName, text, channel: prefix })
+      await saveIncomingMessage({ userId: page.userId, phone, name: pushName, text, channel: prefix, quiet: handled })
+      if (step?.after) await step.after()
+      if (handled) continue
 
       // 3) IA → funis (mesma cadeia do WhatsApp), fire-and-forget.
       if (onIncoming) {
