@@ -6,6 +6,7 @@ import { runFfmpeg, x264Fast } from './ffmpeg.js';
 import { groupIntoPhrases } from './narrative.js';
 import { makeLogger } from '../logger.js';
 import { emphasisOf } from '../../../shared/captionKeyword.js';
+import { mapPerformance } from '../../../shared/performancePlan.js';
 
 const log = makeLogger('timeline');
 
@@ -85,6 +86,10 @@ export function remapTime(t, keep) {
 export function remapMotionScenes(scenes, keep) {
   const kept = (t) => keep.some((seg) => t >= seg.start && t <= seg.end);
   return (Array.isArray(scenes) ? scenes : []).map((sc) => {
+    if (sc.style === 'performance') {
+      const mid = (Number(sc.start) + Number(sc.end)) / 2;
+      return kept(mid) ? mapPerformance(sc, (t) => remapTime(t, keep)) : { ...sc, beats: [], end: sc.start };
+    }
     if (sc.style === 'prompt') {
       // motion por prompt: a animação tem duração própria — só o começo muda de lugar
       const start = +remapTime(Number(sc.start), keep).toFixed(3);

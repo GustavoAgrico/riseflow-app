@@ -184,6 +184,8 @@ optionsRouter.get('/options', async (_req, res) => {
       niche: 'auto',
       brollLayout: 'fullscreen',
       personCrop: 'center',
+      brollMove: true, // as fotos do B-roll ganham movimento pela fala
+      brollDepth: true, // e profundidade (a frente anda mais que o fundo)
       brollLibrary: false, // o acervo da pessoa entra na escolha só quando ela liga
       imageSource: 'mix', // todos os bancos disponíveis (os acervos livres sempre funcionam)
       aspect: 'original',

@@ -14,6 +14,8 @@
 
 import { wordRole } from './kinetic.js';
 import { conceptsIn } from './sceneElements.js';
+import { PERFORMANCE_BEATS } from './performancePlan.js';
+import { PERFORMANCE_FONT_FILES } from './performanceDraw.js';
 
 const BW = 1080;
 const BH = 1920;
@@ -143,6 +145,7 @@ export const STYLE_FONT_FILES = [
   ['RF Playfair 900i', 'S-playfair-900i.ttf'],
   ['RF Playfair 400', 'S-playfair-400.ttf'],
   ['RF Anton', 'Anton-Regular.ttf'],
+  ...PERFORMANCE_FONT_FILES,
 ];
 const FM7 = 'RF Montserrat 700';
 const FM8 = 'RF Montserrat 800';
@@ -170,6 +173,7 @@ export const STYLE_BEATS = {
   neon: ['ne-icon', 'ne-orbit', 'ne-list', 'ne-chart', 'ne-orb'],
   fantasma: ['fa-ghost', 'fa-object', 'fa-dark'],
   retro: ['rt-title', 'rt-circle'],
+  performance: PERFORMANCE_BEATS,
 };
 const DARK_BEATS = new Set(['e-end', 'b-dark', 'c-float', 'c-embers', 'c-object', 'c-strip', 'c-big', 'mi-word', 'mi-count', 'mi-cta']);
 
@@ -285,45 +289,6 @@ function pickType(style, { i, n, prev, used, keys, concept, k, len, num, text = 
   let t = rot[k % rot.length];
   if (t === prev) t = rot[(k + 1) % rot.length];
   return t;
-}
-
-// ─────────────── "Premium — todas as referências": um estilo por cena, escolhido pela fala ───────────────
-/** Estilos de cena desenhada que o Premium automático mistura (o Reel tem plano próprio). */
-export const MIX_STYLES = ['monocromo', 'neon', 'fantasma', 'colagem', 'premium', 'editorial', 'minimalista', 'vox', 'cinetico', 'azul', 'retro', 'bordo', 'cinema-escuro'];
-const ADVICE_RE = /\b(voc[eê] (precisa|deve|tem que)|disciplina|motiva\w*|vida|sonho\w*|desist\w*|acredit\w*|need|life|dream\w*|believe|discipline)\b/i;
-const ASK_RE = /\?|^(por que|porque|como|o que|qual|quando|why|how|what|when)\b/i;
-/**
- * O estilo que mais combina com um trecho da fala (grupo de frases), entre todos os estilos
- * tirados das referências: valor → contador/número com foto/gráfico; objetos → colagem, holofote,
- * palavra-fantasma; lista → ícones neon/cards; bom × ruim → neon verde/vermelho; conselho →
- * editorial claro; pergunta → VOX/cinético. Os usados nas cenas anteriores perdem pontos (o
- * vídeo não repete o mesmo visual em seguida). Determinístico. Puro.
- */
-export function mixStyleFor(chunks, recent = []) {
-  const text = chunks.map(txt).join(' ');
-  const nums = chunks.some((c) => c.some((w) => /\d/.test(clean(w))));
-  const found = chunks.flatMap((c) => conceptsIn(c));
-  const real = found.filter((x) => x.real).length;
-  const keysMax = Math.max(0, ...chunks.map((c) => keysOf(c).length));
-  const mood = phraseMood(text);
-  const sc = Object.fromEntries(MIX_STYLES.map((st) => [st, 1]));
-  const add = (st, v) => { sc[st] += v; };
-  for (const st of ['monocromo', 'neon', 'fantasma']) add(st, 0.6); // as referências mais novas
-  if (nums) {
-    add('monocromo', 2); add('neon', 2); add('colagem', 1);
-    if (moneyTarget(text) > 0 || dayTarget(text) > 0) add('premium', 5); // valor/dias falados: o contador é a cena
-  }
-  if (real) {
-    add('monocromo', 2); add('colagem', 2); add('fantasma', 1.5); add('vox', 1); add('retro', 1);
-    if (real >= 2) add('premium', 2);
-  } else if (found.length) { add('neon', 1.5); add('premium', 1); }
-  if (keysMax >= 3) { add('neon', 1.5); add('minimalista', 2); add('editorial', 1); }
-  if (mood !== 'neutro') add('neon', 1.5);
-  if (mood === 'neg') { add('retro', 1.2); add('cinema-escuro', 1); }
-  if (ADVICE_RE.test(text)) { add('fantasma', 3.5); add('bordo', 1); }
-  if (ASK_RE.test(text)) { add('vox', 1.2); add('cinetico', 1); }
-  recent.forEach((st, j) => { if (st in sc) sc[st] -= j === recent.length - 1 ? 6 : 2.5; });
-  return MIX_STYLES.reduce((a, st) => (sc[st] > sc[a] ? st : a), MIX_STYLES[0]);
 }
 
 /** Batidas de um destes estilos (uma por frase). */

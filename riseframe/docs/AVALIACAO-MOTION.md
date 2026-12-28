@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.155)
+# Avaliação de motion e interações do editor (v1.113 → v1.158)
 
 ## O que o editor já tinha
 
@@ -143,6 +143,57 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   travava o FFmpeg em ~1 de cada 6 renders e segurou a publicação. Agora a camada e a máscara
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
+
+## v1.158 — Alta performance: a direção inteira do vídeo, pela fala
+
+Pedido do dono: "performance melhor em dinâmicas, entradas e motions no momento correto, algo bem premium" e "refaça
+esses modelos que não ficaram premium". Régua: os 43 vídeos que o dono mandou, medidos quadro a quadro.
+
+| | Referências | Antes (Premium / Criador) | Agora |
+|---|---|---|---|
+| Novidades por 10 s (mesmo vídeo de 33 s) | 8,0 (mediana) | 5,5 / 4,6 | 7,1 a 8,3 (muda com a cor) |
+| Primeira entrada | até 0,2 s | cena vazia por 0,5–1 s | primeiro quadro |
+| Maior trecho sem nada novo | ~3 s | 9 s no começo, 15 s no fim | 3 s |
+
+- **`shared/performancePlan.js`** (puro): lê a fala em frases e decide TUDO junto. Câmera que troca de plano a cada
+  frase e toca na palavra forte; a palavra gigante atrás da cabeça; a frase que bate em tela cheia; "isto riscado →
+  aquilo"; número contando; botão da chamada; som em cada entrada. Palavra fraca ("tiver", "não", "jeito") nunca é a
+  grande; nada entra depois de falado; a última palavra fica ao menos 0,8 s.
+- **`shared/performanceDraw.js`** (puro): bloco apertado (a ligação encosta na grande), UMA cor, letra acendendo uma a
+  uma em 0,27 s. Seis visuais tirados das referências; "Automática" escolhe pela fala. Fundo transparente.
+- **Rosto que enche o quadro**: a imagem recua e abre espaço para a palavra atrás da cabeça (antes ela sumia).
+- **"Premium — todas as referências" e "Criador" foram refeitos** sobre isto. O misturador antigo e o `creatorMotion.js`
+  saíram; projetos salvos com as cenas antigas abrem iguais.
+- **Editor**: cada cena é um clipe (mover, encurtar, apagar, trocar texto, palavra forte, tipo e cor). A prévia põe a
+  pessoa na frente do texto com o recorte do servidor (`GET /jobs/:id/matte`).
+- **Consertos que valem para tudo**: a cor automática media o vídeo já com as cenas escuras e clareava tudo (preto virava
+  cinza); o recorte da pessoa podia falhar em trechos curtos; na prévia, a vinheta escondia o efeito curto por cima.
+- As cenas de motion agora são desenhadas em paralelo.
+
+Limites: sem rosto no vídeo não há palavra atrás da cabeça (vira texto embaixo). Vídeo em pé exportado deitado sai sem
+o rosto conhecido (a câmera usa o centro).
+
+## v1.157 — Motion que sai do vídeo: fotos vivas, pessoa na frente do texto, camada que segue
+
+Pedido do dono: "agora faça as melhorias de motion" (as cinco da avaliação).
+
+- **Fotos do B-roll com movimento e profundidade** (`shared/photoMove.js`, `photoDepth.js`, `BrollPhoto.jsx`): a
+  câmera aproxima, afasta, desliza, sobe ou desce conforme a frase (nunca dois iguais seguidos; dá para trocar em
+  cada momento), e a frente anda mais que o fundo. A profundidade vem do Depth Anything V2 Small (Apache-2.0,
+  27 MB, baixado uma vez): 1,7 s por foto. A prévia (canvas) e o vídeo final chamam a mesma função, pixel a pixel.
+  Sem o modelo, a foto anda plana. Substitui o zoom lento de 7% que era igual para todas. Liga/desliga na aba B-roll.
+- **Texto atrás da pessoa sem Python** (`personMask.js`): MediaPipe Selfie Segmentation (Apache-2.0, 0,5 MB, dentro
+  do instalador), ~11 ms por quadro. Antes pedia Python + modelo de 176 MB e, no app de PC, não acontecia. A
+  silhueta também escolhe a ALTURA da palavra (~3/4 visível): no centro-alto fixo, o rosto grande escondia o meio
+  da palavra ("P…SO"). Rosto tomando a tela toda: sem palavra.
+- **Seguir um objeto** (`shared/objectTrack.js`, Propriedades da camada): clique no rosto, na mão ou em um objeto e o
+  texto, a forma ou a imagem acompanha, guardando a distância. Vira quadros-chave de posição normais. Passa por
+  corte de cena e mudança de tamanho; se há outro lugar parecido no quadro (testa × parede), para em vez de errar.
+  Conferido num vídeo real com 4 cortes: óculos em 162 de 165 quadros. Objeto que muda de forma (mão) é menos
+  preciso. No formato com enquadramento automático, o quadro anda no vídeo final e a posição não é exata (a tela avisa).
+- **Visual sugerido** (`shared/themeSuggest.js`): dos 23, mostra até 3 que combinam com a fala, com o motivo; os
+  outros ficam em "Ver todos os visuais".
+- `modelStore.js`: um lugar só para baixar e conferir modelos (CLIP e profundidade).
 
 ## v1.156 — B-roll escolhido pelo que a imagem mostra
 
@@ -793,4 +844,5 @@ A referência (Reel de criador, 17 s) foi analisada quadro a quadro e pelo áudi
 - Criador: texto atrás da pessoa automático na palavra mais forte (usa o recorte do "Texto atrás da pessoa").
 - Criador: balão de notificação ao lado do anel no zoom (como na referência).
 - B-roll: Internet Archive (Prelinger) e Coverr como fontes, depois de conferir a licença de cada uma.
-- Foto do B-roll com profundidade (frente e fundo separados) e movimento conforme a fala.
+- Seguir um objeto no enquadramento automático (usar o mesmo caminho do quadro que o render usa).
+- Prévia do "Texto atrás da pessoa" (hoje só no vídeo final).

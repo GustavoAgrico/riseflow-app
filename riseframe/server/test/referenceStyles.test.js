@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { explainerPlan, drawExplainer, MOTION_STYLES, MIX_STYLE, previewScene } from '../../shared/motionEngine.js';
-import { STYLE_BEATS, MIX_STYLES, mixStyleFor, phraseMood } from '../../shared/motionStyles.js';
+import { explainerPlan, drawExplainer, MOTION_STYLES } from '../../shared/motionEngine.js';
+import { STYLE_BEATS, phraseMood } from '../../shared/motionStyles.js';
 import { KINETIC_THEMES } from '../../shared/kinetic.js';
 import { parseOptions } from '../src/routes/jobs.js';
 import { renderExplainerScene, registerFonts } from '../src/pipeline/motionRender.js';
@@ -25,9 +25,7 @@ test('estilos novos aparecem no assistente e no editor, com a ordem certa', () =
     assert.ok(KINETIC_THEMES[st], st);
     assert.ok(MOTION_STYLES[st]?.length >= 2, st);
   }
-  assert.equal(Object.keys(KINETIC_THEMES)[0], MIX_STYLE, 'o Premium com todas as referências vem primeiro');
-  assert.ok(previewScene(MIX_STYLE)?.beats?.length, 'miniatura do seletor');
-  for (const st of MIX_STYLES) assert.ok(STYLE_BEATS[st], `estilo misturado existe: ${st}`);
+  assert.equal(Object.keys(KINETIC_THEMES)[0], 'premium-total', 'o Alta performance vem primeiro');
 });
 
 test('sentido da frase: verde no que é bom, vermelho no que é ruim (a negação ganha)', () => {
@@ -120,33 +118,7 @@ test('pixels: fundo de cada família (cinza, quase preto, bege com luz, vinho)',
   assert.ok(rt[0] > rt[1] * 2 && rt[0] > 60, `vinho: ${rt.map(Math.round)}`);
 });
 
-test('Premium — todas as referências: cada trecho ganha o estilo que combina com a fala, sem repetir em seguida', () => {
-  assert.equal(mixStyleFor([chunk('a gente faturou 50 mil reais em 30 dias')]), 'premium', 'dinheiro falado → contador');
-  assert.equal(mixStyleFor([chunk('você precisa de disciplina na vida')]), 'fantasma', 'conselho → editorial claro');
-  assert.equal(mixStyleFor([chunk('você vai perder tudo se não mudar')]), 'neon', 'ruim → neon vermelho');
-  const first = mixStyleFor([chunk('o relógio e o dinheiro na mesa')]);
-  assert.ok(['monocromo', 'colagem', 'premium'].includes(first), `objetos → estilo com recorte: ${first}`);
-  assert.notEqual(mixStyleFor([chunk('o relógio e o dinheiro na mesa')], [first]), first, 'a cena seguinte troca de visual');
-  // vídeo inteiro: várias cenas, estilos variados, cada cena só com batidas do próprio estilo
-  const segments = [];
-  const lines = ['a gente faturou 50 mil reais', 'em apenas 30 dias', 'com foco e disciplina', 'você precisa de disciplina na vida', 'motivação passa rápido',
-    'o hábito fica para sempre', 'você vai perder clientes', 'se não mudar agora', 'o erro custa caro', 'olha o relógio na mesa',
-    'tempo é dinheiro', 'o mercado não espera', 'há mais de 75 anos', 'definindo excelência', 'feito para durar'];
-  lines.forEach((l, i) => segments.push(seg(0.3 + i * 2.4, l)));
-  const plan = explainerPlan({ segments, dur: 38, amount: 'muitos', style: MIX_STYLE });
-  assert.ok(plan.scenes.length >= 3, `cenas: ${plan.scenes.length}`);
-  const styles = plan.scenes.map((sc) => sc.style);
-  assert.ok(new Set(styles).size >= 3, `estilos variados: ${styles}`);
-  for (let i = 1; i < styles.length; i += 1) assert.notEqual(styles[i], styles[i - 1], `sem repetir em seguida: ${styles}`);
-  for (const sc of plan.scenes) for (const b of sc.beats) assert.ok(STYLE_BEATS[sc.style].includes(b.type), `${sc.style}: ${b.type}`);
-  for (const s of plan.sfx) assert.ok(SFX_LIBRARY[s.type], `som ${s.type}`);
-  // o servidor aceita o tema e as cenas misturadas que voltam do editor
-  const o = parseOptions({ kinetic: true, kineticTheme: MIX_STYLE, motionScenes: plan.scenes });
-  assert.equal(o.kineticTheme, MIX_STYLE);
-  assert.deepEqual(o.motionScenes.map((sc) => sc.style), styles);
-});
-
-test('render real: cena do Premium misturado vira vídeo do tamanho e da duração certos', async () => {
+test('render real: a cena vira vídeo do tamanho e da duração certos', async () => {
   const dir = tmpDir('rf-refsty-');
   try {
     const segments = ['há mais de 75 anos', 'definindo excelência', 'o tempo está acabando corre agora'].map((l, i) => seg(0.2 + i * 1.6, l));

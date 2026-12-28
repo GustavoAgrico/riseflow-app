@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { makeLogger } from '../logger.js';
-import { clipFits, clipLook, clipReady, ensureClip } from './clipModel.js';
+import { clipFits, clipLook, clipSoon } from './clipModel.js';
 import { KIND_TEXTS, LOOK_SURE, kindsOf, pickByLook } from '../../../shared/brollPick.js';
 import { lookOf } from '../../../shared/bibleLook.js';
 import { findScenes, imageScene } from './ownScenes.js';
@@ -20,17 +20,7 @@ const MAX_PICS = 170; // ~0,2 s por imagem num computador comum: meio minuto no 
  * Dá para olhar agora? Sem o modelo no disco, começa a baixar (226 MB, uma vez) e espera até `waitMs`; se não
  * chegar a tempo, este vídeo segue pela descrição e o próximo já usa.
  */
-export async function lookReady({ waitMs = 0 } = {}) {
-  if (!clipFits()) return false;
-  if (clipReady()) return true;
-  if (process.env.NODE_TEST_CONTEXT) return false; // a suíte de testes não baixa 226 MB
-  let timer;
-  const got = ensureClip().then(() => true, (e) => { log.warn(`modelo de imagem: ${e.message}`); return false; });
-  const late = new Promise((ok) => { timer = setTimeout(() => ok(false), waitMs); });
-  const r = await Promise.race([got, late]);
-  clearTimeout(timer);
-  return r;
-}
+export const lookReady = async ({ waitMs = 0 } = {}) => clipFits() && clipSoon(waitMs);
 
 const seen = new Map(); // miniatura → vetor (revisar e depois renderizar olha uma vez só)
 const remember = (k, v) => { if (!k || !v) return; seen.delete(k); seen.set(k, v); if (seen.size > 1500) seen.delete(seen.keys().next().value); };

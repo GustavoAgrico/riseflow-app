@@ -41,18 +41,18 @@ import { detectSceneCuts, measureSfxPeaks, measurePreservation } from './sfxRepo
 import { snapEvents, speechWindows, sceneCutEvents, syncReport, sfxCreditLines } from '../../../shared/sfxSync.js';
 import { kineticPlan } from '../../../shared/kinetic.js';
 import { elementFile } from './elements.js';
-import { explainerPlan, MOTION_STYLES, MIX_STYLE } from '../../../shared/motionEngine.js';
+import { explainerPlan, MOTION_STYLES } from '../../../shared/motionEngine.js';
 import { explainerLayers } from './motionRender.js';
 import { vslPlan, vslProofMedia, brollOutsideVsl } from '../../../shared/vslPlan.js';
 import { designPlan } from '../../../shared/designMotion.js';
 import { podcastPlan, applyEmphasis, PODCAST_STYLES } from '../../../shared/podcastCut.js';
 import { stackOutside } from '../../../shared/podcastStack.js';
-import { creatorPlan } from '../../../shared/creatorMotion.js';
+import { faceInFrame, isPerformance, performanceCaption, performanceLookOf, performancePlan } from '../../../shared/performancePlan.js';
 import { SOUNDTRACK_STYLES, soundtrackPlan, renderSoundtrack, wavBytes } from '../../../shared/soundtrack.js';
 import { isFreeMusicChoice, musicCredit, musicHitSfx } from '../../../shared/freeMusic.js';
 import { momentText } from './brollVision.js';
 import { applyVslCamera } from './vsl.js';
-import { averageSubjectCenter } from './reframe.js';
+import { averageSubjectCenter, quickFace } from './reframe.js';
 import { cleanTextLayers } from '../../../shared/textLayers.js';
 import { CAPTION_FONTS, splitHidden } from '../../../shared/captionStyle.js';
 import { transitionVf, motionTransitionVf, cutJoins } from './transitions.js';
@@ -177,9 +177,9 @@ function buildPlan(mode, options) {
     ];
   } else {
     const hasRemoval = options.cutSilence !== false || options.autoClean === true || options.editNotes === true || mode === 'render' || Number(options.shortTarget) > 0;
-    // estilo Criador (câmera e efeitos de vídeo vêm do plano) e trilha original gerada
+    // Alta performance e Criador (câmera e efeitos de vídeo vêm do plano) e trilha original gerada
     // (Motion Design e Corte de podcast também mexem na câmera: a etapa de zoom precisa estar ligada)
-    const creatorAuto = options.kinetic === true && ['criador', 'design', 'podcast'].includes(options.kineticTheme) && mode !== 'render';
+    const creatorAuto = options.kinetic === true && (isPerformance(options.kineticTheme) || ['design', 'podcast'].includes(options.kineticTheme)) && mode !== 'render';
     const autoSoundtrack = (Object.hasOwn(SOUNDTRACK_STYLES, options.soundtrack || '') || isFreeMusicChoice(options.soundtrack)) && mode !== 'render';
     all = [
       { key: 'probe', label: 'Sondando o vídeo', weight: 2, enabled: true },
@@ -762,8 +762,31 @@ export async function runPipeline(job, onUpdate = () => {}) {
     report.kinetic = { scenes: r.scenes.length, sounds: r.sfx.length, style: 'premium-ia', source: r.source, ...(r.notes.length ? { notes: r.notes.slice(0, 6) } : {}) };
   }
 
+  // Alta performance: uma direção só para o vídeo (câmera, texto, golpes e som), pela fala
+  if (options.kinetic === true && mode !== 'render' && isPerformance(options.kineticTheme)) {
+    const out = outputTarget(meta, { aspect: options.aspect });
+    const outAr = (out?.w || meta.width || 9) / (out?.h || meta.height || 16);
+    const face = options.reframeMode === 'split' ? null : faceInFrame(await quickFace(input, meta.duration), meta.width / meta.height, outAr);
+    const look = performanceLookOf(options.kineticTheme, options.performanceLook, transcript.segments);
+    const plan = performancePlan({ segments: transcript.segments, dur: meta.duration, aspect: outAr, face, amount: options.kineticAmount, look, available: new Set(Object.keys(SFX_LIBRARY)) });
+    Object.assign(options, performanceCaption(options));
+    options.kinetic = false;
+    if (plan.scenes.length) {
+      options.motionScenes = plan.scenes;
+      options.sfxMoments = [...(options.sfxMoments || []), ...plan.sfx];
+      options.fxMoments = [...(options.fxMoments || []), ...plan.fx];
+      if (!(Array.isArray(options.transformKeys) && options.transformKeys.length)) options.transformKeys = plan.keys;
+      if (options.videoMotion !== 'none') options.videoMotion = 'none'; // a câmera já é desta direção
+      soundHits.push(...plan.hits);
+      const inScene = (w) => plan.scenes.some((sc) => (w.start + w.end) / 2 >= sc.start && (w.start + w.end) / 2 <= sc.end);
+      transcript = { ...transcript, segments: transcript.segments.map((sg) => (sg.words?.length ? { ...sg, words: sg.words.map((w) => (inScene(w) ? { ...w, hidden: true } : w)) } : sg)) };
+    }
+    report.kinetic = { scenes: plan.scenes.length, sounds: plan.sfx.length, style: 'performance', look, ...plan.report, face: Boolean(face) };
+    log.info(`alta performance (${look}): ${plan.report.beats} batidas, ${plan.report.shots} planos, no máximo ${plan.report.maxStill} s sem novidade`);
+  }
+
   // motion explicativo (preset B) no automático: cenas desenhadas, com os sons e a legenda escondida
-  if (options.kinetic === true && mode !== 'render' && (Object.hasOwn(MOTION_STYLES, options.kineticTheme) || options.kineticTheme === MIX_STYLE)) {
+  if (options.kinetic === true && mode !== 'render' && Object.hasOwn(MOTION_STYLES, options.kineticTheme)) {
     // Reel editado: a legenda por cima da pessoa é parte do estilo (palavra dourada em serifa
     // itálica) — entra quando a legenda está no modelo padrão
     if (options.kineticTheme === 'reel' && (!options.captionTemplate || options.captionTemplate === 'clean')) options.captionTemplate = 'reel';
@@ -775,7 +798,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
       const inScene = (w) => plan.scenes.some((sc) => (w.start + w.end) / 2 >= sc.start && (w.start + w.end) / 2 <= sc.end);
       transcript = { ...transcript, segments: transcript.segments.map((sg) => (sg.words?.length ? { ...sg, words: sg.words.map((w) => (inScene(w) ? { ...w, hidden: true } : w)) } : sg)) };
     }
-    report.kinetic = { scenes: plan.scenes.length, sounds: plan.sfx.length, style: options.kineticTheme, ...(options.kineticTheme === MIX_STYLE ? { styles: [...new Set(plan.scenes.map((sc) => sc.style))] } : {}) };
+    report.kinetic = { scenes: plan.scenes.length, sounds: plan.sfx.length, style: options.kineticTheme };
   }
 
   if (options.kinetic === true && mode !== 'render') {
@@ -783,15 +806,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
     const W = out?.w || meta.width || 1080;
     const H = out?.h || meta.height || 1920;
     let plan;
-    if (options.kineticTheme === 'criador') {
-      // zoom no rosto: só com o vídeo já no formato final (senão as posições não batem)
-      const sameFrame = Math.abs((meta.width || W) / (meta.height || H) - W / H) < 0.02;
-      const s = sameFrame ? await averageSubjectCenter(input).catch(() => null) : null;
-      plan = creatorPlan({ segments: transcript.segments, dur: meta.duration, aspect: W / H, face: s?.face || null, amount: options.kineticAmount, available: new Set(Object.keys(SFX_LIBRARY)) });
-      if (plan.keys.length && !(Array.isArray(options.transformKeys) && options.transformKeys.length)) options.transformKeys = plan.keys;
-      if (plan.fx.length) options.fxMoments = [...(options.fxMoments || []), ...plan.fx];
-      soundHits.push(...plan.hits);
-    } else if (options.kineticTheme === 'podcast') {
+    if (options.kineticTheme === 'podcast') {
       // Corte de podcast (referências do dono): câmeras no fim da frase, legenda com sentido,
       // gráficos na palavra, transições e sons do estilo — camadas normais do editor
       const sameFrame = Math.abs((meta.width || W) / (meta.height || H) - W / H) < 0.02;
@@ -910,7 +925,9 @@ export async function runPipeline(job, onUpdate = () => {}) {
     const st = enter('analyze');
     // Cenas de motion cobrem a tela: B-roll que cai dentro delas ficava escondido (as imagens do
     // Google "sumiam" com o motion ligado). Pede momentos a mais e fica com os de fora das cenas.
-    const scenes = Array.isArray(options.motionScenes) ? options.motionScenes : [];
+    // (o texto do terço de baixo convive com a imagem)
+    const scenes = (Array.isArray(options.motionScenes) ? options.motionScenes : []).filter((s) => !s.soft);
+    const soft = (options.motionScenes || []).filter((s) => s.soft);
     const brollMax = options.brollMax ?? 6;
     // VSL: o B-roll não entra nas telas divididas nem no gancho (ficaria dentro do card) —
     // pede momentos a mais e fica com os da tela cheia
@@ -944,7 +961,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
       const fit = fitBrollWithScenes(analysis.brollMoments, scenes, brollLimit(analysis.brollMoments, brollMax));
       analysis.brollMoments = fit.moments;
       if (fit.carved.length) {
-        options.motionScenes = fit.scenes;
+        options.motionScenes = [...fit.scenes, ...soft].sort((a, b) => a.start - b.start);
         const inWin = (t) => fit.carved.some((w) => t >= w.start - 0.05 && t <= w.end + 0.05);
         // sons das batidas que saíram (o B-roll tem o próprio som de entrada)
         options.sfxMoments = (options.sfxMoments || []).filter((m) => !(m.why && inWin(Number(m.t))));
@@ -1174,7 +1191,7 @@ export async function runPipeline(job, onUpdate = () => {}) {
     const st = enter('usermedia');
     // cenas do motion explicativo: desenhadas agora, no tamanho final, e entram como vídeo
     if (Array.isArray(options.motionScenes) && options.motionScenes.length) {
-      const layers = await explainerLayers(options.motionScenes, meta, work, (p) => st.onProgress(p * 0.5));
+      const layers = await explainerLayers(options.motionScenes, meta, work, (p) => st.onProgress(p * 0.5), input);
       options.userMedia = [...(options.userMedia || []), ...layers];
     }
     const r = await applyUserMedia(input, work, meta, options, st.onProgress);
@@ -1425,7 +1442,8 @@ export async function runPipeline(job, onUpdate = () => {}) {
   let colorVf = null;
   if (has('color')) {
     const st = enter('color');
-    const r = await colorFilter(input, options);
+    // mede no vídeo limpo: com as cenas de motion, B-roll e efeitos escuros, a correção clareava tudo
+    const r = await colorFilter(trackInput || input, options);
     colorVf = r.vf;
     report.color = { look: r.look, ai: r.ai || null };
     st.record({ look: r.look });

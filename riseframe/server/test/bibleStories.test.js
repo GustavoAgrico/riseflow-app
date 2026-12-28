@@ -8,7 +8,6 @@ import { tmpDir } from '../testkit/tmp.js';
 import { BIBLE_STORIES, brollLimit, fitsScene, storyMoments, storyOf } from '../../shared/bibleStories.js';
 import { BIBLE_SCENES } from '../../shared/bibleScenes.js';
 import { fitsReal, isDrawn, realFor } from '../../shared/bibleReal.js';
-import { STILL_DRIFT, stillDrift } from '../../shared/brollFocus.js';
 
 process.env.DATA_DIR ||= tmpDir('bible-stories-');
 const { withBible, analyze } = await import('../src/pipeline/analyze.js');
@@ -113,16 +112,8 @@ test('candidatos: cena da passagem, depois imagem real de época; nada solto nem
     const m = { bible: 'saul-caverna-6', query: 'david cuts the corner of saul robe', must: ['david', 'saul', 'gedi'] };
     const c = await bibleCandidates(m, { source: 'pexels', apiKey: 'k', google: {}, limit: 6, noRemote: true });
     assert.deepEqual(c.map((x) => x.id), ['p3', '11', 'p13']);
-    assert.ok(c.filter((x) => x.kind === 'image').every((x) => x.drift), 'foto ganha movimento');
     assert.ok(asked.some((u) => /ancient dagger/.test(u)));
   } finally { globalThis.fetch = real; }
-});
-
-test('foto parada: aproximação lenta, a mesma na prévia e no render', () => {
-  assert.equal(stillDrift(0, 0, 4), 1);
-  assert.equal(stillDrift(9, 5, 9), 1 + STILL_DRIFT);
-  assert.match(brollFrameVf(1080, 960, { drift: true, isImage: true, start: 1, end: 5 }), /zoompan=z='1\+0\.07\*min\(1,on\/120\)'/);
-  assert.doesNotMatch(brollFrameVf(1080, 960, { drift: true, isImage: false }), /zoompan|lanczos/);
 });
 
 test('Wikimedia pede calma (429): espera e tenta de novo, sem trocar de endereço', async () => {
