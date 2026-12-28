@@ -37,6 +37,7 @@ import { cleanNames } from '../../../shared/podcastStack.js';
 import { musicBeats } from '../pipeline/beats.js';
 import { sanitizeHeadline, sanitizeCover, makeCover } from '../pipeline/headline.js';
 import { outputTarget, cleanFitRanges } from '../pipeline/render.js';
+import { cleanMove } from '../../../shared/photoMove.js';
 import { bibleCandidates, brollCandidates, sortByRelevance, rankByRelevance, resolveSource, googleConfig, googleReady, download } from '../pipeline/broll.js';
 import { detectFaces, detectFacesAtUrl, isPublicUrl } from '../pipeline/brollFaces.js';
 import { realPool } from '../pipeline/realSfx.js';
@@ -643,7 +644,9 @@ function sanitizeBrollPlan(raw) {
     // Ajuste do quadro do B-roll: zoom 1–2.5 e ponto de foco X/Y (0–1) dentro da imagem.
     // Logo de marca: entra inteiro e centralizado (sem cortar para preencher).
     if (p.logo === true) item.logo = true;
-    if (p.drift === true && item.kind === 'image') item.drift = true; // aproximação lenta da imagem parada
+    // movimento da câmera na foto (já resolvido no editor, igual à prévia) e se ela anda plana
+    if (item.kind === 'image' && cleanMove(p.move)) item.move = cleanMove(p.move);
+    if (item.kind === 'image' && p.flat === true) item.flat = true;
     item.zoom = clampNum(p.zoom, 1, 2.5, 1);
     // Sem ponto de foco: o render enquadra pelo rosto de quem aparece (pipeline/broll.js).
     const fx = p.fx == null || p.fx === '' ? NaN : Number(p.fx);
@@ -809,6 +812,8 @@ export function parseOptions(raw) {
     headline: sanitizeHeadline(o.headline),
     cover: sanitizeCover(o.cover),
     brollLibrary: o.brollLibrary === true,
+    brollMove: o.brollMove !== false,
+    brollDepth: o.brollDepth !== false,
     niche: ['auto', 'leadership', 'mentor', 'medical', 'fitness', 'finance', 'business', 'marketing', 'education', 'tech', 'mindset', 'law', 'realestate', 'faith'].includes(o.niche) ? o.niche : 'auto',
     // Chave do Pexels vinda da interface (opcional). Sanitiza: só o formato esperado
     // (alfanumérico, 20–80 chars) é aceito; qualquer outra coisa é descartada.
@@ -1376,6 +1381,25 @@ jobsRouter.post('/broll/faces', requireAuth, async (req, res) => {
     res.set('Cache-Control', 'private, max-age=3600').json(det || { aspect: null, faces: [] });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/broll/photo { url } | { mediaId } → { w, h, img, depth: { w, h, png } | null, wait? }: a foto pequena e o
+// mapa de profundidade, para a prévia fazer a mesma conta do vídeo final (shared/photoMove.js). `wait`: o modelo
+// ainda está baixando; pedir de novo depois.
+jobsRouter.post('/broll/photo', requireAuth, requireVerified, async (req, res) => {
+  try {
+    const { url, mediaId } = req.body || {};
+    const { previewPhoto } = await import('../pipeline/photoDepth.js');
+    if (typeof mediaId === 'string' && mediaId) {
+      const m = resolveMedia(mediaId);
+      if (!m || m.kind !== 'image' || (m.ownerId && String(m.ownerId) !== String(req.user?.id))) return res.status(404).json({ error: 'mídia não encontrada' });
+      return res.json(await previewPhoto({ file: m.path, key: `m:${mediaId}` }));
+    }
+    if (typeof url !== 'string' || !isPublicUrl(url)) return res.status(400).json({ error: 'endereço da imagem inválido' });
+    return res.json(await previewPhoto({ url, key: url, download }));
+  } catch (err) {
+    return res.status(502).json({ error: err.message || 'a foto não abriu' });
   }
 });
 

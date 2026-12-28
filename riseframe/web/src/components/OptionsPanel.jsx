@@ -314,6 +314,11 @@ export default function OptionsPanel({ catalog, options, onChange, disabled, vid
             </Row>
           );
         })()}
+        {options.broll && brollUsable && (
+          <Row label="Fotos com movimento" hint="A câmera anda pela foto conforme o que você diz, e o que está na frente anda mais que o fundo.">
+            <Toggle on={options.brollMove !== false} onChange={(v) => set({ brollMove: v, brollDepth: v })} />
+          </Row>
+        )}
         {options.broll && brollUsable && options.imageSource !== 'gemini' && (
           <Row label="Procurar também no meu acervo" hint="As fotos e os vídeos que você já enviou têm preferência quando combinam com a fala.">
             <Toggle on={options.brollLibrary === true} onChange={(v) => set({ brollLibrary: v })} />

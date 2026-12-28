@@ -56,7 +56,9 @@ import ColorField from './ColorPicker.jsx';
 import { customFontFamily, useCustomFonts } from '../customFonts.js';
 import { shadowParams } from '../../../shared/captionShadow.js';
 import { CAPTION_FONT_LIST, CAPTION_COLOR_LIST, fontById, fontStyles } from '../../../shared/captionStyle.js';
-import { faceFocus, stillDrift, brollRegionAspect } from '../../../shared/brollFocus.js';
+import { faceFocus, brollRegionAspect } from '../../../shared/brollFocus.js';
+import { PHOTO_MOVES, planMoves } from '../../../shared/photoMove.js';
+import BrollPhoto from './BrollPhoto.jsx';
 import { splitPersonCrop, splitFaceInWindow, fullFaceCrop } from '../../../shared/splitFrame.js';
 import { layoutCaption } from '../../../shared/captionKeyword.js';
 import { captionCues, toSrt, toVtt, toTxt, skipMapper } from '../../../shared/captionExport.js';
@@ -526,6 +528,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   // Fonte das imagens/vídeos do B-roll (igual à escolha do início, editável aqui).
   // o acervo da pessoa entra na escolha das imagens (começa desligado: pode ter coisa particular)
   const [brollLibrary, setBrollLibrary] = useState(options?.brollLibrary === true);
+  const [brollMove, setBrollMove] = useState(options?.brollMove !== false); // fotos com movimento (pela fala)
+  const [brollDepth, setBrollDepth] = useState(options?.brollDepth !== false); // e com profundidade
   const [imageSource, setImageSource] = useState(BROLL_SOURCES.some((b) => b.id === options?.imageSource) ? options.imageSource : 'mix');
   const [brollLayoutSel, setBrollLayoutSel] = useState(['fullscreen', 'top', 'bottom', 'cartoes'].includes(options?.brollLayout) ? options.brollLayout : 'fullscreen');
   const personSide = brollLayoutSel === 'top' ? 'bottom' : 'top';
@@ -797,14 +801,14 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   const overlaySegs = useMemo(() => mergeExtraCaptions(capSegments, visXcaps), [capSegments, visXcaps]);
   const histState = {
     segments, cuts, keptPauses, keptNoises, gains, videoCrop, cropRanges, fitRanges, blanks, projMediaIds, avLinked, media, brollReview, brollOn, zoomMoments, headline, cover,
-    colorLook, colorAdj, cap, fx, voice, audioVolume, audioMute, speed, cutBreaths, cutCoughs, brollLayoutSel, imageSource, brollLibrary, volKeys, pauseAuto, aiCleaned, lead, v1Gaps,
+    colorLook, colorAdj, cap, fx, voice, audioVolume, audioMute, speed, cutBreaths, cutCoughs, brollLayoutSel, imageSource, brollLibrary, brollMove, brollDepth, volKeys, pauseAuto, aiCleaned, lead, v1Gaps,
     aspectSel, quality, reframeMode, splitSwap, framingMode, focus, zoom, splitManual, vsplits, sfxMoments, transformKeys, textLayers, fxMoments, transitions, laneHide, laneLock, markers, speedRanges, freezes, extraCaps, audiogram,
   };
   const histSet = {
     segments: setSegments, cuts: setCuts, videoCrop: setVideoCrop, cropRanges: setCropRanges, fitRanges: setFitRanges, blanks: setBlanks, projMediaIds: setProjMediaIds, avLinked: setAvLinked, keptPauses: setKeptPauses, keptNoises: setKeptNoises, gains: setGains, media: setMedia,
     brollReview: setBrollReview, brollOn: setBrollOn, zoomMoments: setZoomMoments, headline: setHeadline,
     cover: setCover, colorLook: setColorLook, colorAdj: (v) => setColorAdj(normColorAdj(v)), cap: setCap, fx: setFx, voice: setVoice,
-    audioVolume: setAudioVolume, audioMute: setAudioMute, speed: setSpeed, cutBreaths: setCutBreaths, brollLayoutSel: setBrollLayoutSel, imageSource: setImageSource, brollLibrary: (v) => setBrollLibrary(v === true), volKeys: setVolKeys, pauseAuto: setPauseAuto, aiCleaned: setAiCleaned, lead: setLead, v1Gaps: setV1Gaps,
+    audioVolume: setAudioVolume, audioMute: setAudioMute, speed: setSpeed, cutBreaths: setCutBreaths, brollLayoutSel: setBrollLayoutSel, imageSource: setImageSource, brollLibrary: (v) => setBrollLibrary(v === true), brollMove: (v) => setBrollMove(v !== false), brollDepth: (v) => setBrollDepth(v !== false), volKeys: setVolKeys, pauseAuto: setPauseAuto, aiCleaned: setAiCleaned, lead: setLead, v1Gaps: setV1Gaps,
     cutCoughs: setCutCoughs, aspectSel: setAspectSel, quality: setQuality, reframeMode: setReframeMode,
     splitSwap: setSplitSwap, framingMode: setFramingMode, focus: setFocus, zoom: setZoom, splitManual: setSplitManual,
     vsplits: setVsplits, sfxMoments: setSfxMoments, transformKeys: setTransformKeys, textLayers: setTextLayers, extraCaps: setExtraCaps, fxMoments: setFxMoments, transitions: setTransitions, laneHide: setLaneHide, laneLock: setLaneLock, markers: setMarkers, speedRanges: setSpeedRanges, freezes: setFreezes, audiogram: setAudiogram,
@@ -3564,6 +3568,23 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
     setTab('broll');
   }
 
+  // ── Fotos com movimento: a câmera de cada uma sai da fala (shared/photoMove.js), a mesma na prévia e no vídeo ──
+  /** Este momento mostra uma foto (não vídeo nem logo)? */
+  const photoOf = (m) => {
+    if (!m || m.removed) return null;
+    if (m.myMediaId) return m.myKind === 'image' ? { mediaId: m.myMediaId } : null;
+    const c = m.candidates?.[m.pick];
+    if (!c || c.kind === 'video' || c.logo) return null;
+    return c.mediaId ? { mediaId: c.mediaId } : { url: c.thumb || c.link };
+  };
+  const photoMoves = useMemo(() => {
+    const out = {};
+    if (!brollMove) return out;
+    const list = (brollReview?.moments || []).map((m, i) => ({ m, i })).filter(({ m }) => photoOf(m));
+    planMoves(list.map(({ m }) => ({ said: saidAt(m), query: m.query || m.term, move: m.move }))).forEach((mv, k) => { out[list[k].i] = mv; });
+    return out;
+  }, [brollReview, segments, brollMove]);
+  const photoOpts = (i) => (photoMoves[i] ? { move: photoMoves[i], ...(brollDepth ? {} : { flat: true }) } : photoOf(brollReview.moments[i]) ? { move: 'still' } : {});
   // Monta o plano de B-roll travado para enviar no render (a partir da revisão).
   function brollPlanForRender() {
     if (!brollReview) return null;
@@ -3576,11 +3597,11 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       // conferidos: vai sem foco e o render enquadra pelo rosto no arquivo (broll.js).
       const bf = brollFocusOf(m);
       const frame = { zoom: +Number(m.zoom || 1).toFixed(2), ...(bf.known ? { fx: +bf.fx.toFixed(3), fy: +bf.fy.toFixed(3) } : {}) };
-      if (m.myMediaId) return { start: m.start, end: m.end, mediaId: m.myMediaId, kind: m.myKind, query: m.term, ...(m.myKind === 'video' && m.myAt > 0 ? { at: m.myAt } : {}), ...(m.gemini ? { drift: true, credit: 'Imagem criada com IA (Gemini)' } : {}), ...frame };
+      if (m.myMediaId) return { start: m.start, end: m.end, mediaId: m.myMediaId, kind: m.myKind, query: m.term, ...(m.myKind === 'video' && m.myAt > 0 ? { at: m.myAt } : {}), ...(m.gemini ? { credit: 'Imagem criada com IA (Gemini)' } : {}), ...photoOpts(i), ...frame };
       const c = m.candidates[m.pick];
       if (!c) return { start: m.start, end: m.end, remove: true };
-      if (c.mediaId) return { start: m.start, end: m.end, mediaId: c.mediaId, kind: c.kind, query: m.term, ...(c.kind === 'video' ? { at: c.at || 0 } : { drift: true }), ...frame }; // do acervo da pessoa
-      return { start: m.start, end: m.end, url: c.link, thumb: c.thumb || undefined, kind: c.kind, ...(c.logo ? { logo: true } : {}), ...(c.drift && c.kind !== 'video' ? { drift: true } : {}), query: m.term, credit: c.credit || null, ...(c.license ? { license: c.license } : {}), ...(c.page ? { page: c.page } : {}), ...(c.ping ? { ping: c.ping } : {}), ...(c.source === 'youtube' ? { query: m.query || m.term, ...(Number.isFinite(m.ytAt) ? { at: m.ytAt } : Number.isFinite(c.at) ? { at: c.at } : {}), ...(c.own ? { own: true } : {}) } : {}), ...frame };
+      if (c.mediaId) return { start: m.start, end: m.end, mediaId: c.mediaId, kind: c.kind, query: m.term, ...(c.kind === 'video' ? { at: c.at || 0 } : {}), ...photoOpts(i), ...frame }; // do acervo da pessoa
+      return { start: m.start, end: m.end, url: c.link, thumb: c.thumb || undefined, kind: c.kind, ...(c.logo ? { logo: true } : {}), ...photoOpts(i), query: m.term, credit: c.credit || null, ...(c.license ? { license: c.license } : {}), ...(c.page ? { page: c.page } : {}), ...(c.ping ? { ping: c.ping } : {}), ...(c.source === 'youtube' ? { query: m.query || m.term, ...(Number.isFinite(m.ytAt) ? { at: m.ytAt } : Number.isFinite(c.at) ? { at: c.at } : {}), ...(c.own ? { own: true } : {}) } : {}), ...frame };
     });
   }
 
@@ -3771,6 +3792,8 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
         brollLayout: brollLayoutSel,
         imageSource,
         brollLibrary,
+        brollMove,
+        brollDepth,
         textBehind: textBehindOn,
       },
       ));
@@ -5545,9 +5568,20 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
   } : {
     width: '100%', height: '100%', objectFit: 'cover', display: 'block',
     objectPosition: `${brollFocusOf(m).fx * 100}% ${brollFocusOf(m).fy * 100}%`,
-    transform: `scale(${((m?.zoom || 1) * ((m?.myMediaId ? m.gemini : m?.candidates?.[m.pick]?.drift) ? stillDrift(cur, m.start, m.end) : 1)).toFixed(4)})`, transformOrigin: `${brollFocusOf(m).fx * 100}% ${brollFocusOf(m).fy * 100}%`,
+    transform: `scale(${m?.zoom || 1})`, transformOrigin: `${brollFocusOf(m).fx * 100}% ${brollFocusOf(m).fy * 100}%`,
     filter: videoFilterFx,
   });
+
+  /** A imagem do B-roll na prévia: foto com a câmera andando, ou parada (logo, miniatura de vídeo). */
+  const brollPic = (m, extra = {}) => {
+    const i = brollReview?.moments?.indexOf(m);
+    const mv = photoMoves[i];
+    const th = thumbOf(m);
+    if (!mv || mv === 'still') return <img src={th} alt="" draggable={false} {...extra} style={{ ...brollImgStyle(m), position: 'absolute', inset: 0 }} />;
+    const f = brollFocusOf(m);
+    return <BrollPhoto thumb={th} from={photoOf(m)} move={mv} deep={brollDepth} fx={f.fx} fy={f.fy} zoom={m.zoom || 1} filter={videoFilterFx} {...extra}
+      p={cur >= m.start && cur < m.end ? (cur - m.start) / Math.max(0.6, m.end - m.start) : 0} />;
+  };
 
   // Prévia 9:16 = o que sai no vídeo naquele instante: com B-roll ativo, tela dividida
   // (ou B-roll em tela cheia); sem B-roll, o VÍDEO INTEIRO com o enquadramento.
@@ -5671,7 +5705,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
       <div key="broll" onPointerDown={onDown} style={{ height: previewMode === 'split' ? '50%' : previewMode === 'broll' ? '100%' : '0%', display: previewMode === 'video' ? 'none' : 'grid', position: 'relative', overflow: 'hidden', cursor: ok ? 'grab' : 'default', placeItems: 'center', background: 'repeating-linear-gradient(45deg, rgba(255,255,255,0.05), rgba(255,255,255,0.05) 8px, rgba(255,255,255,0.02) 8px, rgba(255,255,255,0.02) 16px)', color: C.faint }}>
         {ok ? (
           <>
-            <img src={th} alt="" draggable={false} onError={() => setBadThumbs((bt) => new Set(bt).add(th))} style={{ ...brollImgStyle(brollShown), position: 'absolute', inset: 0 }} />
+            {brollPic(brollShown, { onError: () => setBadThumbs((bt) => new Set(bt).add(th)) })}
             <span style={{ position: 'absolute', left: 6, bottom: 6, fontSize: 9.5, fontWeight: 700, background: 'rgba(0,0,0,0.6)', color: '#fff', borderRadius: 6, padding: '2px 6px' }}>B-roll · arraste</span>
             {guides?.where === 'broll' && <SnapGuides x={guides.x} y={guides.y} />}
           </>
@@ -10131,7 +10165,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                     <div style={{ position: 'absolute', left: vbox.x + vbox.w / 2, top: vbox.y + vbox.h / 2, width: cardW, height: Math.min(cardW * 1.25, vbox.h * 0.8), pointerEvents: 'none',
                       transform: `translate(-50%, calc(-50% + ${(1 - E) * vbox.h * 0.04}px)) rotate(${ang.toFixed(2)}deg) scale(${sc.toFixed(3)})`,
                       borderRadius: cardW * 0.08, overflow: 'hidden', boxShadow: `${vbox.w * 0.017}px ${vbox.w * 0.022}px ${vbox.w * 0.04}px rgba(0,0,0,0.55)` }}>
-                      <img src={brollNow} alt="" style={{ ...brollImgStyle(brollMoment), height: '100%' }} />
+                      {brollPic(brollMoment)}
                       <span style={{ position: 'absolute', top: 6, left: 6, fontSize: 10, fontWeight: 700, background: 'rgba(0,0,0,0.6)', color: '#fff', borderRadius: 6, padding: '2px 6px' }}>B-roll</span>
                     </div>
                   );
@@ -10143,7 +10177,7 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                     top: vbox.y + (brollLayoutSel === 'bottom' ? vbox.h / 2 : 0),
                     height: brollLayoutSel === 'fullscreen' ? vbox.h : vbox.h / 2,
                   }}>
-                    <img src={brollNow} alt="" style={brollImgStyle(brollMoment)} />
+                    {brollPic(brollMoment)}
                     <span style={{ position: 'absolute', top: 6, left: 6, fontSize: 10, fontWeight: 700, background: 'rgba(0,0,0,0.6)', color: '#fff', borderRadius: 6, padding: '2px 6px' }}>B-roll</span>
                   </div>
                 )}
@@ -10453,6 +10487,16 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                   onChange={(e) => { const v = e.target.checked; setBrollLibrary(v); if (brollReview && !['gemini', 'own'].includes(brollReview.source)) reviewBroll(null, null, v); }} />
                 <span>Procurar também no meu acervo<span style={{ display: 'block', color: C.muted, fontSize: 11, lineHeight: 1.4 }}>As fotos e os vídeos que você já enviou têm preferência quando combinam com a fala.</span></span>
               </label>
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12, color: C.text, marginBottom: 8, cursor: 'pointer' }}>
+                <input type="checkbox" data-broll-move checked={brollMove} style={{ marginTop: 2 }} onChange={(e) => setBrollMove(e.target.checked)} />
+                <span>Fotos com movimento<span style={{ display: 'block', color: C.muted, fontSize: 11, lineHeight: 1.4 }}>A câmera aproxima, afasta ou desliza conforme o que você está dizendo.</span></span>
+              </label>
+              {brollMove && (
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12, color: C.text, margin: '0 0 12px 22px', cursor: 'pointer' }}>
+                  <input type="checkbox" data-broll-depth checked={brollDepth} style={{ marginTop: 2 }} onChange={(e) => setBrollDepth(e.target.checked)} />
+                  <span>Com profundidade<span style={{ display: 'block', color: C.muted, fontSize: 11, lineHeight: 1.4 }}>O que está na frente anda mais que o fundo.</span></span>
+                </label>
+              )}
               <div style={{ fontSize: 11.5, color: C.muted, marginBottom: 10 }}>
                 Veja as imagens/vídeos que o sistema escolheu para cada trecho e <b>troque, substitua pela sua mídia ou remova</b> antes de gerar.
                 {billing && !billing.unlimited && <> Cada imagem inserida custa <b>{billing.costs.image} créditos</b>.</>}
@@ -10559,6 +10603,14 @@ export default function TimelineEditor({ transcript, durationSec, sourceId, cata
                               </div>
                             )}
                             {!m.removed && (<>
+                            {photoMoves[i] && (
+                              <div data-photo-move style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center', fontSize: 11.5, color: C.muted }}>
+                                <span style={{ width: '100%' }}>Movimento da câmera{m.move ? '' : `: ${PHOTO_MOVES[photoMoves[i]].toLowerCase()}, pela fala`}</span>
+                                {Object.entries(PHOTO_MOVES).map(([id, label]) => (
+                                  <button key={id} onClick={() => setMoment(i, { move: id === 'auto' ? undefined : id })} style={{ ...framingTab((m.move || 'auto') === id), padding: '4px 8px', fontSize: 11 }}>{label}</button>
+                                ))}
+                              </div>
+                            )}
                             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: C.muted }}>
                               <span style={{ width: 40 }}>Zoom</span>
                               <input type="range" min="1" max="2.5" step="0.05" value={m.zoom || 1} onChange={(e) => setMoment(i, { zoom: Number(e.target.value) })} style={{ flex: 1 }} />

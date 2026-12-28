@@ -423,6 +423,8 @@ export function uploadMedia(file, onProgress) {
   });
 }
 
+/** Foto pequena + mapa de profundidade, para a prévia da câmera andando. `from`: { url } ou { mediaId }. */
+export const brollPhoto = (from) => jsonCall('/broll/photo', 'POST', from);
 /** Rostos de uma imagem do B-roll (miniatura da web ou mídia própria), para o enquadramento
  *  automático pela cabeça. Resolve com { aspect, faces } (faces vazio quando não acha). */
 /** Vídeos e fotos da pessoa como B-roll: acha as cenas e põe cada uma na frase que ela mostra.

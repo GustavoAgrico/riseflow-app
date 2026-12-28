@@ -17,7 +17,9 @@ import { detectFaces } from './brollFaces.js';
 import { llmConfig } from './llm.js';
 import { visionRank, visionReady } from './brollVision.js';
 import { WIDE, lookAll, lookReady, onlyGuess } from './brollLook.js';
-import { STILL_DRIFT, faceFocus } from '../../../shared/brollFocus.js';
+import { faceFocus } from '../../../shared/brollFocus.js';
+import { planMoves } from '../../../shared/photoMove.js';
+import { depthOf, photoClip, photoLanes } from './photoDepth.js';
 import { fitsReal, isDrawn, realFor } from '../../../shared/bibleReal.js';
 import { brollLimit, fitsScene } from '../../../shared/bibleStories.js';
 import { splitPersonCrop, splitFaceFor, splitFaceInWindow } from '../../../shared/splitFrame.js';
@@ -200,12 +202,7 @@ export function brollFrameVf(regionW, regionH, c = {}) {
   const even = (n) => Math.max(2, Math.round(n / 2) * 2);
   const sw = even(regionW * z);
   const sh = even(regionH * z);
-  const cover = (k) => `scale=${even(sw * k)}:${even(sh * k)}:force_original_aspect_ratio=increase:flags=lanczos,crop=${regionW * k}:${regionH * k}:(iw-ow)*${fx.toFixed(3)}:(ih-oh)*${fy.toFixed(3)}`;
-  if (!c.drift || !c.isImage) return cover(1).replace(':flags=lanczos', '');
-  // imagem parada ganha vida: aproxima devagar até o foco (a prévia faz a mesma conta, stillDrift).
-  // O dobro do tamanho antes do zoom deixa o movimento liso (sem o tremido do arredondamento).
-  const n = Math.max(1, Math.round(Math.max(0.6, c.end - c.start) * 30));
-  return `fps=30,${cover(2)},zoompan=z='1+${STILL_DRIFT}*min(1,on/${n})':d=1:x='(iw-iw/zoom)*${fx.toFixed(3)}':y='(ih-ih/zoom)*${fy.toFixed(3)}':s=${regionW}x${regionH}:fps=30`;
+  return `scale=${sw}:${sh}:force_original_aspect_ratio=increase,crop=${regionW}:${regionH}:(iw-ow)*${fx.toFixed(3)}:(ih-oh)*${fy.toFixed(3)}`;
 }
 
 export function faceCropGeometry(inW, inH, regionW, regionH, focus = {}, zoom = 1, headroom = 0) {
@@ -531,7 +528,7 @@ export async function bibleCandidates(m, opts = {}) {
     ...cites.filter((c) => c.source !== 'youtube'),
     ...vids(props.filter((c) => !paintings(c) && fitsReal(c.desc, real))),
     ...cites.filter((c) => c.source === 'youtube').map((c) => ({ ...c, unseen: true })),
-  ].filter((c) => !seen.has(c.id) && seen.add(c.id)).map((c) => (c.kind === 'video' ? c : { ...c, drift: true }));
+  ].filter((c) => !seen.has(c.id) && seen.add(c.id));
   if (named.ytError) out.ytError = named.ytError;
   return out;
 }
@@ -781,6 +778,26 @@ export async function darkLead(file, { isImage = false, probeSec = 6 } = {}) {
   }
 }
 
+/** Cada foto vira um trecho com a câmera andando (shared/photoMove.js). O que falhar fica parado, como foto. */
+async function movePhotos(clips, { work, W, H, on, depth, onProgress }) {
+  const photos = on ? clips.filter((c) => c.isImage && !c.logo) : [];
+  if (!photos.length) return;
+  const moves = planMoves(photos.map((c) => ({ said: c.text || c.term, query: c.query, move: c.move })));
+  const go = photos.map((c, i) => ({ c, move: moves[i], i })).filter((x) => x.move !== 'still');
+  const deep = go.filter((x) => depth && !x.c.flat);
+  const maps = await depthOf(deep.map((x) => x.c.file), { waitMs: 60_000 }).catch((e) => { log.warn(`profundidade: ${e.message}`); return []; });
+  deep.forEach((x, k) => { x.map = maps[k] || null; });
+  let done = 0;
+  await pool(go, photoLanes(), async ({ c, move, i, map }) => {
+    try {
+      c.clip = await photoClip({ file: c.file, dest: path.join(work, `broll_foto_${i}.mp4`), W, H, seconds: Math.max(0.6, c.end - c.start), move, zoom: c.zoom || 1, fx: c.fx ?? 0.5, fy: c.fy ?? 0.5, depth: map });
+      c.move = move;
+    } catch (e) { log.warn(`foto em ${c.start.toFixed(1)}s fica parada: ${e.message}`); }
+    onProgress?.(++done / go.length);
+  });
+  log.ok(`${go.filter((x) => x.c.clip).length} foto(s) com movimento (${go.filter((x) => x.map).length} com profundidade)`);
+}
+
 export async function insertBroll(input, work, meta, analysis, options, onProgress) {
   // Chave da interface (options.pexelsKey) tem prioridade; senão, a do servidor (.env).
   const apiKey = options.pexelsKey || config.broll.pexelsKey;
@@ -854,7 +871,7 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
       const file = path.join(work, `broll_${idx}.${imageExt(img.type)}`);
       await fs.writeFile(file, img.data);
       if (idx === 0) refDone(img);
-      return { ...m, file, isImage: true, link: null, credit: 'Imagem criada com IA (Gemini)', source: 'gemini', drift: true };
+      return { ...m, file, isImage: true, link: null, credit: 'Imagem criada com IA (Gemini)', source: 'gemini' };
     } catch (err) {
       if (err.badKey || err.quota) giveUp = err;
       throw err;
@@ -902,13 +919,13 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
         const dk = await darkLead(file, { isImage });
         if (dk.allDark) { log.warn(`B-roll (plano) em ${start.toFixed(1)}s está todo escuro: fica de fora`); return null; }
         if (p.ping) pingUnsplash(p.ping, config.broll.unsplashKey);
-        return { start, end, query: p.query || 'mídia', term: p.query || null, file, isImage, zoom: p.zoom, fx: p.fx, fy: p.fy, link: p.url || null, credit: p.credit || null, license: p.license || null, page: p.page || null, logo: Boolean(p.logo && isImage), ...(p.drift && isImage ? { drift: true } : {}), ...(dk.offset > 0 && !isImage ? { offset: dk.offset } : {}) };
+        return { start, end, query: p.query || 'mídia', term: p.query || null, file, isImage, zoom: p.zoom, fx: p.fx, fy: p.fy, link: p.url || null, credit: p.credit || null, license: p.license || null, page: p.page || null, logo: Boolean(p.logo && isImage), ...(isImage && p.move ? { move: p.move } : {}), ...(isImage && p.flat ? { flat: true } : {}), ...(dk.offset > 0 && !isImage ? { offset: dk.offset } : {}) };
       }
       const m = item;
       if (m.own) { // vídeo ou foto que a pessoa enviou, já com a cena escolhida
         const file = m.isImage ? m.file : await cutScene(m.file, path.join(work, `broll_${idx}.mp4`), { at: m.at, need: m.end - m.start });
         if (!m.isImage && !(await hasPicture(file))) throw new Error('a cena veio sem imagem');
-        return { ...m, file, link: null, credit: null, ...(m.isImage ? { drift: true } : {}) };
+        return { ...m, file, link: null, credit: null };
       }
       if (source === 'gemini') return await makeImage(m, idx);
       const seenHere = found?.[idx]?.looked ? found[idx] : null;
@@ -956,7 +973,7 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
         if (dk.allDark) { log.info(`B-roll "${m.query}": resultado todo escuro, tentando o próximo`); continue; }
         if (h.ping) pingUnsplash(h.ping, config.broll.unsplashKey);
         if (dk.offset > 0 && !isImage) log.info(`B-roll "${m.query}": começo preto de ${dk.offset.toFixed(2)} s pulado`);
-        return { ...m, file: dest, isImage, link: h.link, credit: h.credit || null, license: h.license || null, page: h.page || null, source: h.source, ...((h.drift || h.source === 'acervo') && isImage ? { drift: true } : {}), logo: Boolean(h.logo && isImage), ...(dk.offset > 0 && !isImage ? { offset: dk.offset } : {}) };
+        return { ...m, file: dest, isImage, link: h.link, credit: h.credit || null, license: h.license || null, page: h.page || null, source: h.source, logo: Boolean(h.logo && isImage), ...(dk.offset > 0 && !isImage ? { offset: dk.offset } : {}) };
       }
       miss.none++;
       return null;
@@ -994,6 +1011,7 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
     if (!Number.isFinite(c.fy)) c.fy = f.fy;
     c.autoFocus = true;
   });
+  await movePhotos(clips, { work, W: cardW, H: cardH, on: options.brollMove !== false, depth: options.brollDepth !== false, onProgress: (p) => onProgress?.(0.4 + 0.15 * p) });
   const framed = clips.filter((c) => c.autoFocus).length;
   if (framed) log.ok(`B-roll enquadrado no rosto em ${framed} de ${clips.length} momento(s)`);
 
@@ -1043,7 +1061,7 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
     }
     parts.push(
       // vídeo mais curto que o momento: segura o último quadro (antes a área ficava vazia)
-      `[${i + 1}:v]${brollFrameVf(cardW, cardH, c)},setsar=1,${c.isImage ? '' : `tpad=stop_mode=clone:stop_duration=${dur},`}` +
+      `[${i + 1}:v]${brollFrameVf(cardW, cardH, c.clip ? {} : c)},setsar=1,${c.isImage && !c.clip ? '' : `tpad=stop_mode=clone:stop_duration=${dur},`}` +
         `trim=0:${dur},setpts=PTS-STARTPTS+${c.start.toFixed(3)}/TB[b${i}]`,
     );
   });
@@ -1141,21 +1159,21 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
   const args = ['-i', input];
   for (const c of clips) {
     // Foto entra como input em loop, limitado à duração do momento.
-    if (c.isImage) args.push('-loop', '1', '-t', Math.max(0.6, c.end - c.start).toFixed(2));
+    if (c.isImage && !c.clip) args.push('-loop', '1', '-t', Math.max(0.6, c.end - c.start).toFixed(2));
     // Vídeo: lê só o trecho usado (antes decodificava o clipe inteiro, mesmo usando 3 s).
     else {
       // começo preto do clipe de banco: entra já na imagem
       if (c.offset > 0) args.push('-ss', c.offset.toFixed(3));
       args.push('-t', (Math.max(0.6, c.end - c.start) + 0.5).toFixed(2));
     }
-    args.push('-i', c.file);
+    args.push('-i', c.clip || c.file);
   }
   if (isSplit && options.personInput) args.push('-i', options.personInput);
   args.push('-filter_complex_script', scriptPath, '-map', '[outv]');
   if (meta.hasAudio) args.push('-map', '0:a', '-c:a', 'copy');
   args.push(...x264Fast(), '-movflags', '+faststart', '-y', output);
 
-  await runFfmpeg(args, { label: 'broll', totalDuration: meta.duration, onProgress: (x) => onProgress?.(0.4 + 0.6 * x) });
+  await runFfmpeg(args, { label: 'broll', totalDuration: meta.duration, onProgress: (x) => onProgress?.(0.55 + 0.45 * x) });
   const nImg = clips.filter((c) => c.isImage).length;
   const layoutLabel = layout === 'fullscreen' ? 'tela cheia' : `tela dividida (${layout === 'top' ? 'em cima' : 'embaixo'})`;
   log.ok(`${clips.length} inserções de B-roll (${clips.length - nImg} vídeos, ${nImg} fotos, ${layoutLabel})`);
@@ -1163,7 +1181,7 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
   const items = clips.map((c) => ({
     start: +c.start.toFixed(3), end: +c.end.toFixed(3), kind: c.isImage ? 'image' : 'video', link: c.link || null,
     query: c.queryPt || c.query || c.term || null, zoom: c.zoom, fx: c.fx, fy: c.fy, credit: c.credit || null,
-    ...(c.license ? { license: c.license } : {}), ...(c.page ? { page: c.page } : {}),
+    ...(c.license ? { license: c.license } : {}), ...(c.page ? { page: c.page } : {}), ...(c.clip ? { move: c.move } : {}),
   }));
   if (visionStats.seen) log.info(`B-roll: ${visionStats.seen} opções olhadas neste computador, ${visionStats.dropped} fora (desenho, texto ou sem relação)`);
   if (visionStats.checked) log.info(`B-roll pela imagem (Claude): ${visionStats.checked} trecho(s) conferidos, ${visionStats.refused} sem imagem que combinasse`);

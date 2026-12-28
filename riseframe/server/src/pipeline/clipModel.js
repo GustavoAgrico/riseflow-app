@@ -2,14 +2,9 @@
 // computador, sem chave de IA. CLIP ViT-B/32 (OpenAI, MIT) para a imagem e a versão multilíngue do texto
 // (sentence-transformers, Apache-2.0), em WebAssembly (onnxruntime-web): igual em Windows, Mac e Linux.
 // Baixado na 1ª vez (226 MB) e conferido pelo SHA-256. Roda numa thread separada, que some ao terminar.
-import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
-import crypto from 'node:crypto';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { Worker } from 'node:worker_threads';
-import { config } from '../config.js';
+import { modelStore } from './modelStore.js';
 import { makeLogger } from '../logger.js';
 
 const log = makeLogger('imagem-ia');
@@ -21,39 +16,10 @@ export const CLIP_FILES = [
   { file: 'clip-dense.safetensors', url: `${TXT}/2_Dense/model.safetensors`, size: 1572984, sha256: 'd12568dc7300970a4d3dbb49068ad16cd89b99840b74b026f8e48071e9414f74' },
   { file: 'clip-vocab.txt', url: `${TXT}/vocab.txt`, size: 995526, sha256: 'fe0fda7c425b48c516fc8f160d594c8022a0808447475c1a7c6d6479763f310c' },
 ];
-const dir = () => path.join(config.paths.data, 'models');
-const have = (f) => { try { return fs.statSync(path.join(dir(), f.file)).size === f.size; } catch { return false; } };
-export const clipReady = () => CLIP_FILES.every(have);
-
-let downloading = null;
-/** Garante o modelo em disco. `onProgress(0..1)` só anda quando há o que baixar. */
-export function ensureClip(onProgress) {
-  if (clipReady()) return Promise.resolve(dir());
-  downloading ||= (async () => {
-    fs.mkdirSync(dir(), { recursive: true });
-    const total = CLIP_FILES.reduce((s, f) => s + f.size, 0);
-    let got = CLIP_FILES.filter(have).reduce((s, f) => s + f.size, 0);
-    log.info('baixando o modelo que entende as imagens (226 MB, só na 1ª vez)…');
-    for (const f of CLIP_FILES) {
-      if (have(f)) continue;
-      const tmp = path.join(dir(), `${f.file}.${process.pid}.tmp`);
-      const sum = crypto.createHash('sha256');
-      const r = await fetch(f.url, { signal: AbortSignal.timeout(15 * 60_000) });
-      if (!r.ok || !r.body) throw new Error(`modelo de imagem: HTTP ${r.status}`);
-      const src = Readable.fromWeb(r.body);
-      src.on('data', (b) => { sum.update(b); got += b.length; for (const cb of watchers) cb(got / total); });
-      try {
-        await pipeline(src, fs.createWriteStream(tmp));
-        if (sum.digest('hex') !== f.sha256) throw new Error('modelo de imagem: o arquivo baixado não confere');
-        fs.renameSync(tmp, path.join(dir(), f.file));
-      } finally { fs.rmSync(tmp, { force: true }); }
-    }
-    return dir();
-  })().finally(() => { downloading = null; });
-  if (onProgress) { watchers.add(onProgress); downloading.finally(() => watchers.delete(onProgress)).catch(() => {}); }
-  return downloading;
-}
-const watchers = new Set();
+const store = modelStore(CLIP_FILES, 'o modelo que entende as imagens');
+export const clipReady = store.ready;
+export const ensureClip = store.ensure;
+export const clipSoon = store.soon;
 
 /** Este computador aguenta o modelo? (site no plano grátis: ele pede ~700 MB e derrubaria tudo) */
 export const clipFits = () => Math.min(os.totalmem(), process.constrainedMemory?.() || Infinity) >= 1.6e9;
