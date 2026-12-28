@@ -55,14 +55,22 @@ export function ensureClip(onProgress) {
 }
 const watchers = new Set();
 
+/** Este computador aguenta o modelo? (site no plano grátis: ele pede ~700 MB e derrubaria tudo) */
+export const clipFits = () => Math.min(os.totalmem(), process.constrainedMemory?.() || Infinity) >= 1.6e9;
+
+/** Semelhança texto × imagem: só a matriz [texto][imagem] do `clipLook`, sem arquivo que não abre. */
+export async function clipSims(texts, images, opt = {}) {
+  const { sims } = await clipLook(texts, images, opt);
+  return sims.map((r) => r.map((v) => v ?? 0));
+}
+
 /**
- * Semelhança texto × imagem. `texts`: [[texto, …]] (várias descrições do mesmo momento viram uma);
- * `images`: JPEG/PNG (Buffer ou data-url). → matriz [texto][imagem]. Erro se o modelo não puder rodar.
+ * `texts`: [[texto, …]] (várias descrições do mesmo momento viram uma); `images`: JPEG/PNG (Buffer ou
+ * data-url) ou o vetor de uma imagem já vista. → { sims: [texto][imagem] (null = não abriu), vecs: vetor
+ * de cada imagem }. Erro se o modelo não puder rodar.
  */
-export async function clipSims(texts, images, { onProgress } = {}) {
-  // servidor pequeno (site no plano grátis): o modelo pede ~700 MB e derrubaria tudo
-  const ram = Math.min(os.totalmem(), process.constrainedMemory?.() || Infinity);
-  if (ram < 1.6e9) throw new Error('pouca memória neste servidor para o modelo que olha as cenas');
+export async function clipLook(texts, images, { onProgress } = {}) {
+  if (!clipFits()) throw new Error('pouca memória neste servidor para o modelo que olha as cenas');
   const models = await ensureClip((p) => onProgress?.(p * 0.5, 'baixando'));
   const pics = images.map((x) => (typeof x === 'string' ? Buffer.from(x.slice(x.indexOf(',') + 1), 'base64') : x));
   const t0 = Date.now();
@@ -73,7 +81,7 @@ export async function clipSims(texts, images, { onProgress } = {}) {
     w.on('message', (m) => {
       if (m.p != null) onProgress?.(0.5 + m.p * 0.5, 'olhando');
       else if (m.error) end(reject, new Error(m.error));
-      else { log.info(`${images.length} cena(s) × ${texts.length} momento(s) olhados em ${((Date.now() - t0) / 1000).toFixed(1)} s`); end(resolve, m.sims); }
+      else { log.info(`${images.length} cena(s) × ${texts.length} momento(s) olhados em ${((Date.now() - t0) / 1000).toFixed(1)} s`); end(resolve, { sims: m.sims, vecs: m.vecs }); }
     });
     w.on('error', (e) => end(reject, e));
     w.on('exit', (c) => { if (c) end(reject, new Error(`o modelo de imagem parou (${c})`)); });

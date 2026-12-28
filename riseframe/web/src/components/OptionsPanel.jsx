@@ -314,6 +314,11 @@ export default function OptionsPanel({ catalog, options, onChange, disabled, vid
             </Row>
           );
         })()}
+        {options.broll && brollUsable && options.imageSource !== 'gemini' && (
+          <Row label="Procurar também no meu acervo" hint="As fotos e os vídeos que você já enviou têm preferência quando combinam com a fala.">
+            <Toggle on={options.brollLibrary === true} onChange={(v) => set({ brollLibrary: v })} />
+          </Row>
+        )}
         {options.broll && brollUsable && catalog.niches && (
           <Row label="Nicho do vídeo" hint="As imagens de apoio combinam com o tema (liderança, médico, mentor...)">
             <Select value={options.niche || 'auto'} options={catalog.niches} onChange={(v) => set({ niche: v })} />

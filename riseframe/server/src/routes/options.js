@@ -184,6 +184,7 @@ optionsRouter.get('/options', async (_req, res) => {
       niche: 'auto',
       brollLayout: 'fullscreen',
       personCrop: 'center',
+      brollLibrary: false, // o acervo da pessoa entra na escolha só quando ela liga
       imageSource: 'mix', // todos os bancos disponíveis (os acervos livres sempre funcionam)
       aspect: 'original',
       reframeTrack: true,

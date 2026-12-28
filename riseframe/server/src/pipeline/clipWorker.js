@@ -21,12 +21,16 @@ async function main() {
   let done = 0;
   const step = () => parentPort.postMessage({ p: ++done / total });
 
-  const vision = await ort.InferenceSession.create(read('clip-vision.onnx'));
+  // imagem já vista (chega como vetor pronto): não passa de novo pelo modelo
+  const vision = pics.some((p) => !Array.isArray(p)) ? await ort.InferenceSession.create(read('clip-vision.onnx')) : null;
   const images = [];
   for (const buf of pics) {
+    if (Array.isArray(buf)) { images.push(buf); step(); continue; }
+    // arquivo que não abre não derruba as outras: fica sem nota
+    const img = await loadImage(Buffer.from(buf)).catch(() => null);
+    if (!img?.width) { images.push(null); step(); continue; }
     // a imagem INTEIRA, espremida no quadrado: o recorte central perdia quem está nas pontas e errava a cena
     const ctx = createCanvas(N, N).getContext('2d');
-    const img = await loadImage(Buffer.from(buf));
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, img.width * 0.03, img.height * 0.03, img.width * 0.94, img.height * 0.94, 0, 0, N, N);
     const px = ctx.getImageData(0, 0, N, N).data;
@@ -36,7 +40,7 @@ async function main() {
     images.push(unit(Array.from(o.image_embeds.data)));
     step();
   }
-  await vision.release();
+  await vision?.release();
 
   const text = await ort.InferenceSession.create(read('clip-text.onnx'));
   const st = read('clip-dense.safetensors');
@@ -59,9 +63,9 @@ async function main() {
     const l = [];
     for (const s of group) l.push(await embed(s));
     const t = l.length > 1 ? unit(l[0].map((_, i) => l.reduce((s, v) => s + v[i], 0))) : l[0];
-    sims.push(images.map((v) => v.reduce((s, x, i) => s + x * t[i], 0)));
+    sims.push(images.map((v) => (v ? v.reduce((s, x, i) => s + x * t[i], 0) : null)));
     step();
   }
-  parentPort.postMessage({ sims });
+  parentPort.postMessage({ sims, vecs: images });
 }
 main().catch((e) => parentPort.postMessage({ error: String(e?.message || e).slice(0, 300) }));

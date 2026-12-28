@@ -135,7 +135,12 @@ function optionsForUser(req) {
   }
   // vídeos de apoio da pessoa (o editor escolhe a hora de cada um)
   if (o.brollMedia?.length) o.brollMedia = o.brollMedia.map((id) => resolveMedia(id)).filter((f) => f && f.kind !== 'audio' && (!f.ownerId || String(f.ownerId) === String(req.user.id))).map((f) => ({ id: f.id, path: f.path, kind: f.kind, name: f.originalname }));
-    // Plano de B-roll: itens com mídia própria (mediaId) viram caminho de arquivo.
+  // o acervo da pessoa entra na escolha do B-roll (só quando ela liga)
+  if (o.broll && o.brollLibrary && req.user?.id) {
+    const used = new Set([...(o.userMedia || []).map((m) => m.mediaId), ...(o.brollMedia || []).map((m) => m.id)]);
+    o.libraryMedia = listLibrary(req.user.id).filter((m) => m.kind !== 'audio' && m.status === 'ok' && !used.has(m.id)).slice(0, 40).map((m) => resolveMedia(m.id)).filter(Boolean).map((f) => ({ id: f.id, path: f.path, kind: f.kind, name: f.originalname }));
+  }
+  // Plano de B-roll: itens com mídia própria (mediaId) viram caminho de arquivo.
   if (o.brollPlan?.length) {
     o.brollPlan = o.brollPlan.map((p) => {
       if (p.mediaId) {
@@ -803,6 +808,7 @@ export function parseOptions(raw) {
     // Título fixo no vídeo e capa (quadro + título em JPG; opcional no início do vídeo).
     headline: sanitizeHeadline(o.headline),
     cover: sanitizeCover(o.cover),
+    brollLibrary: o.brollLibrary === true,
     niche: ['auto', 'leadership', 'mentor', 'medical', 'fitness', 'finance', 'business', 'marketing', 'education', 'tech', 'mindset', 'law', 'realestate', 'faith'].includes(o.niche) ? o.niche : 'auto',
     // Chave do Pexels vinda da interface (opcional). Sanitiza: só o formato esperado
     // (alfanumérico, 20–80 chars) é aceito; qualquer outra coisa é descartada.
@@ -1226,37 +1232,46 @@ jobsRouter.post('/broll/plan', requireAuth, requireVerified, async (req, res) =>
     const { llmConfig } = await import('../pipeline/llm.js');
     const llmCfg = seeingCfg(llmConfig(options), req);
     const visCfg = visionReady(llmCfg) ? llmCfg : null;
-    const find = async (m) => {
+    // com o modelo local: dezenas de opções por momento, todas olhadas de uma vez (brollLook.js)
+    const { WIDE, lookAll, lookReady, onlyGuess } = await import('../pipeline/brollLook.js');
+    const wide = src !== 'gemini' && moments.length > 0 && await lookReady({ waitMs: 15_000 });
+    const search1 = async (m) => {
       const search = {
         source: src, apiKey, google, pixabayKey, orientation,
         ...(m.entity ? { entity: m.entityKind || 'other' } : {}),
         targetH: meta.height || 1920,
-        limit: src === 'mix' ? 9 : 8, unrestricted: google.unrestricted,
+        limit: wide && !m.entity ? WIDE : src === 'mix' ? 9 : 8, unrestricted: google.unrestricted,
       };
       // momento da Bíblia: só imagem real da passagem ou de época (bibleReal.js)
-      const candidates = m.must ? await bibleCandidates(m, search) : await brollCandidates(m.query, search);
+      return m.must ? bibleCandidates(m, search) : brollCandidates(m.query, search);
+    };
+    const inThree = async (fn) => { const r = new Array(moments.length); let next = 0; await Promise.all(Array.from({ length: Math.min(3, moments.length) }, async () => { while (next < moments.length) { const i = next++; r[i] = await fn(moments[i], i); } })); return r; };
+    const lists = await inThree(search1);
+    const looked = wide ? await lookAll(moments.map((m, i) => ({ ...m, cands: lists[i] })), { media: options.libraryMedia || [] }) : null;
+    const find = async (m, i) => {
+      const candidates = lists[i];
       // os mais coerentes com a busca primeiro (o 1º já vem escolhido na revisão); com a visão
       // do Claude, o 1º é o que ele escolheu olhando a imagem com a frase falada
       if (candidates.ytError) ytError = candidates.ytError;
       let sorted = m.entity || m.must || candidates[0]?.source === 'youtube' ? candidates : sortByRelevance(candidates, m.query);
       let noMatch = false;
-      const v = !m.entity && visCfg && sorted.length ? await visionRank(sorted, { text: momentText(transcript.segments, m), query: m.query, cfg: visCfg, max: m.must ? 8 : 5 }) : { used: false };
+      const see = looked?.[i]?.looked ? looked[i] : null;
+      if (see) { sorted = see.cands; noMatch = !sorted.length; }
+      const v = !m.entity && visCfg && sorted.length ? await visionRank(sorted, { text: momentText(transcript.segments, m), query: m.query, cfg: visCfg, max: m.must ? 8 : see ? 6 : 5 }) : { used: false };
       if (v.used && v.none) noMatch = true;
       else if (v.used) sorted = v.cands;
-      else if (sorted[0]?.unseen) noMatch = true; // cena do YouTube que ninguém olhou: fica de opção, desligada
-      return { m, sorted, noMatch };
+      else if (sorted[0]?.unseen || onlyGuess(see)) noMatch = true; // cena do YouTube que ninguém olhou: fica de opção, desligada
+      // na revisão nada some: as recusadas ficam no fim, para quem quiser usar mesmo assim
+      return { m, noMatch, sorted: see ? [...sorted, ...see.out].slice(0, 24) : sorted.slice(0, 24) };
     };
-    // 3 momentos por vez (olhar as imagens de um em um demorava)
-    const found = new Array(moments.length);
-    let nextM = 0;
-    await Promise.all(Array.from({ length: Math.min(3, moments.length) }, async () => { while (nextM < moments.length) { const i = nextM++; found[i] = await find(moments[i]); } }));
+    const found = await inThree(find); // 3 momentos por vez (olhar as imagens de um em um demorava)
     for (const { m, sorted: list, noMatch } of found) {
       let sorted = list;
       // cada momento começa numa mídia diferente (a repetida vai para o fim da lista)
       const fresh = sorted.findIndex((c) => !picked.has(c.id));
       if (fresh > 0 && !m.entity) sorted = [...sorted.slice(fresh), ...sorted.slice(0, fresh)];
       if (sorted[0]) picked.add(sorted[0].id);
-      out.push({ start: m.start, end: m.end, term: m.queryPt || m.term || m.query, query: m.query, candidates: sorted, ...(m.bible ? { bible: m.bible } : {}), ...(noMatch ? { noMatch: true } : {}), ...(m.entity ? { entity: m.entity, entityKind: m.entityKind } : {}) });
+      out.push({ start: m.start, end: m.end, term: m.queryPt || m.term || m.query, query: m.query, candidates: sorted.map(({ file, vec, ...c }) => c), ...(m.bible ? { bible: m.bible } : {}), ...(noMatch ? { noMatch: true } : {}), ...(m.entity ? { entity: m.entity, entityKind: m.entityKind } : {}) });
     }
     res.json({ source: src, moments: out, ...(ytError ? { notice: `As cenas do YouTube não vieram (${ytError}). Usei os acervos livres.` } : {}) });
   } catch (err) {
@@ -1812,7 +1827,7 @@ jobsRouter.post('/remote/broll-search', requireAuth, requireVerified, requireApp
       source, apiKey, pixabayKey, google, noRemote: true, unrestricted: google.unrestricted,
       orientation: req.body?.orientation === 'landscape' ? 'landscape' : 'portrait',
       targetH: Math.min(2160, Number(req.body?.targetH) || 1280),
-      limit: Math.max(1, Math.min(12, Number(req.body?.limit) || 6)),
+      limit: Math.max(1, Math.min(40, Number(req.body?.limit) || 6)), // muitas: o app de PC olha todas com o modelo local
       lang: String(req.body?.lang || '').slice(0, 5),
       ...(['brand', 'person', 'place', 'other'].includes(req.body?.entity) ? { entity: req.body.entity } : {}),
     });
