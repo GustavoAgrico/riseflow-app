@@ -285,6 +285,9 @@ app.use('/api/billing/webhook', billingRoutes.webhookRouter)
 // GET = verificação hub.challenge; POST = eventos (assinatura HMAC).
 app.use('/api/webhook/meta', metaRoutes.webhookRouter)
 
+// Webhook do app do Login do Instagram — PÚBLICO, também antes do catch-all da Evolution.
+app.use('/api/webhook/instagram', require('./routes/instagramLogin').webhookRouter)
+
 // Webhook do WhatsApp Cloud (oficial) — PÚBLICO, antes do catch-all da Evolution.
 app.use('/api/webhook/whatsapp', whatsappCloudRoutes.webhookRouter)
 
@@ -333,6 +336,7 @@ app.use('/api/instance', auth, instanceRoutes)
 app.use('/api/email', auth, mailLimit, emailRoutes)
 app.use('/api/telegram', auth, telegramRoutes)
 app.use('/api/meta', auth, metaRoutes)
+app.use('/api/instagram-login', auth, require('./routes/instagramLogin'))
 app.use('/api/whatsapp-cloud', auth, whatsappCloudRoutes)
 app.use('/api/billing', auth, billingRoutes)
 app.use('/api/ai', auth, aiRoutes)
@@ -412,6 +416,7 @@ server.listen(PORT, () => {
     campaignEngine.start()
     require('./team/routing').start()
     scheduleEngine.start()
+    require('./instagramLogin').start() // renova o acesso do Instagram antes de vencer (60 dias)
     require('./commentDm').start() // lê os comentários do Instagram a cada 2 min (além do webhook)
     require('./prospecting/watcher').start() // busca automática do Pino
     require('./prospecting/outreach').start() // abordagem aprovada: envio devagar, no horário comercial

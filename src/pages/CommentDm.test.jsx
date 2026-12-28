@@ -100,7 +100,12 @@ describe('Comente e receba', () => {
   it('avisa quando a Meta ainda bloqueia e envia para quem já comentou só com confirmação', async () => {
     routes['GET /comment-dm/access'] = { state: 'blocked' }
     renderPage()
-    expect(await screen.findByText(/O Direct ainda não chega para o público/)).toBeInTheDocument()
+    expect(await screen.findByText(/só a primeira mensagem funciona/)).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: /Novo gatilho/ })[0])
+    expect(screen.getByRole('note')).toHaveTextContent(/toca no botão e não recebe o resto/)
+    fireEvent.click(screen.getByLabelText('Primeira mensagem com botão'))
+    expect(screen.queryByRole('note')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar' }))
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
     fireEvent.click(screen.getByRole('button', { name: /Enviar para quem já comentou/ }))
     expect(calls.find(c => c.method === 'POST')).toBeFalsy()

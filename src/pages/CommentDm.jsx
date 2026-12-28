@@ -10,6 +10,7 @@ import {
 import { Layout } from '@components/Layout/Layout'
 import { CountUp, Segmented } from '@components/motion'
 import { useUndoToast } from '@components/UndoToast'
+import { InstagramLoginCard } from '@components/CommentDm/InstagramLoginCard'
 import api from '@services/api'
 import socket, { authenticateSocket } from '@services/socket'
 import { useAuth } from '@context/AuthContext'
@@ -270,7 +271,7 @@ function Step({ n, title, on, onToggle, children }) {
   )
 }
 
-function Editor({ initial, isDemoMode, saving, flowReady, onSave, onCancel }) {
+function Editor({ initial, isDemoMode, saving, flowReady, blocked, onSave, onCancel }) {
   const [d, setD] = useState(() => {
     const base = { ...EMPTY, ...initial }
     return { ...base, keywords: Array.isArray(base.keywords) ? base.keywords.join(', ') : base.keywords, public_reply: base.public_reply || '',
@@ -356,6 +357,11 @@ function Editor({ initial, isDemoMode, saving, flowReady, onSave, onCancel }) {
                     <Switch label="Primeira mensagem com botão" on={buttons} onChange={(v) => setF('open_button', v ? 'Quero o link' : '')} />
                     <span style={{ fontSize: 13 }}>Com botão (o toque abre a conversa e libera os próximos passos)</span>
                   </div>
+                  {blocked && buttons && (
+                    <p role="note" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.45, color: C.yellow }}>
+                      <AlertTriangle size={13} style={{ verticalAlign: -2 }} /> Sem a aprovação da Meta, quem não tem função no app toca no botão e não recebe o resto. Para o público, desligue o botão e coloque o link aqui.
+                    </p>
+                  )}
                   {buttons ? <Field label="Botão">{input('Botão da primeira mensagem', f.open_button, (v) => setF('open_button', v || ' '), { maxLength: 20 })}</Field> : linkFields}
                 </>
               )}
@@ -379,7 +385,7 @@ function Editor({ initial, isDemoMode, saving, flowReady, onSave, onCancel }) {
               </>
             )}
             {flowReady && (
-              <Field label="Se a Meta não deixar mandar o Direct, responder no comentário:" hint="Deixe vazio para não responder nada. O lead é salvo no CRM de qualquer jeito.">
+              <Field label="Se a Meta recusar o Direct, responder no comentário:" hint="Deixe vazio para não responder nada. O lead é salvo no CRM de qualquer jeito.">
                 {input('Resposta quando o Direct falha', f.fallback_reply, (v) => setF('fallback_reply', v))}
               </Field>
             )}
@@ -520,6 +526,7 @@ export function CommentDm() {
           </div>
         </Card>
 
+        {!isDemoMode && <InstagramLoginCard onChange={load} />}
         {!data.flowReady && (
           <Card glow={C.yellow} style={{ padding: 14 }}>
             <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5 }}><Database size={15} color={C.yellow} style={{ verticalAlign: -2 }} /> <b>Falta um passo no banco.</b> Rode <code>supabase/comment_dm_fluxo.sql</code> no Supabase (SQL Editor) para liberar botão, checagem de seguidor, link e pedido de WhatsApp.</p>
@@ -528,15 +535,15 @@ export function CommentDm() {
         {access === 'blocked' && (
           <Card glow={C.yellow} style={{ padding: 14 }}>
             <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55 }}>
-              <AlertTriangle size={15} color={C.yellow} style={{ verticalAlign: -2 }} /> <b>O Direct ainda não chega para o público.</b> A Meta só deixa mandar para quem tem função no app do RiseFlow, até aprovar o acesso avançado.
-              Enquanto isso, quem comentar a palavra-chave <b>entra em Clientes como lead</b> e pode receber a resposta no próprio comentário.
+              <AlertTriangle size={15} color={C.yellow} style={{ verticalAlign: -2 }} /> <b>Para o público, por enquanto só a primeira mensagem funciona.</b> Até aprovar o app do RiseFlow, a Meta não avisa o CRM quando a pessoa toca no botão nem informa se ela segue o perfil.
+              Até lá, use a primeira mensagem <b>sem botão de resposta e com o link direto</b>. Quem comentar entra em Clientes como lead.
             </p>
           </Card>
         )}
 
         <Funnel total={data.total} />
 
-        {editing && <Editor key={editing.id || 'new'} initial={editing.id ? editing : null} isDemoMode={isDemoMode} saving={saving} flowReady={!!data.flowReady} onSave={save} onCancel={() => setEditing(null)} />}
+        {editing && <Editor key={editing.id || 'new'} initial={editing.id ? editing : null} isDemoMode={isDemoMode} saving={saving} flowReady={!!data.flowReady} blocked={access === 'blocked'} onSave={save} onCancel={() => setEditing(null)} />}
 
         {data.triggers.length === 0 && !editing ? (
           <Card>

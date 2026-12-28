@@ -75,6 +75,7 @@ describe('cargos', () => {
     no('Atendente', 'DELETE', '/api/instance/logout')
     no('Atendente', 'GET', '/api/instance/qr')
     no('Supervisor', 'POST', '/api/meta/disconnect')
+    no('Atendente', 'POST', '/api/instagram-login/connect')
     no('Supervisor', 'DELETE', '/api/rest/v1/activity_logs')
     no('Atendente', 'PUT', '/api/voice-agent')
     no('Administrativo', 'POST', '/api/rest/v1/integrations') // texto livre não vira Admin

@@ -32,7 +32,7 @@ const BASE = [
 
 // Extras somados por cargo (cumulativos).
 const SUPERVISOR_EXTRA = ['/monitor', '/reports', '/marketing', '/activity-logs', '/teams']
-const ADMIN_EXTRA = [...SUPERVISOR_EXTRA, '/integrations', '/automation', '/comente-receba', '/goals', '/prospeccao', '/agentes/novo', '/org', '/lgpd']
+const ADMIN_EXTRA = [...SUPERVISOR_EXTRA, '/integrations', '/automation', '/comente-receba', '/instagram/retorno', '/goals', '/prospeccao', '/agentes/novo', '/org', '/lgpd']
 
 const PATHS_BY_ROLE = {
   [ROLES.ATENDENTE]: BASE,
