@@ -67,25 +67,25 @@ davi-ungido-1|A teenage shepherd with dark curly hair holding a staff among a fl
 davi-ungido-2|An old prophet with long white hair pouring oil from a horn on the head of a kneeling teenage shepherd with dark curly hair, his family watching
 davi-ungido-3|A young man with dark curly hair playing a small harp before a tormented older king with a bronze crown sitting on his throne in shadow
 golias-0|A giant warrior almost three meters tall with bronze helmet, armor and a huge spear shouting in a valley before two ancient armies
-golias-1|A teenage shepherd with dark curly hair carrying a bag of bread arriving at an ancient army camp, soldiers looking at him
-golias-2|A teenage boy with dark curly hair wearing an armor too big for him, a king with a bronze crown looking at him in a war tent
+golias-1|A teenage shepherd with dark curly hair carrying a cloth bag with flat round breads arriving at an ancient army camp of tents, soldiers looking at him
+golias-2|Inside a war tent a teenage boy with dark curly hair and no crown looks lost in a soldier armor and helmet far too big for him, an older king with greying beard and bronze crown watches him
 golias-3|Seen from behind a teenage shepherd with dark curly hair who swings a leather sling with a stone in his right hand, far in front of him a giant warrior in bronze scale armor and helmet with a spear, full body visible, in a dry valley
-golias-4|A teenage shepherd with dark curly hair standing before a fallen giant in bronze armor lying on the ground, an army cheering in the background
+golias-4|A teenage shepherd with dark curly hair standing victorious beside a fallen giant warrior in dark bronze scale armor lying face down on the ground, an army cheering far in the background
 saul-caverna-0|A tall king with greying beard, bronze crown and dark red cloak leading hundreds of ancient soldiers with spears through a rocky desert
-saul-caverna-1|A young man with dark curly hair and brown tunic running through a rocky desert canyon, looking back over his shoulder
+saul-caverna-1|A lonely young man with dark curly hair and brown tunic running alone through an empty rocky desert canyon, looking back over his shoulder with fear, dust
 saul-caverna-2|A young warrior with dark curly hair raising his sword in victory in the middle of an ancient battlefield with dust
 saul-caverna-3|A young man with dark curly hair and several armed men hiding in silence in the depths of a dark cave, lit by a weak torch
-saul-caverna-4|A tall king with greying beard, bronze crown and dark red cloak entering a cave alone, bright light behind him, seen from inside the dark cave
+saul-caverna-4|A tall king with greying beard, bronze crown and dark red cloak entering a cave completely alone, bright light behind him, seen from inside the dark cave
 saul-caverna-5|Men with beards whispering urgently to a young man with dark curly hair in a dark cave, one of them offering him a dagger
-saul-caverna-6|Close view of a man's hands cutting the edge of a dark red cloak with a dagger in a dark cave, the king sitting with his back turned
+saul-caverna-6|In a dark cave a young man with dark curly hair and brown tunic crouches in silence and cuts with a dagger the edge of a long dark red cloak worn by a king who sits with his back turned, tense torch light
 saul-caverna-7|A young man with dark curly hair at the entrance of a cave holding up a piece of dark red cloth, calling to a king and his army below
 saul-caverna-8|A tall king with greying beard, bronze crown and dark red cloak crying with his hand on his chest, a young man bowing before him in the desert
-saul-caverna-9|A golden crown being placed on the head of a man with dark curly hair and short beard, a large crowd of ancient Hebrews celebrating
-bate-seba-0|A king with a golden crown looking thoughtfully from the roof terrace of his palace over an ancient city at sunset
-bate-seba-1|An ancient soldier receiving a sealed scroll from a king with a golden crown in a palace hall
-bate-seba-2|An old prophet pointing his finger at a king with a golden crown who looks shaken on his throne
-bate-seba-3|A king kneeling on the floor of his dark palace room crying and praying, his golden crown on the ground beside him
-salomao-0|A young king with a golden crown sleeping in his royal bed while a warm heavenly light fills the room
+saul-caverna-9|An old priest placing a simple plain golden crown without a cross on the head of a man with dark curly hair and short beard in a white and gold robe, a large crowd of ancient Hebrews celebrating
+bate-seba-0|A king with a simple golden crown looking thoughtfully from the roof terrace of his palace over an ancient city at sunset
+bate-seba-1|An ancient soldier receiving a sealed scroll from a king with a simple golden crown in a palace hall
+bate-seba-2|An old prophet pointing his finger at a king with a simple golden crown who looks shaken on his throne
+bate-seba-3|A king kneeling on the floor of his dark palace room crying and praying, his simple golden crown on the ground beside him
+salomao-0|A young king with a simple golden crown sleeping in his royal bed while a warm heavenly light fills the room
 salomao-1|A young king on a golden throne, two women kneeling before him, one of them crying and reaching for a baby held by a soldier
 salomao-2|An immense golden ancient temple with tall bronze columns, a king with raised arms and a huge crowd before it, cloud of glory above
 elias-0|A prophet with wild grey hair sitting beside a small stream in a ravine while black ravens bring him bread
@@ -101,14 +101,14 @@ jo-1|An old man with a grey beard tearing his cloak in despair as a wounded mess
 jo-2|An old man with a grey beard in torn sackcloth sitting on a heap of ashes, suffering, looking up to the grey sky
 jo-3|Three bearded men in robes sitting in silence on the ground with an old suffering man in torn sackcloth
 jo-4|An old man with a grey beard smiling with grateful tears, embracing his grandchildren, green fields and flocks at golden hour
-ester-0|A young queen with long dark hair receiving a golden crown in a luxurious ancient Persian palace
+ester-0|A young queen with long dark hair receiving a simple golden crown in a luxurious ancient Persian palace
 ester-1|A proud Persian nobleman in rich robes looking with hatred at an old Jewish man who refuses to bow at the palace gate
 ester-2|A young queen with long dark hair kneeling in prayer on the floor of a dark palace room, a single lamp
 ester-3|A young queen in a purple gown standing before a Persian king on his throne who extends his golden scepter to her
 ester-4|A young queen at a candlelit banquet table pointing at a terrified nobleman, a Persian king standing up in anger
 fornalha-0|A colossal golden statue in a plain with a huge crowd bowing down, three young men standing upright in the middle
 fornalha-1|Three young men walking unharmed inside a great furnace of flames with a fourth radiant figure among them
-leoes-0|An old man with a white beard and dark blue robe kneeling in prayer at an open window overlooking ancient Babylon at sunset
+leoes-0|An old man with a white beard and dark blue robe kneeling alone in prayer at an open window of a stone room, overlooking the ancient city of Babylon at sunset
 leoes-1|An old man with a white beard and dark blue robe standing calmly inside a dark stone den surrounded by lions lying quietly, a ray of light from above
 leoes-2|A Persian king looking down with joy through the opening of a stone pit at dawn, an old man with a white beard standing safe among lions
 jonas-0|A worried man with a dark beard climbing aboard an ancient wooden sailing ship in a harbor, looking back

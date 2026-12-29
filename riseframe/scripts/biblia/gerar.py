@@ -11,7 +11,7 @@ JESUS = 'Jesus (a man of about 33, olive skin, shoulder-length dark brown hair, 
 MODERN = {'s-biblia', 's-oracao', 's-louvor', 's-igreja', 's-choro', 's-perdao', 's-solidao', 's-esperanca', 's-luz', 's-medo', 's-criacao', 's-ceu', 's-cruz'}
 def prompt(i, t):
     if 'shoulder-length' not in t: t = re.sub(r'\bJesus\b', JESUS, t, count=1)
-    era = '' if i in MODERN else ' Ancient Israel and the Near East in biblical times: olive-skinned Middle Eastern people, rough linen and wool tunics, soldiers in leather and bronze scale armor, rocky desert land, nothing modern, nothing East Asian or medieval.'
+    era = '' if i in MODERN else ' Ancient Israel and the Near East in biblical times: olive-skinned Middle Eastern people, rough linen and wool clothes, nothing modern, nothing East Asian or medieval.' + (' Soldiers wear leather and bronze scale armor.' if re.search(r'soldier|army|armies|warrior|battle|guards|armor|chariot', t) else ' Only the people described are in the scene, no soldiers.')
     return f'{t.strip()}.{era} Photorealistic still frame from a big-budget live-action film, real people with real skin texture, natural cinematic light, 35mm lens, shallow depth of field, subtle film grain, muted earthy colors. Main subject centered. No text.'
 FIRST = 'golias saul-caverna leoes davi-ungido paixao ressurreicao s- prodigo aguas tempestade exodo jose jo noe elias pedro samaritano fluxo lazaro eden isaque sansao fornalha jonas ester natal adultera zaqueu paes samaritana gideao'.split()
 rank = lambda i: next((k for k, f in enumerate(FIRST) if i.startswith(f)), 99)
