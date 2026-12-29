@@ -11,8 +11,8 @@ JESUS = 'Jesus (a man of about 33, olive skin, shoulder-length dark brown hair, 
 MODERN = {'s-biblia', 's-oracao', 's-louvor', 's-igreja', 's-choro', 's-perdao', 's-solidao', 's-esperanca', 's-luz', 's-medo', 's-criacao', 's-ceu', 's-cruz'}
 # cenas de lugar: falar em pele, rosto ou "pessoa principal" faz o modelo pôr gente na frente da paisagem
 # outra semente quando a primeira saiu com defeito (faixas brancas, por exemplo)
-RETRY = {'s-criacao': 1, 'paixao-2': 1, 's-lava-pes': 2, 'exodo-5': 1, 'aguas-1': 1, 'aguas-2': 1, 'prodigo-5': 1, 'paixao-7': 1, 'ressurreicao-2': 1}
-PLACE = set('exodo-0 exodo-2 exodo-4 exodo-5 babel-0 noe-1 elias-2 elias-5 salomao-2 mandamentos-2 jerico-0 jerico-1 gideao-3 jonas-2 fornalha-0 natal-3 natal-5 jaco-1 paixao-6 paixao-8 s-criacao s-ceu s-cruz s-igreja s-luz s-biblia noe-2 exodo-6 jerico-2 adultera-2 paulo-silas-2 isaque-4'.split())
+RETRY = {'s-criacao': 1, 'paixao-2': 1, 's-lava-pes': 2, 'exodo-5': 1, 'aguas-1': 1, 'aguas-2': 2, 'samaritano-1': 1, 'fluxo-1': 1, 'prodigo-5': 1, 'paixao-7': 1, 'ressurreicao-2': 2}
+PLACE = set('fluxo-1 exodo-0 exodo-2 exodo-4 exodo-5 babel-0 noe-1 elias-2 elias-5 salomao-2 mandamentos-2 jerico-0 jerico-1 gideao-3 jonas-2 fornalha-0 natal-3 natal-5 jaco-1 paixao-6 paixao-8 s-criacao s-ceu s-cruz s-igreja s-luz s-biblia noe-2 exodo-6 jerico-2 adultera-2 paulo-silas-2 isaque-4'.split())
 def prompt(i, t):
     if i in PLACE:
         era = '' if i in MODERN else ' Ancient Israel, biblical times.'

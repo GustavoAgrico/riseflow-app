@@ -56,7 +56,7 @@ sansao-1|A very strong man with very long dark braided hair resting with his hea
 sansao-2|A beautiful woman in a purple dress holding ancient scissors and a long dark braid over a sleeping strong man in a dim candlelit room
 sansao-3|A strong man with shaved head and a cloth over his eyes, in bronze chains, pushing a heavy millstone in a dark stone prison
 sansao-4|A very strong man in chains pushing apart two huge stone columns of an ancient temple, the roof cracking and stones falling
-rute-0|A young woman hugging an older woman in mourning clothes on a dusty road in the desert hills
+rute-0|A young woman hugging an older woman in dark mourning clothes on a stony footpath in wild desert hills
 rute-1|A young woman with a beige head covering gathering ears of barley in a golden field at sunrise
 rute-2|A kind bearded landowner offering grain to a young woman with a beige head covering in a golden barley field
 samuel-0|A woman kneeling in tears, praying with moving lips in an ancient temple, an old priest watching her from his seat
@@ -93,7 +93,7 @@ elias-1|A poor widow with a dark head covering kneeling at a low table pours gol
 elias-2|A column of fire falling from the sky on a stone altar on a mountain, a prophet with wild grey hair with raised arms, a crowd falling to its knees
 elias-3|An exhausted prophet with wild grey hair lying under a lonely tree in the desert, bread and a jug of water beside him, soft light
 elias-4|A prophet with wild grey hair covering his face with his cloak at the entrance of a mountain cave, wind and dust outside
-elias-5|A chariot of fire pulled by horses of fire rising to the sky in a whirlwind, a man below looking up with raised arms
+elias-5|Two horses made entirely of living flames pull a small open two-wheeled chariot made of flames up into the clouds, a bright trail of fire and a whirlwind behind it, far below on a rocky hill a tiny man raises his arms, seen from far
 naama-0|A young servant girl speaking kindly to a noble lady in an ancient Syrian palace, a sick general in the background
 naama-1|A military general rising out of a river with water running down his face, looking amazed at his clean skin, servants on the bank
 jo-0|A rich old man with a grey beard smiling among his large family at a banquet, flocks and tents in the background
@@ -131,24 +131,24 @@ cana-0|A joyful ancient Jewish wedding feast at night with oil lamps, a bride wi
 cana-1|Jesus beside six large stone water jars while a servant pours red wine from a jug, surprised guests
 samaritana-0|Jesus sitting on the edge of an old stone well talking to a Samaritan woman with a clay water jar, hot noon light
 samaritana-1|Close view of a Samaritan woman with a clay jar listening with tears in her eyes to Jesus beside a well
-samaritana-2|An excited Samaritan woman calling many people in the street of an ancient village, her clay jar left on the ground
+samaritana-2|An excited woman with a head covering calls with open arms a group of villagers in a narrow dirt street between mud brick houses of an ancient village
 paes-0|Jesus on a green hillside looking with compassion at a huge crowd sitting on the grass by a lake
 paes-1|A young boy offering a small basket with five loaves of bread and two fish to Jesus, a crowd in the background
 paes-2|Disciples handing out bread from overflowing baskets to a huge happy crowd sitting on the grass
 aguas-0|Frightened fishermen in an old wooden boat fighting high waves on a lake at night, strong wind
 aguas-1|Jesus walks towards the camera on top of the surface of a wide lake at night, full body seen from afar, bare feet stepping on the water, his white robe moved by the wind, bright silver reflection of the moon on the waves around him, tiny fishing boat on the horizon
-aguas-2|Close shot at water level in a night storm: a terrified man with short curly hair and beard, only his head, shoulders and one raised arm above the deep dark waves, looks up at Jesus who bends over him and holds his hand firmly, rain and spray
+aguas-2|Two men in a stormy lake at night: on the right Jesus stands above on the crest of a wave and reaches down, on the left a terrified man with short curly hair is in deep dark water up to his neck with one arm stretched up, their two hands clasp each other in the center, spray and moonlight
 aguas-3|Close view of a strong hand grabbing the wrist of a drowning man in dark stormy water
 tempestade-0|An old wooden fishing boat full of frightened men on a violent stormy lake, big waves, lightning
 tempestade-1|Jesus sleeping peacefully on a cushion in the stern of a wooden boat during a violent storm, scared disciples around
 tempestade-2|Jesus standing in a wooden boat with his hand raised towards a stormy sea, the clouds opening with light
 fluxo-0|A pale sick woman with a head covering on the ground in the middle of a dense ancient crowd, reaching forward
-fluxo-1|Close view of a woman's trembling hand touching the edge of a cream linen robe in a crowd
+fluxo-1|Extreme close view of a thin trembling hand of a woman holding the fringed hem of a long cream linen robe near the dusty ground, the sandals and legs of a walking crowd around
 fluxo-2|Jesus turning with compassion to a kneeling woman crying with relief in the middle of a crowd
-lazaro-0|Two worried sisters in ancient Jewish clothes caring for their sick brother lying in bed, lamp light
+lazaro-0|A pale sick man of 35 with a dark beard lying in bed under a wool blanket with closed eyes, two worried women with head coverings sitting beside him, one of them wiping his forehead with a cloth, small clay oil lamp
 lazaro-1|Jesus crying, embracing a woman in mourning clothes, sad people around, village of stone houses
 lazaro-2|Jesus before the entrance of a rock tomb closed with a big round stone, a mourning crowd behind him
-lazaro-3|A man wrapped in white linen strips coming out of a dark rock tomb into the light, people amazed
+lazaro-3|A man fully wrapped in white linen strips walking out of the dark entrance of a rock tomb into the sunlight, two women with head coverings amazed with hands on their faces at the side
 zaqueu-0|A short richly dressed bearded man sitting on the branch of a big sycamore tree looking down at a crowd in the street
 zaqueu-1|Jesus looking up and calling a richly dressed short man who is in a sycamore tree, a crowd around
 zaqueu-2|A richly dressed short bearded man giving handfuls of coins to poor people at the door of his house, smiling
@@ -159,14 +159,14 @@ prodigo-3|A barefoot young man in torn dirty clothes walking alone down a long d
 prodigo-4|Two adult men hugging tightly on a dusty road: an old man with a white beard and dark blue robe and a tall thin man of 25 with dark beard and torn dirty clothes who cries on his shoulder
 prodigo-5|Joyful feast in the courtyard of an old stone house: a tall thin man of 25 with dark beard wearing a fine red robe is embraced from the side by an old man with a white beard and a blue robe, both smiling, guests with clay cups and bread behind them
 prodigo-6|An angry man of 30 with thick black beard and black hair, arms crossed, standing in the dark outside a house at night, golden light of a party with dancing people coming through the doorway behind him
-samaritano-0|A traveller beaten by robbers on a rocky desert road, the robbers running away with his bag
-samaritano-1|A priest in rich robes walking past on the other side of the road, looking away from a wounded man lying on the ground
+samaritano-0|A wounded bearded man in torn clothes lying on the stony ground of a desert canyon path, bruised face, far behind him three hooded robbers run away between the rocks carrying a sack
+samaritano-1|A narrow stony path in a wild desert canyon: in the foreground a wounded bearded man lies on the ground, a priest in long white robes and tall turban walks away behind him with his face turned to the other side
 samaritano-2|A kind man kneeling and bandaging the arm of a wounded man lying on a rocky desert road, a donkey beside them
-samaritano-3|A kind man helping a wounded man off a donkey at the door of an ancient inn at night, the innkeeper with a lamp
+samaritano-3|Night at the wooden door of an ancient stone inn: a man with a dark beard supports with his arm around the shoulders a weak wounded man with bandaged head who can hardly stand, an innkeeper with a white beard holds a small clay oil lamp, a donkey behind them
 adultera-0|Angry religious men with stones in their hands around a frightened woman on the ground, Jesus standing between them
 adultera-1|Close view of Jesus crouching and writing with his finger in the dust of the ground, sandals of men around
 adultera-2|Extreme close view of an open hand above dusty ground, a rough grey stone falling out of it, a few other stones already on the ground
-adultera-3|Jesus offering his hand to a crying woman sitting on the ground, stones left around them, empty square
+adultera-3|Jesus offers his hand to a crying woman with a head covering who sits on the dusty ground, a few rough stones lying around them, empty courtyard of an ancient stone town
 paixao-0|Jesus breaking a flat round bread at a low wooden table with his twelve disciples in an upper room at night, warm light of oil lamps, clay cups with wine
 paixao-1|Jesus kneeling in anguished prayer, leaning on a big rock among old olive trees at night, cold moonlight on his face
 paixao-2|Night scene with two different men: Jesus in a cream tunic stands in front with deep sad eyes, behind his shoulder a man with a short beard and a black hooded cloak lays a hand on his shoulder and turns his eyes to Roman soldiers holding burning torches
@@ -178,17 +178,17 @@ paixao-7|Four bearded men in robes carrying at sunset a long flat wooden stretch
 paixao-8|The inside of an ancient rock tomb at sunrise, a bare stone bench with folded white linen cloth on it, the big round stone rolled aside from the doorway, brilliant golden sunlight streaming in
 ressurreicao-0|Three women in head coverings holding small round clay jars, seen from behind, standing in amazement before the open doorway of a rock tomb that shines with intense white heavenly light
 ressurreicao-1|Side view of two people in a garden at dawn: on the left a crying woman with a head covering kneels and stretches her hands, on the right Jesus stands facing her in a white robe with a gentle smile
-ressurreicao-2|A man with short dark beard and amazed eyes full of tears reaches with his finger towards the open palm of Jesus, who stands in front of him and shows a round red wound in the center of his hand, warm oil lamp light, dark room
+ressurreicao-2|Side view of two men face to face in a dark room with warm lamp light: on the left Jesus holds out his open hand with a red wound in the palm, on the right a younger man with short black hair and short beard touches the wound with his finger, amazed, with tears
 ressurreicao-3|Jesus walking on a country road at sunset between two travellers who listen to him attentively
 ressurreicao-4|Jesus in a radiant white robe stepping out of the dark doorway of a rock tomb into a garden at sunrise, brilliant light shining behind him, the big round stone rolled to one side
-pedro-0|Fishermen pulling a net bursting with fish into an old wooden boat on a lake at dawn, joy on their faces
+pedro-0|Three bearded fishermen in an old wooden boat on a lake at dawn, the boat completely filled with a huge heap of hundreds of shiny silver fish, they pull a heavy net bursting with fish over the side and laugh with joy
 pedro-1|A sturdy fisherman with short grey beard denying with his hands to a servant girl by a bonfire at night in a stone courtyard, a rooster on the wall
 pedro-2|A sturdy man with short grey beard crying bitterly alone against a stone wall at dawn
 pedro-3|Side view on a lake shore at sunrise: on the left Jesus, on the right a sturdy fisherman with short grey beard and brown tunic, both sitting beside a small charcoal fire with fish, talking
 pentecostes-0|Men and women praying in an upper room with small flames of fire above their heads and a strong wind, light
 pentecostes-1|A sturdy man with short grey beard preaching with passion to a big crowd in an ancient Jerusalem square
 saulo-0|A stern man with a dark beard ordering soldiers to arrest a frightened family of first Christians in an ancient house
-saulo-1|A bearded man in Roman era clothes fallen on his knees on a desert road beside his horse, covering his eyes with his arm from an intense beam of white light coming down from the sky
+saulo-1|A bearded man in Roman era clothes fallen on his knees on a stony desert path beside his horse, covering his eyes with his arm from an intense beam of white light coming down from the sky
 saulo-2|An old man laying his hands on the eyes of a blind man with a dark beard sitting in a humble room
 saulo-3|A man with receding dark hair and dark beard preaching to people among the columns of an ancient Greek city
 paulo-silas-0|Two bearded men with feet and hands in chains sitting in a dark Roman stone prison
