@@ -63,7 +63,7 @@ export default function BrollOwnSources({ C, tab: tabStyle, moments, sel, onSel,
   const turn = listed.find((x) => x.i === sel) || listed.find((x) => !x.m.gemini) || listed[0] || null;
   const after = turn && [...listed.slice(listed.indexOf(turn) + 1), ...listed.slice(0, listed.indexOf(turn))].find((x) => !x.m.gemini);
   const goTo = (x) => { if (!x) return; setErr(''); setNote(''); setExtra(''); onSel(x.i); };
-  const promptOf = (m) => appPrompt({ query: m.query, queryPt: m.term, bible: m.bible }, { said: said(m), speech: speech(), extra, aspect: geminiAspect(layout, frameAspect), again: listed.some((x) => x.m.gemini && x.m.key !== m.key) });
+  const promptOf = (m) => appPrompt({ query: m.query, queryPt: m.term, bible: m.bible }, { said: said(m), speech: speech(), extra, aspect: geminiAspect(layout(m), frameAspect), again: listed.some((x) => x.m.gemini && x.m.key !== m.key) });
 
   async function findMoments() {
     setErr(''); setNote('');
@@ -121,7 +121,7 @@ export default function BrollOwnSources({ C, tab: tabStyle, moments, sel, onSel,
       for (const { m } of go) {
         if (stop.current) break;
         setBusy({ label: `Criando a imagem ${made + 1} de ${total}: ${m.term || ''}`, p: made / total + 0.03 });
-        const img = await generateBrollImage({ moment: info(m), speech: speech(), extra: only != null ? extra : '', refMediaId: refId, model, layout, frameAspect });
+        const img = await generateBrollImage({ moment: info(m), speech: speech(), extra: only != null ? extra : '', refMediaId: refId, model, layout: layout(m), frameAspect });
         apply({ [m.key]: { myMediaId: img.id, myKind: 'image', myAt: null, myThumb: mediaFileUrl(img.id), gemini: true, own: false, removed: false, autoOff: false, fx: undefined, fy: undefined, zoom: 1 } });
         refId ||= img.id;
         made++;

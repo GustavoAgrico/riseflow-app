@@ -452,11 +452,11 @@ export async function generateBrollImage(body) {
   return d;
 }
 
-export async function brollFaces({ url, mediaId, at }) {
+export async function brollFaces({ url, mediaId, element, at }) {
   const r = await fetch(`${BASE}/broll/faces`, {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(mediaId ? { mediaId, ...(at > 0 ? { at } : {}) } : { url }),
+    body: JSON.stringify(element ? { element } : mediaId ? { mediaId, ...(at > 0 ? { at } : {}) } : { url }),
   });
   if (!r.ok) return { aspect: null, faces: [] };
   return r.json();

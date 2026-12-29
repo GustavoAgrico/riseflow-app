@@ -170,6 +170,7 @@ export const ANIMATED_BACKGROUNDS = new Set(['preto-raios', 'grade-ondulada', 'a
 /** Extensão do arquivo de um elemento (fundos: MP4 animado ou JPG; objetos e rabiscos: PNG). */
 export const elementExt = (id) => {
   const s = String(id);
+  if (s.startsWith('biblia/')) return 'jpg';
   if (!s.startsWith('backgrounds/')) return 'png';
   return ANIMATED_BACKGROUNDS.has(s.slice(12)) ? 'mp4' : 'jpg';
 };

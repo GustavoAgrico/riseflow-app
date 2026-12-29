@@ -29,7 +29,7 @@ export function registerFonts() {
 /** Imagens (objetos 3D) usadas pela cena, já carregadas. */
 async function sceneImages(scene) {
   const ids = new Set(['brain', 'bulb', 'gear', 'real/cursor']);
-  for (const b of scene.beats || []) if (b.data?.element) ids.add(b.data.element);
+  for (const b of scene.beats || []) for (const id of [b.data?.element, b.data?.image]) if (id) ids.add(id);
   const out = new Map();
   for (const id of ids) {
     const file = elementFile(id);
@@ -64,7 +64,7 @@ function frameReader(video, start, len, { W, H, fps, vf = '' }) {
 
 /** Para a cena que passa ATRÁS da pessoa: uma tela à parte, o recorte dela e, se a imagem recua, o próprio quadro. */
 async function personEnv(scene, { W, H, fps, video }) {
-  const beat = (scene.beats || []).find((b) => b.type === 'pf-behind');
+  const beat = (scene.beats || []).find((b) => b.type === 'pf-behind' || b.type === 'pf-art');
   if (scene.style !== 'performance' || !video || !beat) return {};
   const len = scene.end - scene.start + 0.1;
   const shapes = await personFrames(video, scene.start, len, fps).catch((e) => { log.warn(`motion: ${e.message}`); return []; });
@@ -73,7 +73,7 @@ async function personEnv(scene, { W, H, fps, video }) {
   const mask = createCanvas(256, 256);
   const mc = mask.getContext('2d');
   const im = mc.createImageData(256, 256);
-  const look = STAGE_LOOKS[beat.data?.look]; // modelo com palco: precisa sempre da imagem, já na cor dele
+  const look = beat.data?.plain ? null : STAGE_LOOKS[beat.data?.look]; // modelo com palco: precisa sempre da imagem, já na cor dele
   const reader = look || (beat.data?.fit ?? 1) < 0.99 ? frameReader(video, scene.start, len, { W, H, fps, vf: look ? toneVf(look.tone) : '' }) : null;
   const pic = reader && createCanvas(W, H);
   let ok = false;
@@ -104,7 +104,7 @@ export async function renderExplainerScene(scene, { W, H, fps = 30, video = null
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d');
   const over = scene.over === true;
-  const env = { W, H, image: (id) => imgs.get(id) || imgs.get('brain') || null, ...(await personEnv(scene, { W, H, fps, video })) };
+  const env = { W, H, image: (id) => imgs.get(id) || (String(id).startsWith('biblia/') ? null : imgs.get('brain')) || null, ...(await personEnv(scene, { W, H, fps, video })) };
   const frames = Math.max(1, Math.round((scene.end - scene.start) * fps));
   const ff = spawn(ffmpegPath, ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', String(fps), '-i', '-',
     // sobre a pessoa: guarda a transparência (sem perda; o arquivo vive só durante o render)

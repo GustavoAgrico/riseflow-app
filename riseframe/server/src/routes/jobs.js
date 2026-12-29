@@ -38,7 +38,8 @@ import { musicBeats } from '../pipeline/beats.js';
 import { sanitizeHeadline, sanitizeCover, makeCover } from '../pipeline/headline.js';
 import { outputTarget, cleanFitRanges } from '../pipeline/render.js';
 import { cleanMove } from '../../../shared/photoMove.js';
-import { bibleCandidates, brollCandidates, sortByRelevance, rankByRelevance, resolveSource, googleConfig, googleReady, download } from '../pipeline/broll.js';
+import { bibleImageOf } from '../../../shared/bibleLibrary.js';
+import { bibleCandidates, libraryCandidates, brollCandidates, sortByRelevance, rankByRelevance, resolveSource, googleConfig, googleReady, download } from '../pipeline/broll.js';
 import { detectFaces, detectFacesAtUrl, isPublicUrl } from '../pipeline/brollFaces.js';
 import { realPool } from '../pipeline/realSfx.js';
 import { reverseVideo, stabilizeVideo, cleanStabilize, STABILIZE_LEVELS } from '../pipeline/clipOps.js';
@@ -74,6 +75,7 @@ import { cleanExtraCaptions } from '../../../shared/extraCaptions.js';
 import { brandIn, entityQuery } from '../pipeline/entities.js';
 import { LAYER_ANIMATIONS, BLEND_MODES } from '../pipeline/overlay.js';
 import { cleanEase } from '../../../shared/easing.js';
+import { BROLL_LAYOUT_IDS, cleanBrollLayout } from '../../../shared/brollLayout.js';
 import { cleanCrop, cleanCropRanges, cleanBlanks } from '../pipeline/frame.js';
 import { transcribeRange } from '../pipeline/seqTranscript.js';
 import { editSourceStatus, editSourcePath } from '../pipeline/editSource.js';
@@ -627,6 +629,9 @@ function sanitizeBrollPlan(raw) {
       end,
       kind: p.kind === 'video' ? 'video' : 'image',
       remove: p.remove === true,
+      ...(BROLL_LAYOUT_IDS.includes(p.layout) ? { layout: p.layout } : {}),
+      // cena da biblioteca da Bíblia: o arquivo sai daqui (o navegador só manda o nome)
+      ...(/^biblia\//.test(p.element || '') && elementFile(p.element) ? { file: elementFile(p.element), kind: 'image' } : {}),
       query: typeof p.query === 'string' ? p.query.slice(0, 80) : '',
       // Crédito (autor/licença) da imagem do banco — vai para o relatório do vídeo.
       credit: typeof p.credit === 'string' ? p.credit.replace(/[<>]/g, '').slice(0, 140) : null,
@@ -800,7 +805,7 @@ export function parseOptions(raw) {
     broll: o.broll === true,
     // Layout do B-roll: tela cheia OU tela dividida (metade a metade) com o vídeo
     // da pessoa em cima/baixo e o B-roll na outra metade.
-    brollLayout: ['fullscreen', 'top', 'bottom', 'cartoes'].includes(o.brollLayout) ? o.brollLayout : 'fullscreen',
+    brollLayout: cleanBrollLayout(o.brollLayout),
     // Posição vertical da pessoa na tela dividida (fallback quando não há enquadramento).
     personCrop: ['top', 'center', 'bottom'].includes(o.personCrop) ? o.personCrop : 'center',
     // Enquadramento no rosto (tela dividida): foco X/Y em 0–1 e zoom 1–2.5. Sem foco
@@ -1279,6 +1284,9 @@ jobsRouter.post('/broll/plan', requireAuth, requireVerified, async (req, res) =>
       else if (v.used) sorted = v.cands;
       else if (sorted[0]?.unseen || onlyGuess(see)) noMatch = true; // cena do YouTube que ninguém olhou: fica de opção, desligada
       // na revisão nada some: as recusadas ficam no fim, para quem quiser usar mesmo assim
+      // a cena da biblioteca do app vem na frente (é daquele momento da história); o resto fica de opção
+      const scenes = libraryCandidates(m.bible);
+      if (scenes.length) return { m, noMatch: false, sorted: [...scenes.slice(0, 1), ...sorted, ...scenes.slice(1), ...(see ? see.out : [])].slice(0, 26) };
       return { m, noMatch, sorted: see ? [...sorted, ...see.out].slice(0, 24) : sorted.slice(0, 24) };
     };
     const found = await inThree(find); // 3 momentos por vez (olhar as imagens de um em um demorava)
@@ -1378,9 +1386,10 @@ jobsRouter.post('/broll/generate', requireAuth, requireVerified, async (req, res
 // de quem aparece, com a MESMA conta do render (shared/brollFocus.js). Sem rosto: faces [].
 jobsRouter.post('/broll/faces', requireAuth, async (req, res) => {
   try {
-    const { url, mediaId } = req.body || {};
+    const { url, mediaId, element } = req.body || {};
     let det = null;
-    if (typeof mediaId === 'string' && mediaId) {
+    if (/^biblia\//.test(element || '') && elementFile(element)) det = await detectFaces(elementFile(element), { at: 0.5 });
+    else if (typeof mediaId === 'string' && mediaId) {
       const m = resolveMedia(mediaId);
       if (!m || (m.ownerId && String(m.ownerId) !== String(req.user?.id))) return res.status(404).json({ error: 'mídia não encontrada' });
       if (m.kind === 'audio') return res.json({ aspect: null, faces: [] });
@@ -1401,8 +1410,9 @@ jobsRouter.post('/broll/faces', requireAuth, async (req, res) => {
 // ainda está baixando; pedir de novo depois.
 jobsRouter.post('/broll/photo', requireAuth, requireVerified, async (req, res) => {
   try {
-    const { url, mediaId } = req.body || {};
+    const { url, mediaId, element } = req.body || {};
     const { previewPhoto } = await import('../pipeline/photoDepth.js');
+    if (/^biblia\//.test(element || '') && elementFile(element)) return res.json(await previewPhoto({ file: elementFile(element), key: `e:${element}` }));
     if (typeof mediaId === 'string' && mediaId) {
       const m = resolveMedia(mediaId);
       if (!m || m.kind !== 'image' || (m.ownerId && String(m.ownerId) !== String(req.user?.id))) return res.status(404).json({ error: 'mídia não encontrada' });
@@ -1437,7 +1447,10 @@ jobsRouter.post('/broll/search', requireAuth, requireVerified, async (req, res) 
   const brand = brandIn(query);
   try {
     const candidates = await brollCandidates(brand ? entityQuery(brand, 'brand') : query, { source, apiKey, google, pixabayKey, orientation, targetH: 1280, limit: source === 'mix' ? 9 : 8, unrestricted: google.unrestricted, lang: 'pt', ...(brand ? { entity: 'brand' } : {}) });
-    res.json({ source, query, candidates, ...(candidates.ytError ? { notice: candidates.ytError } : {}) });
+    // a busca descreve uma cena da Bíblia ("jogam Daniel na cova"): as da biblioteca do app vêm na frente
+    const own = brand ? null : bibleImageOf(query);
+    const scenes = own ? libraryCandidates(own.replace(/^s-/, '')).map(({ file, ...c }) => c) : [];
+    res.json({ source, query, candidates: [...scenes, ...candidates], ...(candidates.ytError ? { notice: candidates.ytError } : {}) });
   } catch (err) {
     res.status(500).json({ error: err.message || 'falha na busca' });
   }

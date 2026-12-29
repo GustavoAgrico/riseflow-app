@@ -1,3 +1,5 @@
+import { biblePictures } from '../../../shared/bibleLibrary.js';
+import { isSplitLayout } from '../../../shared/brollLayout.js';
 import path from 'node:path';
 import { brollLimit } from '../../../shared/bibleStories.js';
 import { placeOwnMedia } from './ownScenes.js';
@@ -769,7 +771,8 @@ export async function runPipeline(job, onUpdate = () => {}) {
     const outAr = (out?.w || meta.width || 9) / (out?.h || meta.height || 16);
     const face = options.reframeMode === 'split' ? null : faceInFrame(await quickFace(input, meta.duration), meta.width / meta.height, outAr);
     const look = performanceLookOf(options.kineticTheme, options.performanceLook, transcript.segments);
-    const plan = performancePlan({ segments: transcript.segments, dur: meta.duration, aspect: outAr, face, amount: options.kineticAmount, look, available: new Set(Object.keys(SFX_LIBRARY)) });
+    const plan = performancePlan({ segments: transcript.segments, dur: meta.duration, aspect: outAr, face, amount: options.kineticAmount, look, available: new Set(Object.keys(SFX_LIBRARY)),
+      pictures: options.broll ? [] : biblePictures(transcript.segments, { duration: meta.duration }) }); // com B-roll ligado, a cena já entra por ele
     Object.assign(options, performanceCaption(options, options.kineticTheme));
     options.kinetic = false;
     if (plan.scenes.length) {
@@ -1102,11 +1105,12 @@ export async function runPipeline(job, onUpdate = () => {}) {
     const r = await insertBroll(input, work, meta, brollAnalysis, { ...options, _speech: (transcript.segments || []).map((s) => s.text || '').join(' ').slice(0, 1200), personInput, personMeta, personMotion: underlayMotion || (preMotionInput ? personMotion : null) }, st.onProgress);
     input = r.output;
     // só na tela dividida: a legenda centraliza na linha entre as duas metades
-    brollWindows = r.layout && r.layout !== 'fullscreen' ? (r.items || []).map((it) => ({ start: it.start, end: it.end })) : [];
+    brollWindows = (r.items || []).filter((it) => isSplitLayout(it.layout)).map((it) => ({ start: it.start, end: it.end }));
+    const covers = (r.items || []).filter((it) => !it.layout || it.layout === 'fullscreen');
     // Corte de podcast (entrevista): com a imagem cobrindo o vídeo, a legenda empilhada dá lugar à
     // legenda pequena embaixo, como nas referências
-    if (r.items?.length && Array.isArray(options.textLayers) && !brollWindows.length) {
-      const so = stackOutside(options.textLayers, r.items.map((it) => ({ start: Number(it.start), end: Number(it.end) })));
+    if (covers.length && Array.isArray(options.textLayers)) {
+      const so = stackOutside(options.textLayers, covers.map((it) => ({ start: Number(it.start), end: Number(it.end) })));
       if (so.freed.length) {
         options.textLayers = so.layers;
         const back = (w) => w.khid && so.freed.some((g) => (w.start + w.end) / 2 >= g.start - 0.05 && (w.start + w.end) / 2 <= g.end + 0.05);

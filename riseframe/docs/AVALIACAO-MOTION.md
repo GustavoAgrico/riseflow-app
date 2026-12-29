@@ -1,4 +1,4 @@
-# Avaliação de motion e interações do editor (v1.113 → v1.160)
+# Avaliação de motion e interações do editor (v1.113 → v1.161)
 
 ## O que o editor já tinha
 
@@ -143,6 +143,34 @@ em 3D, modelos GLB e o render 4K por página — o Riseframe aplica as regras so
   travava o FFmpeg em ~1 de cada 6 renders e segurou a publicação. Agora a camada e a máscara
   ganham o mesmo tamanho fixo (`scale=L:A` nos dois lados); 0 travamentos em 80 renders seguidos.
   Teste novo: máscara numa camada pequena (PiP).
+
+## v1.161 — Motion variado, tela por momento no B-roll e biblioteca de cenas da Bíblia
+
+Pedidos do dono: "motions … não todos com mesmo estilo da pessoa entre textos e elementos", "apenas 1 estilo", "deixe mais
+premium possível"; "opção na timeline de deixar [o B-roll] tela cheia ou dividida"; "imagens e vídeos que dão contexto,
+principalmente da bíblia".
+
+**Motion.** As 41 referências da pasta foram revistas só pela pergunta "como a tela muda ao longo do vídeo": quem fala fica
+quase sempre limpo, e o que varia é o formato.
+- A pessoa recortada com a palavra atrás (ou anel no rosto) existe em **um** modelo: Editorial P&B (`person: true`). Nos
+  outros ela aparece como foi filmada, com texto na frente, e as telas cheias não têm o rosto.
+- Cenas novas: objeto saltando de um círculo, caixa de seleção escrita pelo cursor, lista que vai entrando (frases irmãs:
+  "quando… quando…"), imagem da cena com título. Tela cheia com três montagens que se alternam (a do modelo, a palavra em
+  eco e a palavra no pé), entrando e saindo numa varredura. No máximo ~40% do vídeo coberto.
+- As cenas salvas em projetos da 1.159/1.160 continuam abrindo como eram.
+
+**B-roll.** Cada momento tem a sua tela: cheia, dividida (você embaixo ou em cima) ou cartão (`shared/brollLayout.js`, a
+mesma conta na prévia e no vídeo). "Variado" é o padrão. Na timeline, o botão no bloco troca com um clique; no painel do
+momento, os quatro botões. A legenda vai para o meio só nos momentos divididos.
+
+**Bíblia.** Os bancos gratuitos quase não têm a cena falada; o editor caía num substituto ("um leão", "uma espada"). Agora
+há uma biblioteca no app (`shared/bibleLibrary.js`, `server/assets/elements/biblia`): uma imagem realista por momento das 37
+histórias que o editor reconhece, mais os símbolos de fé.
+- No automático, o momento reconhecido usa a cena dele, sem internet; a câmera anda na foto como nas outras.
+- No painel do momento: **Cenas da Bíblia**, com busca. A busca normal também entende "jogam Daniel na cova".
+- Sem B-roll, as cenas entram no motion ("Imagem da cena com título").
+- Feitas com modelo aberto (Z-Image-Turbo, Apache 2.0) por `scripts/biblia` (`cenas.txt` → `gerar.py` → `instalar.mjs`). São
+  imagens criadas com IA, e o crédito diz isso. São fotos com movimento, não filmagens.
 
 ## v1.160 — Imagens do Gemini de graça, pelo app
 

@@ -98,6 +98,7 @@ optionsRouter.get('/options', async (_req, res) => {
       ...Object.entries(NICHES).map(([id, n]) => ({ id, label: n.label })),
     ],
     brollLayouts: [
+      { id: 'variado', label: 'Variado' },
       { id: 'fullscreen', label: 'Tela cheia' },
       { id: 'top', label: 'Apoio em cima' },
       { id: 'bottom', label: 'Apoio embaixo' },
@@ -182,7 +183,7 @@ optionsRouter.get('/options', async (_req, res) => {
       motionIntensity: 'medio',
       broll: false,
       niche: 'auto',
-      brollLayout: 'fullscreen',
+      brollLayout: 'variado',
       personCrop: 'center',
       brollMove: true, // as fotos do B-roll ganham movimento pela fala
       brollDepth: true, // e profundidade (a frente anda mais que o fundo)
