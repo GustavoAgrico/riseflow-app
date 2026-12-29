@@ -13,7 +13,7 @@ noe-1|Pairs of elephants, giraffes, lions and zebras walking up a wooden ramp in
 noe-2|A gigantic wooden ark floating among huge stormy ocean waves, heavy rain, lightning crossing a black sky, seen from far
 noe-3|A white dove with a small olive branch in its beak landing on the hands of an old man with a long grey beard at the window of a wooden ship
 noe-4|An old man with a long grey beard and his family kneeling by a stone altar on a mountain, a bright rainbow in the sky, a wooden ark resting behind
-babel-0|Hundreds of ancient workers building an immense spiral brick tower that rises into the clouds, ancient Mesopotamia
+babel-0|An immense spiral brick tower rising into the clouds above an ancient Mesopotamian city, wooden scaffolding, hundreds of tiny workers on its ramps, seen from far
 babel-1|Confused ancient workers shouting and gesturing angrily at each other at the foot of a gigantic unfinished brick tower
 isaque-0|An old man with a long white beard and a teenage boy travelling with a donkey through desert hills at dawn
 isaque-1|A teenage boy carrying a bundle of firewood on his back up a rocky mountain, an old man with a long white beard walking beside him with a torch
@@ -21,30 +21,30 @@ isaque-2|An old man with a long white beard in anguish, looking up to the sky be
 isaque-3|Brilliant light from heaven breaking through the clouds over an old man with a long white beard who looks up in awe beside a stone altar on a mountain top
 isaque-4|A ram with big curved horns caught by its horns in a thorny bush on a rocky mountain
 jaco-0|A tired hunter with red hair and beard reaching for a bowl of red lentil stew offered by his calm younger brother inside an ancient tent
-jaco-1|A young man sleeping on the desert ground with his head on a stone, above him a radiant stairway of light rising to the sky with luminous figures
+jaco-1|A young man sleeping on the desert ground at night with his head on a stone, behind him a huge radiant stairway of golden light rising to the starry sky with luminous figures in white walking on it
 jaco-2|Two men wrestling at night beside a river, one of them surrounded by a soft golden glow, dust in the air
 jaco-3|Two bearded brothers in ancient robes hugging each other and crying in the desert, their families and flocks behind them
-jose-0|A happy teenage boy wearing a long coat of many colorful stripes, his old father smiling at him in front of ancient tents
+jose-0|A happy teenage boy wearing an ankle-length ancient Hebrew robe with broad stripes of red, blue, yellow and green, his old father with a white beard and a headscarf proudly touching his shoulder, ancient goat hair tents behind
 jose-1|A teenage boy in a colorful striped coat telling a story with open hands to his ten older brothers, who look at him with jealousy around a campfire
 jose-2|A teenage boy at the bottom of a deep dry stone well looking up, men's silhouettes at the edge above against the sky
-jose-3|A teenage boy with tied hands being handed over to merchants with camels in the desert, one man holding a bag of silver coins
+jose-3|A teenage boy with tied hands being handed over to merchants with camels in the desert, one bearded man in ancient robes holding a leather bag of silver coins
 jose-4|A young man in white Egyptian linen running away from a room of an Egyptian palace, leaving his cloak behind in a woman's hand
 jose-5|A young man with short beard sitting in a dark ancient Egyptian stone prison, a single ray of light on his calm face
 jose-6|A young man in white Egyptian linen speaking with confidence before the pharaoh of Egypt sitting on a golden throne
 jose-7|A powerful Egyptian governor with golden collar crying and embracing his brothers dressed in simple shepherd clothes in an Egyptian hall
 moises-bebe-0|A baby wrapped in linen inside a wicker basket floating among the reeds of the Nile river, soft morning light
 moises-bebe-1|An Egyptian princess in white linen and golden jewelry lifting a baby out of a wicker basket at the edge of the Nile
-exodo-0|An old man with a long grey beard kneeling barefoot before a bush burning with bright fire on a rocky mountain at dusk
-exodo-1|An old man with a long grey beard and a wooden staff standing firmly before the pharaoh of Egypt on his throne, guards on both sides
-exodo-2|A dark swarm of locusts covering the sky over an ancient Egyptian city and its fields, people running
-exodo-3|A father in ancient Hebrew clothes marking the wooden doorposts of his house with red color using a bunch of hyssop at night, his family inside
-exodo-4|Dozens of ancient Egyptian war chariots pulled by galloping horses charging through desert dust
-exodo-5|An old man with a long grey beard raising his wooden staff on a rock in front of a sea split in two giant walls of water, a huge crowd walking through the dry path
+exodo-0|A leafy green thorn bush growing on a rocky mountain slope, the whole bush wrapped in bright golden flames, an old man with a long grey beard and a shepherd staff kneeling barefoot in awe in front of it at dusk
+exodo-1|Side view inside an Egyptian palace hall: on the left an old Hebrew shepherd with a long grey beard, plain brown wool robe and wooden staff points his finger, on the right a young clean-shaven pharaoh with blue and gold striped headdress sits on a golden throne
+exodo-2|An immense dark cloud made of millions of flying locusts covering the sky above an ancient Egyptian city with temples and palm trees, big locusts in the foreground devouring green wheat, seen from far
+exodo-3|Close side view at night of a bearded man brushing dark red paint with a bunch of green hyssop on the rough wooden beam frame of a mud brick house entrance, a small clay bowl in his other hand, warm lamp light
+exodo-4|A line of ancient Egyptian war chariots, each one a light open two-wheeled cart with a standing archer, pulled by galloping horses across the desert, clouds of dust, seen from the side
+exodo-5|A deep dry corridor of sand between two gigantic vertical walls of blue sea water rising to the sky on the left and on the right, thousands of small people walking along the corridor, in the foreground from behind an old man with a raised wooden staff
 exodo-6|Two huge walls of sea water crashing down over broken ancient chariots, white foam and gigantic waves, epic scale, seen from far
 mandamentos-0|An old man with a long grey beard climbing a rocky mountain covered with thick clouds, lightning and fire at the top
 mandamentos-1|An old man with a long grey beard holding two large stone tablets with ancient engraved letters, his face lit by a strong light, on a mountain
 mandamentos-2|A crowd dancing at night around a shining golden calf statue on a pedestal in a desert camp with bonfires
-jerico-0|Priests in white robes carrying a golden chest on long poles through a river whose water has stopped, a crowd behind them
+jerico-0|Four priests in white robes carrying on their shoulders with two long poles a golden chest with two golden winged figures on top, crossing a dry river bed, a great crowd behind them
 jerico-1|Priests blowing long ram horns while an army marches around the high stone walls of an ancient city
 jerico-2|The high stone walls of an ancient city collapsing, huge blocks falling in an immense cloud of dust, seen from far
 gideao-0|A young farmer threshing wheat hidden inside a stone winepress, looking up surprised at a brilliant light
@@ -105,7 +105,7 @@ ester-0|A young queen with long dark hair receiving a thin golden crown in a lux
 ester-1|A proud Persian nobleman in rich robes looking with hatred at an old Jewish man who refuses to bow at the palace gate
 ester-2|A young queen with long dark hair kneeling in prayer on the floor of a dark palace room, a single lamp
 ester-3|A young queen in a purple gown standing before a Persian king on his throne who extends his golden scepter to her
-ester-4|A young queen at a candlelit banquet table pointing at a terrified nobleman, a Persian king standing up in anger
+ester-4|A young queen at a banquet table with candles and golden goblets points her finger at a terrified nobleman, a Persian king with a dark beard standing up in anger
 fornalha-0|A colossal golden statue in a plain with a huge crowd bowing down, three young men standing upright in the middle
 fornalha-1|Three young men walking unharmed inside a great furnace of flames with a fourth radiant figure among them
 leoes-0|An old man with a white beard and dark blue robe kneeling in prayer at the open window of a dark stone room, sunset light on his face, the towers of ancient Babylon far on the horizon
@@ -127,7 +127,7 @@ tentacao-0|Jesus, a man with shoulder-length dark hair, beard and cream linen tu
 tentacao-1|Jesus kneeling in the desert looking at round stones on the ground, a dark hooded figure standing behind him
 tentacao-2|Jesus standing at the edge of a very high mountain above the kingdoms of the world, a dark hooded figure beside him
 tentacao-3|Jesus resting peacefully in the desert at dawn surrounded by soft luminous figures of light
-cana-0|A joyful ancient Jewish wedding feast with lamps, a bride and groom, guests at long tables, first-century Galilee
+cana-0|A joyful ancient Jewish wedding feast at night with oil lamps, a bride with a veil and a groom, guests at long low tables with clay cups and bread, first-century Galilee
 cana-1|Jesus beside six large stone water jars while a servant pours red wine from a jug, surprised guests
 samaritana-0|Jesus sitting on the edge of an old stone well talking to a Samaritan woman with a clay water jar, hot noon light
 samaritana-1|Close view of a Samaritan woman with a clay jar listening with tears in her eyes to Jesus beside a well
@@ -136,8 +136,8 @@ paes-0|Jesus on a green hillside looking with compassion at a huge crowd sitting
 paes-1|A young boy offering a small basket with five loaves of bread and two fish to Jesus, a crowd in the background
 paes-2|Disciples handing out bread from overflowing baskets to a huge happy crowd sitting on the grass
 aguas-0|Frightened fishermen in an old wooden boat fighting high waves on a lake at night, strong wind
-aguas-1|Jesus in a cream linen tunic walking on the surface of a stormy sea at night, light around him, a wooden boat in the distance
-aguas-2|Jesus standing on the water holding the hand of a frightened fisherman who is sinking in the waves at night
+aguas-1|A stormy sea at night with high dark waves, far out in the middle Jesus stands upright on the surface of the water in a glowing white robe, his bare feet on top of a wave, a small wooden fishing boat behind him, moonlight
+aguas-2|A stormy sea at night: Jesus in a white robe bends down standing on the surface of the waves and pulls up by the arm a terrified bearded man who is sinking in deep dark water up to his chest, spray and moonlight
 aguas-3|Close view of a strong hand grabbing the wrist of a drowning man in dark stormy water
 tempestade-0|An old wooden fishing boat full of frightened men on a violent stormy lake, big waves, lightning
 tempestade-1|Jesus sleeping peacefully on a cushion in the stern of a wooden boat during a violent storm, scared disciples around
@@ -153,12 +153,12 @@ zaqueu-0|A short richly dressed bearded man sitting on the branch of a big sycam
 zaqueu-1|Jesus looking up and calling a richly dressed short man who is in a sycamore tree, a crowd around
 zaqueu-2|A richly dressed short bearded man giving handfuls of coins to poor people at the door of his house, smiling
 prodigo-0|A young man with dark messy hair demanding a bag of coins from his sad old father with a white beard in a rich ancient house
-prodigo-1|A young man laughing at a noisy night feast, throwing coins on the table, wine cups, ancient tavern
+prodigo-1|A laughing young man with dark curly hair at a noisy night feast, throwing coins on a rough wooden table, simple clay cups and clay jugs, musicians, ancient tavern lit by oil lamps
 prodigo-2|A dirty young man in torn clothes sitting in the mud among pigs, hungry and crying
 prodigo-3|A barefoot young man in torn dirty clothes walking alone down a long dusty road towards a distant farm at sunset
-prodigo-4|An old father with a white beard and dark blue robe hugging tightly his young son dressed in torn dirty clothes on a dusty road
-prodigo-5|An old father placing a ring and a fine robe on his young son, servants bringing food for a feast, joy
-prodigo-6|An angry older brother with crossed arms outside a lit house at night while a party goes on inside
+prodigo-4|Two adult men hugging tightly on a dusty road: an old man with a white beard and dark blue robe and a tall thin man of 25 with dark beard and torn dirty clothes who cries on his shoulder
+prodigo-5|An old man with a white beard putting a fine embroidered red robe over the shoulders of a tall thin man of 25 with dark beard who smiles in tears, servants bringing trays of food for a feast
+prodigo-6|An angry man of 30 with thick black beard and black hair, arms crossed, standing in the dark outside a house at night, golden light of a party with dancing people coming through the doorway behind him
 samaritano-0|A traveller beaten by robbers on a rocky desert road, the robbers running away with his bag
 samaritano-1|A priest in rich robes walking past on the other side of the road, looking away from a wounded man lying on the ground
 samaritano-2|A kind man kneeling and bandaging the arm of a wounded man lying on a rocky desert road, a donkey beside them
@@ -188,7 +188,7 @@ pedro-3|Jesus and a sturdy fisherman with grey beard talking beside a small char
 pentecostes-0|Men and women praying in an upper room with small flames of fire above their heads and a strong wind, light
 pentecostes-1|A sturdy man with short grey beard preaching with passion to a big crowd in an ancient Jerusalem square
 saulo-0|A stern man with a dark beard ordering soldiers to arrest a frightened family of first Christians in an ancient house
-saulo-1|A man fallen on the ground beside his horse on a desert road, covering his eyes from an intense light from the sky
+saulo-1|A bearded man in Roman era clothes fallen on his knees on a desert road beside his horse, covering his eyes with his arm from an intense beam of white light coming down from the sky
 saulo-2|An old man laying his hands on the eyes of a blind man with a dark beard sitting in a humble room
 saulo-3|A man with receding dark hair and dark beard preaching to people among the columns of an ancient Greek city
 paulo-silas-0|Two bearded men with feet and hands in chains sitting in a dark Roman stone prison

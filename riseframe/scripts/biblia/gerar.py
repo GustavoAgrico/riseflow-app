@@ -12,7 +12,7 @@ MODERN = {'s-biblia', 's-oracao', 's-louvor', 's-igreja', 's-choro', 's-perdao',
 # cenas de lugar: falar em pele, rosto ou "pessoa principal" faz o modelo pôr gente na frente da paisagem
 # outra semente quando a primeira saiu com defeito (faixas brancas, por exemplo)
 RETRY = {'s-criacao': 1, 'paixao-2': 1, 's-lava-pes': 1}
-PLACE = set('ressurreicao-2 paixao-6 paixao-8 s-criacao s-ceu s-cruz s-igreja s-luz s-biblia noe-2 exodo-6 jerico-2 adultera-2 paulo-silas-2 isaque-4'.split())
+PLACE = set('exodo-0 exodo-2 exodo-4 exodo-5 aguas-1 babel-0 noe-1 elias-2 elias-5 salomao-2 mandamentos-2 jerico-0 jerico-1 gideao-3 jonas-2 fornalha-0 natal-3 natal-5 jaco-1 ressurreicao-2 paixao-6 paixao-8 s-criacao s-ceu s-cruz s-igreja s-luz s-biblia noe-2 exodo-6 jerico-2 adultera-2 paulo-silas-2 isaque-4'.split())
 def prompt(i, t):
     if i in PLACE:
         era = '' if i in MODERN else ' Ancient Israel, biblical times.'
