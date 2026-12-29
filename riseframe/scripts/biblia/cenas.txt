@@ -69,7 +69,7 @@ davi-ungido-3|A young man with dark curly hair playing a small harp before a tor
 golias-0|A giant warrior almost three meters tall with bronze helmet, armor and a huge spear shouting in a valley before two ancient armies
 golias-1|A teenage shepherd with dark curly hair carrying a bag of bread arriving at an ancient army camp, soldiers looking at him
 golias-2|A teenage boy with dark curly hair wearing an armor too big for him, a king with a bronze crown looking at him in a war tent
-golias-3|A teenage shepherd with dark curly hair spinning a leather sling over his head, facing a giant armored warrior in a valley
+golias-3|Seen from behind a teenage shepherd with dark curly hair who swings a leather sling with a stone in his right hand, far in front of him a giant warrior in bronze scale armor and helmet with a spear, full body visible, in a dry valley
 golias-4|A teenage shepherd with dark curly hair standing before a fallen giant in bronze armor lying on the ground, an army cheering in the background
 saul-caverna-0|A tall king with greying beard, bronze crown and dark red cloak leading hundreds of ancient soldiers with spears through a rocky desert
 saul-caverna-1|A young man with dark curly hair and brown tunic running through a rocky desert canyon, looking back over his shoulder

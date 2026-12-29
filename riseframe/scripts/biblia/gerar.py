@@ -11,7 +11,7 @@ JESUS = 'Jesus (a man of about 33, olive skin, shoulder-length dark brown hair, 
 MODERN = {'s-biblia', 's-oracao', 's-louvor', 's-igreja', 's-choro', 's-perdao', 's-solidao', 's-esperanca', 's-luz', 's-medo', 's-criacao', 's-ceu', 's-cruz'}
 def prompt(i, t):
     if 'shoulder-length' not in t: t = re.sub(r'\bJesus\b', JESUS, t, count=1)
-    era = '' if i in MODERN else ' Ancient biblical times, historically accurate clothes and places, nothing modern.'
+    era = '' if i in MODERN else ' Ancient Israel and the Near East in biblical times: olive-skinned Middle Eastern people, rough linen and wool tunics, soldiers in leather and bronze scale armor, rocky desert land, nothing modern, nothing East Asian or medieval.'
     return f'{t.strip()}.{era} Photorealistic still frame from a big-budget live-action film, real people with real skin texture, natural cinematic light, 35mm lens, shallow depth of field, subtle film grain, muted earthy colors. Main subject centered. No text.'
 FIRST = 'golias saul-caverna leoes davi-ungido paixao ressurreicao s- prodigo aguas tempestade exodo jose jo noe elias pedro samaritano fluxo lazaro eden isaque sansao fornalha jonas ester natal adultera zaqueu paes samaritana gideao'.split()
 rank = lambda i: next((k for k, f in enumerate(FIRST) if i.startswith(f)), 99)
@@ -28,6 +28,14 @@ if need:
     torch.save(emb, emb_file); del pipe; gc.collect(); print('textos ok', flush=True)
 pipe = ZImagePipeline.from_pretrained(model, text_encoder=None, tokenizer=None, torch_dtype=torch.bfloat16, low_cpu_mem_usage=True)
 pipe.set_progress_bar_config(disable=True)
+if os.environ.get('MEDIR'):
+    d0 = pipe.vae.decode
+    def dec(*a, **k):
+        t = time.time(); r = d0(*a, **k); print('  vae', round(time.time() - t, 1), flush=True); return r
+    pipe.vae.decode = dec; f0 = pipe.transformer.forward
+    def fw(*a, **k):
+        t = time.time(); r = f0(*a, **k); print('  passo', round(time.time() - t, 1), flush=True); return r
+    pipe.transformer.forward = fw
 for i, p in todo:
     t = time.time(); seed = sum(ord(c) * (k + 7) for k, c in enumerate(i))
     with torch.inference_mode():
