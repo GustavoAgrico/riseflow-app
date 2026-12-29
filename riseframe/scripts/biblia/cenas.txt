@@ -70,7 +70,7 @@ golias-0|A giant warrior almost three meters tall with bronze helmet, armor and 
 golias-1|A teenage shepherd with dark curly hair carrying a cloth bag with flat round breads arriving at an ancient army camp of tents, soldiers looking at him
 golias-2|Inside a war tent a teenage boy with dark curly hair and no crown looks lost in a soldier armor and helmet far too big for him, an older king with greying beard and bronze crown watches him
 golias-3|Seen from behind a teenage shepherd with dark curly hair who swings a leather sling with a stone in his right hand, far in front of him a giant warrior in bronze scale armor and helmet with a spear, full body visible, in a dry valley
-golias-4|A teenage shepherd with dark curly hair in a cream wool tunic holding a leather sling, breathing hard and serious, behind him a very tall dead soldier with leather armor and long beard lying face down in the dust of a dry valley, a cheering crowd far away
+golias-4|View from above of a dry valley: a huge bearded warrior in leather armor lies dead on his back in the dust, a teenage shepherd with dark curly hair and cream wool tunic stands next to the body looking down at it, a leather sling hanging from his hand
 saul-caverna-0|A tall king with greying beard, bronze crown and dark red cloak leading hundreds of ancient soldiers with spears through a rocky desert
 saul-caverna-1|A young man with dark curly hair and brown tunic running through an empty rocky desert canyon, looking back over his shoulder with fear, dust
 saul-caverna-2|A young warrior with dark curly hair raising his sword in victory in the middle of an ancient battlefield with dust
