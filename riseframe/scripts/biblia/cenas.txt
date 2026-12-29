@@ -4,9 +4,9 @@ eden-1|Close view of a large snake coiled on a branch of a fruit tree, a young w
 eden-2|A young woman with long dark hair dressed in leaves holds out a ripe red fruit to a bearded young man dressed in leaves, in a lush garden, tense mood
 eden-3|A frightened man and woman dressed in fig leaves hiding behind the trunk of a huge tree, light rays coming through the forest
 eden-4|A man and a woman dressed in animal skins walking away in sorrow through a barren rocky desert, a glowing garden gate with fire far behind them
-caim-0|Two young brothers in rough wool tunics at two stone altars in a field, one altar burning with bright flames and smoke rising, the other with vegetables and no fire
+caim-0|Two young brothers in rough wool tunics at two stone altars in a field, a lamb burning with bright tall flames on the first altar, a cold pile of vegetables on the second altar, one brother joyful and the other gloomy
 caim-1|Close portrait of an angry young bearded man in a rough brown tunic, clenched jaw, dark stormy field behind him
-caim-2|A bearded man standing in a field at dusk, looking in shock at his own hands, another man lying on the ground far behind him in the tall grass, no blood
+caim-2|A bearded man standing in a field at dusk, looking in shock at his own hands, another man lying on the ground far behind him in the tall grass
 caim-3|A lonely man in a torn cloak walking through a vast cracked desert under a dark sky, seen from behind
 noe-0|An old man with a long grey beard and his sons building a gigantic wooden ship on dry land, wooden scaffolding, hammers, ancient tools
 noe-1|Pairs of elephants, giraffes, lions and zebras walking up a wooden ramp into a gigantic wooden ark, dark storm clouds above
@@ -14,7 +14,7 @@ noe-2|A gigantic wooden ark floating on huge stormy ocean waves under heavy rain
 noe-3|A white dove with a small olive branch in its beak landing on the hands of an old man with a long grey beard at the window of a wooden ship
 noe-4|An old man with a long grey beard and his family kneeling by a stone altar on a mountain, a bright rainbow in the sky, a wooden ark resting behind
 babel-0|Hundreds of ancient workers building an immense spiral brick tower that rises into the clouds, ancient Mesopotamia
-babel-1|Confused ancient workers shouting and gesturing at each other, not understanding one another, at the foot of a gigantic unfinished brick tower
+babel-1|Confused ancient workers shouting and gesturing angrily at each other at the foot of a gigantic unfinished brick tower
 isaque-0|An old man with a long white beard and a teenage boy travelling with a donkey through desert hills at dawn
 isaque-1|A teenage boy carrying a bundle of firewood on his back up a rocky mountain, an old man with a long white beard walking beside him with a torch
 isaque-2|An old man with a long white beard in anguish, looking up to the sky beside a stone altar with firewood on a mountain top, his teenage son sitting on the altar
@@ -63,29 +63,29 @@ samuel-0|A woman kneeling in tears, praying with moving lips in an ancient templ
 samuel-1|A mother in ancient Hebrew clothes presenting her little boy to an old priest with a white beard at the door of an ancient temple
 samuel-2|A young boy in a white linen tunic sitting up in his bed at night in an ancient temple, listening, an oil lamp glowing
 davi-ungido-0|An old prophet with long white hair and beard looking at seven tall young brothers standing in a line in front of a rustic house
-davi-ungido-1|A teenage shepherd with dark curly hair holding a staff among a flock of sheep on green rocky hills at sunset
+davi-ungido-1|A teenage shepherd with dark curly hair holding a staff among his flock of sheep on green rocky hills at sunset
 davi-ungido-2|An old prophet with long white hair pouring oil from a horn on the head of a kneeling teenage shepherd with dark curly hair, his family watching
 davi-ungido-3|A young man with dark curly hair playing a small harp before a tormented older king with a bronze crown sitting on his throne in shadow
 golias-0|A giant warrior almost three meters tall with bronze helmet, armor and a huge spear shouting in a valley before two ancient armies
 golias-1|A teenage shepherd with dark curly hair carrying a cloth bag with flat round breads arriving at an ancient army camp of tents, soldiers looking at him
 golias-2|Inside a war tent a teenage boy with dark curly hair and no crown looks lost in a soldier armor and helmet far too big for him, an older king with greying beard and bronze crown watches him
 golias-3|Seen from behind a teenage shepherd with dark curly hair who swings a leather sling with a stone in his right hand, far in front of him a giant warrior in bronze scale armor and helmet with a spear, full body visible, in a dry valley
-golias-4|A teenage shepherd with dark curly hair standing victorious beside a fallen giant warrior in dark bronze scale armor lying face down on the ground, an army cheering far in the background
+golias-4|A teenage shepherd with dark curly hair in a cream wool tunic holding a leather sling, breathing hard and serious, behind him a very tall dead soldier with leather armor and long beard lying face down in the dust of a dry valley, a cheering crowd far away
 saul-caverna-0|A tall king with greying beard, bronze crown and dark red cloak leading hundreds of ancient soldiers with spears through a rocky desert
-saul-caverna-1|A lonely young man with dark curly hair and brown tunic running alone through an empty rocky desert canyon, looking back over his shoulder with fear, dust
+saul-caverna-1|A young man with dark curly hair and brown tunic running through an empty rocky desert canyon, looking back over his shoulder with fear, dust
 saul-caverna-2|A young warrior with dark curly hair raising his sword in victory in the middle of an ancient battlefield with dust
 saul-caverna-3|A young man with dark curly hair and several armed men hiding in silence in the depths of a dark cave, lit by a weak torch
-saul-caverna-4|A tall king with greying beard, bronze crown and dark red cloak entering a cave completely alone, bright light behind him, seen from inside the dark cave
+saul-caverna-4|Seen from the darkness inside a natural rock cave, a tall king with greying beard, thin bronze crown and long dark red cloak steps in from the bright rough cave mouth
 saul-caverna-5|Men with beards whispering urgently to a young man with dark curly hair in a dark cave, one of them offering him a dagger
 saul-caverna-6|In a dark cave a young man with dark curly hair and brown tunic crouches in silence and cuts with a dagger the edge of a long dark red cloak worn by a king who sits with his back turned, tense torch light
 saul-caverna-7|A young man with dark curly hair at the entrance of a cave holding up a piece of dark red cloth, calling to a king and his army below
 saul-caverna-8|A tall king with greying beard, bronze crown and dark red cloak crying with his hand on his chest, a young man bowing before him in the desert
-saul-caverna-9|An old priest placing a simple plain golden crown without a cross on the head of a man with dark curly hair and short beard in a white and gold robe, a large crowd of ancient Hebrews celebrating
-bate-seba-0|A king with a simple golden crown looking thoughtfully from the roof terrace of his palace over an ancient city at sunset
-bate-seba-1|An ancient soldier receiving a sealed scroll from a king with a simple golden crown in a palace hall
-bate-seba-2|An old prophet pointing his finger at a king with a simple golden crown who looks shaken on his throne
-bate-seba-3|A king kneeling on the floor of his dark palace room crying and praying, his simple golden crown on the ground beside him
-salomao-0|A young king with a simple golden crown sleeping in his royal bed while a warm heavenly light fills the room
+saul-caverna-9|A man with dark curly hair and short beard wearing a shining gold crown and a white royal robe, an old priest with a white beard at his side with raised hands, a happy crowd of ancient Hebrews cheering around them
+bate-seba-0|A king with a thin golden crown looking thoughtfully from the roof terrace of his palace over an ancient city at sunset
+bate-seba-1|An ancient soldier receiving a sealed scroll from a king with a thin golden crown in a palace hall
+bate-seba-2|An old prophet pointing his finger at a king with a thin golden crown who looks shaken on his throne
+bate-seba-3|A king kneeling on the floor of his dark palace room crying and praying, his thin golden crown on the ground beside him
+salomao-0|A young king with a thin golden crown sleeping in his royal bed while a warm heavenly light fills the room
 salomao-1|A young king on a golden throne, two women kneeling before him, one of them crying and reaching for a baby held by a soldier
 salomao-2|An immense golden ancient temple with tall bronze columns, a king with raised arms and a huge crowd before it, cloud of glory above
 elias-0|A prophet with wild grey hair sitting beside a small stream in a ravine while black ravens bring him bread
@@ -101,14 +101,14 @@ jo-1|An old man with a grey beard tearing his cloak in despair as a wounded mess
 jo-2|An old man with a grey beard in torn sackcloth sitting on a heap of ashes, suffering, looking up to the grey sky
 jo-3|Three bearded men in robes sitting in silence on the ground with an old suffering man in torn sackcloth
 jo-4|An old man with a grey beard smiling with grateful tears, embracing his grandchildren, green fields and flocks at golden hour
-ester-0|A young queen with long dark hair receiving a simple golden crown in a luxurious ancient Persian palace
+ester-0|A young queen with long dark hair receiving a thin golden crown in a luxurious ancient Persian palace
 ester-1|A proud Persian nobleman in rich robes looking with hatred at an old Jewish man who refuses to bow at the palace gate
 ester-2|A young queen with long dark hair kneeling in prayer on the floor of a dark palace room, a single lamp
 ester-3|A young queen in a purple gown standing before a Persian king on his throne who extends his golden scepter to her
 ester-4|A young queen at a candlelit banquet table pointing at a terrified nobleman, a Persian king standing up in anger
 fornalha-0|A colossal golden statue in a plain with a huge crowd bowing down, three young men standing upright in the middle
 fornalha-1|Three young men walking unharmed inside a great furnace of flames with a fourth radiant figure among them
-leoes-0|An old man with a white beard and dark blue robe kneeling alone in prayer at an open window of a stone room, overlooking the ancient city of Babylon at sunset
+leoes-0|An old man with a white beard and dark blue robe kneeling in prayer at the open window of a dark stone room, sunset light on his face, the towers of ancient Babylon far on the horizon
 leoes-1|An old man with a white beard and dark blue robe standing calmly inside a dark stone den surrounded by lions lying quietly, a ray of light from above
 leoes-2|A Persian king looking down with joy through the opening of a stone pit at dawn, an old man with a white beard standing safe among lions
 jonas-0|A worried man with a dark beard climbing aboard an ancient wooden sailing ship in a harbor, looking back
@@ -167,11 +167,11 @@ adultera-0|Angry religious men with stones in their hands around a frightened wo
 adultera-1|Close view of Jesus crouching and writing with his finger in the dust of the ground, sandals of men around
 adultera-2|Close view of a man's hand dropping a stone on the dusty ground, blurred people walking away
 adultera-3|Jesus offering his hand to a crying woman sitting on the ground, stones left around them, empty square
-paixao-0|Jesus breaking bread at a long table with his twelve disciples, oil lamps, clay cups, dark room
-paixao-1|Jesus kneeling in prayer against a rock among old olive trees at night, moonlight, anguish on his face
+paixao-0|Jesus breaking a flat round bread at a low wooden table with his twelve disciples in an upper room at night, warm light of oil lamps, clay cups with wine
+paixao-1|Jesus kneeling in anguished prayer, leaning on a big rock among old olive trees at night, cold moonlight on his face
 paixao-2|A bearded man in a dark cloak kissing Jesus on the cheek at night, Roman soldiers with torches behind
 paixao-3|Jesus with tied hands standing before a Roman governor in white and purple toga, a crowd in the distance
-paixao-4|Close portrait of Jesus with a crown of thorns and a dark red cloak, sorrowful peaceful eyes, no blood
+paixao-4|Close portrait of Jesus with a crown of thorns and a dark red cloak, sorrowful peaceful eyes
 paixao-5|Jesus with a crown of thorns carrying a heavy wooden cross through a narrow stone street, Roman soldiers and crying women
 paixao-6|Three wooden crosses on a hill in silhouette against a dark dramatic sky with a ray of light
 paixao-7|Two men and crying women carrying a body wrapped in white linen into a rock tomb at sunset
