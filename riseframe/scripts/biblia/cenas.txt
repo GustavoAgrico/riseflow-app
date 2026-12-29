@@ -17,20 +17,20 @@ babel-0|An immense spiral brick tower rising into the clouds above an ancient Me
 babel-1|Confused ancient workers shouting and gesturing angrily at each other at the foot of a gigantic unfinished brick tower
 isaque-0|An old man with a long white beard and a teenage boy travelling with a donkey through desert hills at dawn
 isaque-1|A teenage boy carrying a bundle of firewood on his back up a rocky mountain, an old man with a long white beard walking beside him with a torch
-isaque-2|An old man with a long white beard in anguish, looking up to the sky beside a stone altar with firewood on a mountain top, his teenage son sitting on the altar
+isaque-2|An old man with a long white beard in anguish raises his eyes to the sky, beside him a teenage boy with dark curly hair sits on a stone altar with firewood, mountain top
 isaque-3|Brilliant light from heaven breaking through the clouds over an old man with a long white beard who looks up in awe beside a stone altar on a mountain top
 isaque-4|A ram with big curved horns caught by its horns in a thorny bush on a rocky mountain
 jaco-0|A tired hunter with red hair and beard reaching for a bowl of red lentil stew offered by his calm younger brother inside an ancient tent
 jaco-1|A young man sleeping on the desert ground at night with his head on a stone, behind him a huge radiant stairway of golden light rising to the starry sky with luminous figures in white walking on it
 jaco-2|Two men wrestling at night beside a river, one of them surrounded by a soft golden glow, dust in the air
-jaco-3|Two bearded brothers in ancient robes hugging each other and crying in the desert, their families and flocks behind them
+jaco-3|Two bearded men hugging each other and crying in the desert, one with red hair and an animal skin over his shoulder, the other with dark hair and a brown robe, camels and flocks behind them
 jose-0|A happy teenage boy wearing an ankle-length ancient Hebrew robe with broad stripes of red, blue, yellow and green, his old father with a white beard and a headscarf proudly touching his shoulder, ancient goat hair tents behind
 jose-1|A teenage boy in a colorful striped coat telling a story with open hands to his ten older brothers, who look at him with jealousy around a campfire
 jose-2|A teenage boy at the bottom of a deep dry stone well looking up, men's silhouettes at the edge above against the sky
 jose-3|A teenage boy with tied hands being handed over to merchants with camels in the desert, one bearded man in ancient robes holding a leather bag of silver coins
-jose-4|A young man in white Egyptian linen running away from a room of an Egyptian palace, leaving his cloak behind in a woman's hand
+jose-4|A young man in a long ankle-length white Egyptian linen robe with one bare shoulder running fast down a corridor of an Egyptian palace, behind him an Egyptian noble woman with golden jewelry holding his empty brown cloak in her raised hand
 jose-5|A young man with short beard sitting in a dark ancient Egyptian stone prison, a single ray of light on his calm face
-jose-6|A young man in white Egyptian linen speaking with confidence before the pharaoh of Egypt sitting on a golden throne
+jose-6|Side view inside an Egyptian palace hall: on the left a young Hebrew man with dark curly hair in a long simple white linen robe stands and speaks with open hands, on the right a middle-aged pharaoh with blue and gold striped headdress sits on a golden throne and listens
 jose-7|A powerful Egyptian governor with golden collar crying and embracing his brothers dressed in simple shepherd clothes in an Egyptian hall
 moises-bebe-0|A baby wrapped in linen inside a wicker basket floating among the reeds of the Nile river, soft morning light
 moises-bebe-1|An Egyptian princess in white linen and golden jewelry lifting a baby out of a wicker basket at the edge of the Nile
@@ -39,7 +39,7 @@ exodo-1|Side view inside an Egyptian palace hall: on the left an old Hebrew shep
 exodo-2|An immense dark cloud made of millions of flying locusts covering the sky above an ancient Egyptian city with temples and palm trees, big locusts in the foreground devouring green wheat, seen from far
 exodo-3|Close side view at night of a bearded man brushing dark red paint with a bunch of green hyssop on the rough wooden beam frame of a mud brick house entrance, a small clay bowl in his other hand, warm lamp light
 exodo-4|A line of ancient Egyptian war chariots, each one a light open two-wheeled cart with a standing archer, pulled by galloping horses across the desert, clouds of dust, seen from the side
-exodo-5|A deep dry corridor of sand between two gigantic vertical walls of blue sea water rising to the sky on the left and on the right, thousands of small people walking along the corridor, in the foreground from behind an old man with a raised wooden staff
+exodo-5|Gigantic ocean waves frozen upright like two towering cliffs of turquoise sea water with white foam on top, one cliff of water on the left and one cliff of water on the right, wet seabed path between them, a long line of tiny people walking on the wet seabed towards the horizon
 exodo-6|Two huge walls of sea water crashing down over broken ancient chariots, white foam and gigantic waves, epic scale, seen from far
 mandamentos-0|An old man with a long grey beard climbing a rocky mountain covered with thick clouds, lightning and fire at the top
 mandamentos-1|An old man with a long grey beard holding two large stone tablets with ancient engraved letters, his face lit by a strong light, on a mountain
@@ -86,10 +86,10 @@ bate-seba-1|An ancient soldier receiving a sealed scroll from a king with a thin
 bate-seba-2|An old prophet pointing his finger at a king with a thin golden crown who looks shaken on his throne
 bate-seba-3|A king kneeling on the floor of his dark palace room crying and praying, his thin golden crown on the ground beside him
 salomao-0|A young king with a thin golden crown sleeping in his royal bed while a warm heavenly light fills the room
-salomao-1|A young king on a golden throne, two women kneeling before him, one of them crying and reaching for a baby held by a soldier
+salomao-1|A young king with a thin golden crown sits on a golden throne, two women kneel before him, one of them crying with her arms stretched towards a baby held by a guard standing at the side
 salomao-2|An immense golden ancient temple with tall bronze columns, a king with raised arms and a huge crowd before it, cloud of glory above
 elias-0|A prophet with wild grey hair sitting beside a small stream in a ravine while black ravens bring him bread
-elias-1|A prophet with wild grey hair and a poor widow with her son looking at a clay jar of flour and a jug of oil in a humble kitchen
+elias-1|A poor widow with a dark head covering kneeling at a low table pours golden oil from a small clay jug into a clay jar, her little son beside her smiling, an old man with wild grey hair sitting in front of them, humble mud brick kitchen
 elias-2|A column of fire falling from the sky on a stone altar on a mountain, a prophet with wild grey hair with raised arms, a crowd falling to its knees
 elias-3|An exhausted prophet with wild grey hair lying under a lonely tree in the desert, bread and a jug of water beside him, soft light
 elias-4|A prophet with wild grey hair covering his face with his cloak at the entrance of a mountain cave, wind and dust outside
@@ -97,9 +97,9 @@ elias-5|A chariot of fire pulled by horses of fire rising to the sky in a whirlw
 naama-0|A young servant girl speaking kindly to a noble lady in an ancient Syrian palace, a sick general in the background
 naama-1|A military general rising out of a river with water running down his face, looking amazed at his clean skin, servants on the bank
 jo-0|A rich old man with a grey beard smiling among his large family at a banquet, flocks and tents in the background
-jo-1|An old man with a grey beard tearing his cloak in despair as a wounded messenger gives him bad news
+jo-1|An old man with a grey beard screaming in despair, on his knees in the dust, pulling open the neck of his torn wool tunic with both hands, a dusty young messenger standing beside him with his head down, tents behind
 jo-2|An old man with a grey beard in torn sackcloth sitting on a heap of ashes, suffering, looking up to the grey sky
-jo-3|Three bearded men in robes sitting in silence on the ground with an old suffering man in torn sackcloth
+jo-3|A thin suffering old man with a white beard and torn sackcloth sits on ashes in the center with his head down, three mature men in rich colored robes and turbans sit on the ground around him in silence
 jo-4|An old man with a grey beard smiling with grateful tears, embracing his grandchildren, green fields and flocks at golden hour
 ester-0|A young queen with long dark hair receiving a thin golden crown in a luxurious ancient Persian palace
 ester-1|A proud Persian nobleman in rich robes looking with hatred at an old Jewish man who refuses to bow at the palace gate
@@ -113,7 +113,7 @@ leoes-1|An old man with a white beard and dark blue robe standing calmly inside 
 leoes-2|A Persian king looking down with joy through the opening of a stone pit at dawn, an old man with a white beard standing safe among lions
 jonas-0|A worried man with a dark beard climbing aboard an ancient wooden sailing ship in a harbor, looking back
 jonas-1|A man with a dark beard being thrown by sailors from an ancient ship into a violent stormy sea with lightning
-jonas-2|Underwater view of a small man sinking in deep blue water before the huge open mouth of a gigantic whale
+jonas-2|Underwater view of the huge open mouth of a gigantic whale in deep blue water, a small bearded man in a long loose linen robe floating in front of the mouth, light rays from the surface
 jonas-3|A man with a dark beard and worn clothes preaching with raised arms in the street of a great ancient Assyrian city
 neemias-0|A sad cupbearer holding a golden cup before a Persian king and queen on their thrones
 neemias-1|Ancient workers rebuilding a great city wall of stone, each one with a tool in one hand and a sword at the waist
@@ -136,8 +136,8 @@ paes-0|Jesus on a green hillside looking with compassion at a huge crowd sitting
 paes-1|A young boy offering a small basket with five loaves of bread and two fish to Jesus, a crowd in the background
 paes-2|Disciples handing out bread from overflowing baskets to a huge happy crowd sitting on the grass
 aguas-0|Frightened fishermen in an old wooden boat fighting high waves on a lake at night, strong wind
-aguas-1|A stormy sea at night with high dark waves, far out in the middle Jesus stands upright on the surface of the water in a glowing white robe, his bare feet on top of a wave, a small wooden fishing boat behind him, moonlight
-aguas-2|A stormy sea at night: Jesus in a white robe bends down standing on the surface of the waves and pulls up by the arm a terrified bearded man who is sinking in deep dark water up to his chest, spray and moonlight
+aguas-1|Jesus walks towards the camera on top of the surface of a wide lake at night, full body seen from afar, bare feet stepping on the water, his white robe moved by the wind, bright silver reflection of the moon on the waves around him, tiny fishing boat on the horizon
+aguas-2|Close shot at water level in a night storm: a terrified man with short curly hair and beard, only his head, shoulders and one raised arm above the deep dark waves, looks up at Jesus who bends over him and holds his hand firmly, rain and spray
 aguas-3|Close view of a strong hand grabbing the wrist of a drowning man in dark stormy water
 tempestade-0|An old wooden fishing boat full of frightened men on a violent stormy lake, big waves, lightning
 tempestade-1|Jesus sleeping peacefully on a cushion in the stern of a wooden boat during a violent storm, scared disciples around
@@ -157,7 +157,7 @@ prodigo-1|A laughing young man with dark curly hair at a noisy night feast, thro
 prodigo-2|A dirty young man in torn clothes sitting in the mud among pigs, hungry and crying
 prodigo-3|A barefoot young man in torn dirty clothes walking alone down a long dusty road towards a distant farm at sunset
 prodigo-4|Two adult men hugging tightly on a dusty road: an old man with a white beard and dark blue robe and a tall thin man of 25 with dark beard and torn dirty clothes who cries on his shoulder
-prodigo-5|An old man with a white beard putting a fine embroidered red robe over the shoulders of a tall thin man of 25 with dark beard who smiles in tears, servants bringing trays of food for a feast
+prodigo-5|Joyful feast in the courtyard of an old stone house: a tall thin man of 25 with dark beard wearing a fine red robe is embraced from the side by an old man with a white beard and a blue robe, both smiling, guests with clay cups and bread behind them
 prodigo-6|An angry man of 30 with thick black beard and black hair, arms crossed, standing in the dark outside a house at night, golden light of a party with dancing people coming through the doorway behind him
 samaritano-0|A traveller beaten by robbers on a rocky desert road, the robbers running away with his bag
 samaritano-1|A priest in rich robes walking past on the other side of the road, looking away from a wounded man lying on the ground
@@ -174,17 +174,17 @@ paixao-3|Jesus with tied hands standing before a Roman governor in white and pur
 paixao-4|Close portrait of Jesus with a crown of thorns and a dark red cloak, sorrowful peaceful eyes
 paixao-5|Jesus with a crown of thorns bent forward under the weight of a very large T-shaped wooden cross resting on his right shoulder, its long beam dragging on the stones behind him, walking up a narrow stone street, crying women along the walls
 paixao-6|Distant view of a bare rocky hill with three tall wooden crosses standing on its top, black silhouettes against a dark stormy sky opened by one ray of golden light
-paixao-7|Two bearded men carrying at sunset a long wooden stretcher into the dark mouth of a rock tomb, the stretcher fully covered by one smooth white linen shroud with the soft outline of a body under it, crying women walking behind
+paixao-7|Four bearded men in robes carrying at sunset a long flat wooden stretcher on their shoulders towards a rock tomb, a body lying flat on it wrapped in white linen, crying women with head coverings walking behind
 paixao-8|The inside of an ancient rock tomb at sunrise, a bare stone bench with folded white linen cloth on it, the big round stone rolled aside from the doorway, brilliant golden sunlight streaming in
 ressurreicao-0|Three women in head coverings holding small round clay jars, seen from behind, standing in amazement before the open doorway of a rock tomb that shines with intense white heavenly light
 ressurreicao-1|Side view of two people in a garden at dawn: on the left a crying woman with a head covering kneels and stretches her hands, on the right Jesus stands facing her in a white robe with a gentle smile
-ressurreicao-2|Extreme close view of two hands in warm oil lamp light: an open palm with an old round nail scar in its center, cream linen sleeve, and the trembling fingertips of another hand reaching to touch the scar
+ressurreicao-2|A man with short dark beard and amazed eyes full of tears reaches with his finger towards the open palm of Jesus, who stands in front of him and shows a round red wound in the center of his hand, warm oil lamp light, dark room
 ressurreicao-3|Jesus walking on a country road at sunset between two travellers who listen to him attentively
 ressurreicao-4|Jesus in a radiant white robe stepping out of the dark doorway of a rock tomb into a garden at sunrise, brilliant light shining behind him, the big round stone rolled to one side
 pedro-0|Fishermen pulling a net bursting with fish into an old wooden boat on a lake at dawn, joy on their faces
 pedro-1|A sturdy fisherman with short grey beard denying with his hands to a servant girl by a bonfire at night in a stone courtyard, a rooster on the wall
 pedro-2|A sturdy man with short grey beard crying bitterly alone against a stone wall at dawn
-pedro-3|Jesus and a sturdy fisherman with grey beard talking beside a small charcoal fire with fish on a lake shore at sunrise
+pedro-3|Side view on a lake shore at sunrise: on the left Jesus, on the right a sturdy fisherman with short grey beard and brown tunic, both sitting beside a small charcoal fire with fish, talking
 pentecostes-0|Men and women praying in an upper room with small flames of fire above their heads and a strong wind, light
 pentecostes-1|A sturdy man with short grey beard preaching with passion to a big crowd in an ancient Jerusalem square
 saulo-0|A stern man with a dark beard ordering soldiers to arrest a frightened family of first Christians in an ancient house
@@ -195,7 +195,7 @@ paulo-silas-0|Two bearded men with feet and hands in chains sitting in a dark Ro
 paulo-silas-1|Two bearded men in chains singing with raised faces and joy in a dark prison cell at midnight, other prisoners listening
 paulo-silas-2|A dark stone prison corridor shaking in an earthquake, heavy iron doors swinging open, broken chains on the floor, falling dust and beams of light
 paulo-silas-3|A Roman jailer on his knees with a lamp before two bearded prisoners in a damaged prison
-s-lava-pes|Jesus kneeling on the floor with a white linen towel tied at his waist, both hands pouring clear water over the bare feet of a seated bearded man, the feet inside a wide clay basin, soft window light in an ancient room
+s-lava-pes|Side view: on the left an old man with a grey beard sits on a wooden bench with his bare feet in a clay basin on the floor, on the right Jesus kneels in front of him and washes his feet with both hands, soft window light in an ancient stone room
 s-batismo|A bearded prophet in camel hair clothes baptizing Jesus in the Jordan river, a ray of light and a white dove above
 s-cura|Side view close-up: Jesus stands facing an old blind beggar with white clouded eyes and gently touches the beggar's eyelid with his fingertips, the beggar lifts his face with hope, ancient sunny street
 s-ovelha|Jesus carrying a small lamb on his shoulders among a flock of sheep on a green hill at sunset

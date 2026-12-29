@@ -11,15 +11,15 @@ JESUS = 'Jesus (a man of about 33, olive skin, shoulder-length dark brown hair, 
 MODERN = {'s-biblia', 's-oracao', 's-louvor', 's-igreja', 's-choro', 's-perdao', 's-solidao', 's-esperanca', 's-luz', 's-medo', 's-criacao', 's-ceu', 's-cruz'}
 # cenas de lugar: falar em pele, rosto ou "pessoa principal" faz o modelo pôr gente na frente da paisagem
 # outra semente quando a primeira saiu com defeito (faixas brancas, por exemplo)
-RETRY = {'s-criacao': 1, 'paixao-2': 1, 's-lava-pes': 1}
-PLACE = set('exodo-0 exodo-2 exodo-4 exodo-5 aguas-1 babel-0 noe-1 elias-2 elias-5 salomao-2 mandamentos-2 jerico-0 jerico-1 gideao-3 jonas-2 fornalha-0 natal-3 natal-5 jaco-1 ressurreicao-2 paixao-6 paixao-8 s-criacao s-ceu s-cruz s-igreja s-luz s-biblia noe-2 exodo-6 jerico-2 adultera-2 paulo-silas-2 isaque-4'.split())
+RETRY = {'s-criacao': 1, 'paixao-2': 1, 's-lava-pes': 2, 'exodo-5': 1, 'aguas-1': 1, 'aguas-2': 1, 'prodigo-5': 1, 'paixao-7': 1, 'ressurreicao-2': 1}
+PLACE = set('exodo-0 exodo-2 exodo-4 exodo-5 babel-0 noe-1 elias-2 elias-5 salomao-2 mandamentos-2 jerico-0 jerico-1 gideao-3 jonas-2 fornalha-0 natal-3 natal-5 jaco-1 paixao-6 paixao-8 s-criacao s-ceu s-cruz s-igreja s-luz s-biblia noe-2 exodo-6 jerico-2 adultera-2 paulo-silas-2 isaque-4'.split())
 def prompt(i, t):
     if i in PLACE:
         era = '' if i in MODERN else ' Ancient Israel, biblical times.'
         return f'{t.strip()}.{era} Photorealistic still frame from a big-budget live-action film, natural cinematic light, rich real textures, subtle film grain, muted earthy colors, vertical composition.'
     if 'shoulder-length' not in t: t = re.sub(r'\bJesus\b', JESUS, t, count=1)
     # o modelo não entende "sem X" (citar já faz aparecer): só se descreve o que está na cena
-    era = '' if i in MODERN else ' Ancient Israel in biblical times, Middle Eastern faces with olive skin, rough linen and wool clothes.'
+    era = '' if i in MODERN else ' Ancient Israel in biblical times, Middle Eastern faces with olive skin, hand-woven pullover tunics and wrapped robes of rough linen and wool.'
     if i not in MODERN and re.search(r'soldier|army|armies|warrior|battle|guards|armor|chariot', t): era += ' Soldiers wear leather and bronze scale armor.'
     who = 'One single person, completely alone in an empty place, wide empty background.' if i in SOLO else ''
     return f'{t.strip()}.{era} {who} Photorealistic still frame from a big-budget live-action film, real skin texture, natural cinematic light, 35mm lens, shallow depth of field, subtle film grain, muted earthy colors. Main subject centered.'
