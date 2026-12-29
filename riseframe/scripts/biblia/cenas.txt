@@ -10,7 +10,7 @@ caim-2|A bearded man standing in a field at dusk, looking in shock at his own ha
 caim-3|A lonely man in a torn cloak walking through a vast cracked desert under a dark sky, seen from behind
 noe-0|An old man with a long grey beard and his sons building a gigantic wooden ship on dry land, wooden scaffolding, hammers, ancient tools
 noe-1|Pairs of elephants, giraffes, lions and zebras walking up a wooden ramp into a gigantic wooden ark, dark storm clouds above
-noe-2|A gigantic wooden ark floating on huge stormy ocean waves under heavy rain and lightning
+noe-2|A gigantic wooden ark floating among huge stormy ocean waves, heavy rain, lightning crossing a black sky, seen from far
 noe-3|A white dove with a small olive branch in its beak landing on the hands of an old man with a long grey beard at the window of a wooden ship
 noe-4|An old man with a long grey beard and his family kneeling by a stone altar on a mountain, a bright rainbow in the sky, a wooden ark resting behind
 babel-0|Hundreds of ancient workers building an immense spiral brick tower that rises into the clouds, ancient Mesopotamia
@@ -40,13 +40,13 @@ exodo-2|A dark swarm of locusts covering the sky over an ancient Egyptian city a
 exodo-3|A father in ancient Hebrew clothes marking the wooden doorposts of his house with red color using a bunch of hyssop at night, his family inside
 exodo-4|Dozens of ancient Egyptian war chariots pulled by galloping horses charging through desert dust
 exodo-5|An old man with a long grey beard raising his wooden staff on a rock in front of a sea split in two giant walls of water, a huge crowd walking through the dry path
-exodo-6|Huge walls of sea water collapsing over Egyptian war chariots, foam and waves, epic scale
+exodo-6|Two huge walls of sea water crashing down over broken ancient chariots, white foam and gigantic waves, epic scale, seen from far
 mandamentos-0|An old man with a long grey beard climbing a rocky mountain covered with thick clouds, lightning and fire at the top
 mandamentos-1|An old man with a long grey beard holding two large stone tablets with ancient engraved letters, his face lit by a strong light, on a mountain
 mandamentos-2|A crowd dancing at night around a shining golden calf statue on a pedestal in a desert camp with bonfires
 jerico-0|Priests in white robes carrying a golden chest on long poles through a river whose water has stopped, a crowd behind them
 jerico-1|Priests blowing long ram horns while an army marches around the high stone walls of an ancient city
-jerico-2|The high stone walls of an ancient city collapsing in a cloud of dust while soldiers run towards it
+jerico-2|The high stone walls of an ancient city collapsing, huge blocks falling in an immense cloud of dust, seen from far
 gideao-0|A young farmer threshing wheat hidden inside a stone winepress, looking up surprised at a brilliant light
 gideao-1|Close view of a man's hands squeezing water out of a white sheep fleece into a clay bowl at dawn
 gideao-2|Ancient soldiers drinking water from a stream with their hands, a commander with short beard watching them carefully
@@ -165,22 +165,22 @@ samaritano-2|A kind man kneeling and bandaging the arm of a wounded man lying on
 samaritano-3|A kind man helping a wounded man off a donkey at the door of an ancient inn at night, the innkeeper with a lamp
 adultera-0|Angry religious men with stones in their hands around a frightened woman on the ground, Jesus standing between them
 adultera-1|Close view of Jesus crouching and writing with his finger in the dust of the ground, sandals of men around
-adultera-2|Close view of a man's hand dropping a stone on the dusty ground, blurred people walking away
+adultera-2|Extreme close view of an open hand above dusty ground, a rough grey stone falling out of it, a few other stones already on the ground
 adultera-3|Jesus offering his hand to a crying woman sitting on the ground, stones left around them, empty square
 paixao-0|Jesus breaking a flat round bread at a low wooden table with his twelve disciples in an upper room at night, warm light of oil lamps, clay cups with wine
 paixao-1|Jesus kneeling in anguished prayer, leaning on a big rock among old olive trees at night, cold moonlight on his face
-paixao-2|A bearded man in a dark cloak kissing Jesus on the cheek at night, Roman soldiers with torches behind
+paixao-2|At night a bearded man in a dark hooded cloak stands beside Jesus with one hand on his shoulder, whispering close to his ear with a false smile, Jesus looks ahead with deep sadness, Roman soldiers holding burning torches in the background
 paixao-3|Jesus with tied hands standing before a Roman governor in white and purple toga, a crowd in the distance
 paixao-4|Close portrait of Jesus with a crown of thorns and a dark red cloak, sorrowful peaceful eyes
-paixao-5|Jesus with a crown of thorns carrying a heavy wooden cross through a narrow stone street, Roman soldiers and crying women
-paixao-6|Three wooden crosses on a hill in silhouette against a dark dramatic sky with a ray of light
-paixao-7|Two men and crying women carrying a body wrapped in white linen into a rock tomb at sunset
-paixao-8|An empty rock tomb with the big round stone rolled away, folded white linen inside, brilliant sunrise light coming in
-ressurreicao-0|Three women with jars of spices amazed at the entrance of an empty rock tomb filled with heavenly light
-ressurreicao-1|A crying woman kneeling in a garden at dawn, recognizing Jesus standing before her in a white robe
-ressurreicao-2|A bearded man touching with emotion the scarred hand of Jesus, other disciples around in a dim room
+paixao-5|Jesus with a crown of thorns bent forward under the weight of a very large T-shaped wooden cross resting on his right shoulder, its long beam dragging on the stones behind him, walking up a narrow stone street, crying women along the walls
+paixao-6|Distant view of a bare rocky hill with three tall wooden crosses standing on its top, black silhouettes against a dark stormy sky opened by one ray of golden light
+paixao-7|Two bearded men carrying a long stretcher at sunset towards the dark mouth of a rock tomb, on the stretcher a body completely wrapped from head to feet in white linen strips, crying women walking behind
+paixao-8|The inside of an ancient rock tomb at sunrise, a bare stone bench with folded white linen cloth on it, the big round stone rolled aside from the doorway, brilliant golden sunlight streaming in
+ressurreicao-0|Three women in head coverings holding small round clay jars, seen from behind, standing in amazement before the open doorway of a rock tomb that shines with intense white heavenly light
+ressurreicao-1|Side view of two people in a garden at dawn: on the left a crying woman with a head covering kneels and stretches her hands, on the right Jesus stands facing her in a white robe with a gentle smile
+ressurreicao-2|Close view of the open palm of Jesus with a round scar in the center of it, a bearded man in a brown tunic touches the scar with one finger, crying with amazement, dim room with oil lamp
 ressurreicao-3|Jesus walking on a country road at sunset between two travellers who listen to him attentively
-ressurreicao-4|Jesus in a radiant white robe walking out of a rock tomb with brilliant light behind him
+ressurreicao-4|Jesus in a radiant white robe stepping out of the dark doorway of a rock tomb into a garden at sunrise, brilliant light shining behind him, the big round stone rolled to one side
 pedro-0|Fishermen pulling a net bursting with fish into an old wooden boat on a lake at dawn, joy on their faces
 pedro-1|A sturdy fisherman with short grey beard denying with his hands to a servant girl by a bonfire at night in a stone courtyard, a rooster on the wall
 pedro-2|A sturdy man with short grey beard crying bitterly alone against a stone wall at dawn
@@ -193,15 +193,15 @@ saulo-2|An old man laying his hands on the eyes of a blind man with a dark beard
 saulo-3|A man with receding dark hair and dark beard preaching to people among the columns of an ancient Greek city
 paulo-silas-0|Two bearded men with feet and hands in chains sitting in a dark Roman stone prison
 paulo-silas-1|Two bearded men in chains singing with raised faces and joy in a dark prison cell at midnight, other prisoners listening
-paulo-silas-2|A stone prison shaking in an earthquake, iron doors opening, chains falling to the floor, dust
+paulo-silas-2|A dark stone prison corridor shaking in an earthquake, heavy iron doors swinging open, broken chains on the floor, falling dust and beams of light
 paulo-silas-3|A Roman jailer on his knees with a lamp before two bearded prisoners in a damaged prison
-s-lava-pes|Jesus kneeling and washing the feet of a disciple with a clay basin and a towel, lamp light
+s-lava-pes|Jesus kneeling on the floor washing with his hands the bare feet of a bearded man who sits on a wooden stool, the feet inside a wide clay basin full of water, oil lamp light in an ancient room
 s-batismo|A bearded prophet in camel hair clothes baptizing Jesus in the Jordan river, a ray of light and a white dove above
-s-cura|Jesus gently touching the closed eyes of a blind beggar in an ancient street, people watching
+s-cura|Side view close-up: Jesus stands facing an old blind beggar with white clouded eyes and gently touches the beggar's eyelid with his fingertips, the beggar lifts his face with hope, ancient sunny street
 s-ovelha|Jesus carrying a small lamb on his shoulders among a flock of sheep on a green hill at sunset
 s-monte|Jesus sitting on a hillside teaching a large crowd by the sea of Galilee, golden light
 s-volta|Glorious light breaking through immense clouds, a radiant figure in white descending, people below looking up
-s-criacao|Planet and stars being born out of darkness, a blast of golden light over dark waters
+s-criacao|A blazing sphere of golden light exploding in deep space above a dark ocean, a planet emerging from the shadows, thousands of stars and glowing nebula clouds
 s-discipulos|Jesus walking on a dirt road with his disciples in ancient robes, morning light, dust
 s-jesus-ama|Jesus embracing a crying person with great tenderness, warm light
 s-jesus|Portrait of Jesus with shoulder-length dark hair, beard and cream linen tunic, compassionate look, soft desert light
@@ -209,13 +209,13 @@ s-maria|Portrait of a young mother with a soft blue head covering, serene, lamp 
 s-biblia|Hands resting on an old open Bible on a wooden table, sunlight coming through a window
 s-oracao|A man kneeling in prayer beside his bed in a dark room, light from the window on his hands
 s-louvor|People in a modern church with raised hands worshipping, warm stage light, seen from behind
-s-igreja|Interior of an old stone church with light rays coming through high windows on empty wooden benches
-s-cruz|A wooden cross on top of a hill at sunset with golden clouds
-s-ceu|Golden light rays breaking through immense white clouds, view of heaven
+s-igreja|The nave of an old stone church, rows of vacant wooden benches, strong golden light rays with floating dust coming through tall stained glass windows
+s-cruz|A single tall wooden cross on top of a grassy hill at sunset, huge golden clouds behind it, wide landscape
+s-ceu|Immense white and golden clouds seen from above, bright sun rays breaking through them, endless heavenly horizon
 s-deserto|A lonely man in a cloak walking through sand dunes at sunset, seen from far
 s-choro|Close portrait of a man crying with closed eyes in a dark room, a tear on his face
 s-perdao|Two men hugging each other with emotion after a long time, tears, soft window light
 s-solidao|A lonely person sitting on the edge of a bed at night, blue moonlight from the window
 s-esperanca|Sunrise over mountains with a person standing on top with open arms
-s-luz|A door opening in a dark room letting in an intense golden light
+s-luz|An old wooden door slightly open in a pitch dark room, intense golden light pouring through the gap onto the floor
 s-medo|A person sitting in the corner of a dark room hugging their knees, anguish
