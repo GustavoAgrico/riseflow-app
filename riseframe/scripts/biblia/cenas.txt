@@ -1,9 +1,9 @@
 # id da biblioteca | o que se vê (em inglês, para o gerador). O id é história-momento de shared/bibleStories.js; "s-" são símbolos.
-eden-0|A man and a woman seen from behind, covered with garments of large green leaves, walking through a lush ancient garden with golden light rays, giant trees and a river
-eden-1|Close view of a large snake coiled on a branch of a fruit tree, a young woman with long dark hair looking at it with curiosity in a lush garden
-eden-2|A young woman with long dark hair dressed in leaves holds out a ripe red fruit to a bearded young man dressed in leaves, in a lush garden, tense mood
-eden-3|A frightened man and woman dressed in fig leaves hiding behind the trunk of a huge tree, light rays coming through the forest
-eden-4|A man and a woman dressed in animal skins walking away in sorrow through a barren rocky desert, a glowing garden gate with fire far behind them
+eden-0|Paradise garden seen from far: a lush green valley with giant trees, flowers, waterfalls and a clear river in golden morning light, deer and birds near the water, a small couple seen from behind walking hand in hand among tall ferns
+eden-1|A large green snake coiled around a branch heavy with ripe red fruits in the foreground, behind the branch the face of a young woman with very long dark hair and bare shoulders covered by green leaves looks at the snake with curiosity, dense green jungle garden
+eden-2|A young woman with very long dark hair and a dress made only of green leaves offers a ripe red fruit in her open hand to a young bearded man with a garment made only of green leaves, just the two of them face to face in a dense green jungle garden, tense mood
+eden-3|A young couple crouching close together with fear behind the trunk of a huge tree, both dressed only in fig leaves, dense green jungle garden, strong rays of light coming through the leaves
+eden-4|A sad couple dressed in rough brown animal furs walks away barefoot through a barren rocky desert, far behind them a wall of green trees with a giant sword of fire shining in the sky, stormy light
 caim-0|Two young brothers in rough wool tunics at two stone altars in a field, a lamb burning with bright tall flames on the first altar, a cold pile of vegetables on the second altar, one brother joyful and the other gloomy
 caim-1|Close portrait of an angry young bearded man in a rough brown tunic, clenched jaw, dark stormy field behind him
 caim-2|A bearded man standing in a field at dusk, looking in shock at his own hands, another man lying on the ground far behind him in the tall grass
@@ -17,7 +17,7 @@ babel-0|An immense spiral brick tower rising into the clouds above an ancient Me
 babel-1|Confused ancient workers shouting and gesturing angrily at each other at the foot of a gigantic unfinished brick tower
 isaque-0|An old man with a long white beard and a teenage boy travelling with a donkey through desert hills at dawn
 isaque-1|A teenage boy carrying a bundle of firewood on his back up a rocky mountain, an old man with a long white beard walking beside him with a torch
-isaque-2|An old man with a long white beard in anguish raises his eyes to the sky, beside him a teenage boy with dark curly hair sits on a stone altar with firewood, mountain top
+isaque-2|A teenage boy with dark curly hair lies on his back on a stone altar covered with firewood on a mountain top, an old man with a long white beard stands beside him with one hand on the boy and his face raised to the sky in tears
 isaque-3|Brilliant light from heaven breaking through the clouds over an old man with a long white beard who looks up in awe beside a stone altar on a mountain top
 isaque-4|A ram with big curved horns caught by its horns in a thorny bush on a rocky mountain
 jaco-0|A tired hunter with red hair and beard reaching for a bowl of red lentil stew offered by his calm younger brother inside an ancient tent
@@ -51,9 +51,9 @@ gideao-0|A young farmer threshing wheat hidden inside a stone winepress, looking
 gideao-1|Close view of a man's hands squeezing water out of a white sheep fleece into a clay bowl at dawn
 gideao-2|Ancient soldiers drinking water from a stream with their hands, a commander with short beard watching them carefully
 gideao-3|Ancient soldiers on a hill at night holding burning torches and blowing ram horns over an enemy camp
-sansao-0|A very strong man with very long dark braided hair fighting a lion with his bare hands in a rocky vineyard
+sansao-0|A very strong man with very long dark hair wrestles with a big roaring lion, his two arms around the neck and the mane of the lion, both rolling in the dust of a rocky vineyard
 sansao-1|A very strong man with very long dark braided hair resting with his head on the lap of a beautiful woman in a purple dress in a candlelit room
-sansao-2|A beautiful woman in a purple dress holding ancient scissors and a long dark braid over a sleeping strong man in a dim candlelit room
+sansao-2|Close view in a dark room with one oil lamp: a strong man with very long dark braids sleeps on a cushion, a beautiful woman in a purple dress leans over him and cuts one of his long braids with a small bronze knife
 sansao-3|A strong man with shaved head and a cloth over his eyes, in bronze chains, pushing a heavy millstone in a dark stone prison
 sansao-4|A very strong man in chains pushing apart two huge stone columns of an ancient temple, the roof cracking and stones falling
 rute-0|A young woman hugging an older woman in dark mourning clothes on a stony footpath in wild desert hills
@@ -102,12 +102,12 @@ jo-2|An old man with a grey beard in torn sackcloth sitting on a heap of ashes, 
 jo-3|A thin suffering old man with a white beard and torn sackcloth sits on ashes in the center with his head down, three mature men in rich colored robes and turbans sit on the ground around him in silence
 jo-4|An old man with a grey beard smiling with grateful tears, embracing his grandchildren, green fields and flocks at golden hour
 ester-0|A young queen with long dark hair receiving a thin golden crown in a luxurious ancient Persian palace
-ester-1|A proud Persian nobleman in rich robes looking with hatred at an old Jewish man who refuses to bow at the palace gate
+ester-1|At a Persian palace gate an old man with a white beard and simple grey robe stands upright with crossed arms and a firm face, while all the servants around him bow to the ground before an angry nobleman with a black beard and rich purple robe
 ester-2|A young queen with long dark hair kneeling in prayer on the floor of a dark palace room, a single lamp
 ester-3|A young queen in a purple gown standing before a Persian king on his throne who extends his golden scepter to her
-ester-4|A young queen at a banquet table with candles and golden goblets points her finger at a terrified nobleman, a Persian king with a dark beard standing up in anger
+ester-4|Persian royal banquet: an adult queen of 30 with a golden crown and a purple gown stands and points her finger at a terrified nobleman on the other side of the table, between them an angry king with a golden crown and long dark beard, golden goblets, oil lamps
 fornalha-0|A colossal golden statue in a plain with a huge crowd bowing down, three young men standing upright in the middle
-fornalha-1|Three young men walking unharmed inside a great furnace of flames with a fourth radiant figure among them
+fornalha-1|Inside a giant fire: four men walking calmly surrounded by tall orange flames on every side, three young men in simple robes and a fourth one shining with white light from his whole body, sparks in the air, seen from far
 leoes-0|An old man with a white beard and dark blue robe kneeling in prayer at the open window of a dark stone room, sunset light on his face, the towers of ancient Babylon far on the horizon
 leoes-1|An old man with a white beard and dark blue robe standing calmly inside a dark stone den surrounded by lions lying quietly, a ray of light from above
 leoes-2|A Persian king looking down with joy through the opening of a stone pit at dawn, an old man with a white beard standing safe among lions
@@ -121,8 +121,8 @@ natal-0|A young woman with a soft blue head covering looking up in awe at a bril
 natal-1|A young pregnant woman with a blue head covering riding a donkey led by a bearded man through desert hills at night, stars
 natal-2|A newborn baby in a hay manger, a young mother with a blue head covering and a bearded man looking at him with tenderness, warm lantern light
 natal-3|Shepherds with their flock at night falling to their knees before a sky filled with bright heavenly light
-natal-4|Three wise men in rich eastern robes kneeling with golden gifts before a young mother with a baby in a humble stable
-natal-5|A young mother with a baby on a donkey and a bearded man walking fast through the desert at night, pyramids far away
+natal-4|Three wise men in rich embroidered eastern robes and turbans kneel before a young mother with a blue head covering and a baby wrapped in linen, they offer an open small wooden chest full of gold coins and two carved golden jars, humble stable, oil lamp light
+natal-5|A young mother with a blue head covering holding a baby wrapped in linen sits on a donkey led by a bearded man with a staff, crossing a vast desert of sand dunes under a deep blue sky full of stars, seen from far
 tentacao-0|Jesus, a man with shoulder-length dark hair, beard and cream linen tunic, sitting alone and thin on a rock in a vast desert
 tentacao-1|Jesus kneeling in the desert looking at round stones on the ground, a dark hooded figure standing behind him
 tentacao-2|Jesus standing at the edge of a very high mountain above the kingdoms of the world, a dark hooded figure beside him
@@ -143,7 +143,7 @@ tempestade-0|An old wooden fishing boat full of frightened men on a violent stor
 tempestade-1|Jesus sleeping peacefully on a cushion in the stern of a wooden boat during a violent storm, scared disciples around
 tempestade-2|Jesus standing in a wooden boat with his hand raised towards a stormy sea, the clouds opening with light
 fluxo-0|A pale sick woman with a head covering on the ground in the middle of a dense ancient crowd, reaching forward
-fluxo-1|Extreme close view of a thin trembling hand of a woman holding the fringed hem of a long cream linen robe near the dusty ground, the sandals and legs of a walking crowd around
+fluxo-1|A woman with a beige head covering on her knees in the middle of a walking crowd stretches out her arm and grabs with her fingers the hem of the long cream robe of a man with shoulder-length dark hair who walks in front of her seen from behind
 fluxo-2|Jesus turning with compassion to a kneeling woman crying with relief in the middle of a crowd
 lazaro-0|A pale sick man of 35 with a dark beard lying in bed under a wool blanket with closed eyes, two worried women with head coverings sitting beside him, one of them wiping his forehead with a cloth, small clay oil lamp
 lazaro-1|Jesus crying, embracing a woman in mourning clothes, sad people around, village of stone houses
@@ -163,7 +163,7 @@ samaritano-0|A wounded bearded man in torn clothes lying on the stony ground of 
 samaritano-1|A narrow stony path in a wild desert canyon: in the foreground a wounded bearded man lies on the ground, a priest in long white robes and tall turban walks away behind him with his face turned to the other side
 samaritano-2|A kind man kneeling and bandaging the arm of a wounded man lying on a rocky desert road, a donkey beside them
 samaritano-3|Night at the wooden door of an ancient stone inn: a man with a dark beard supports with his arm around the shoulders a weak wounded man with bandaged head who can hardly stand, an innkeeper with a white beard holds a small clay oil lamp, a donkey behind them
-adultera-0|Angry religious men with stones in their hands around a frightened woman on the ground, Jesus standing between them
+adultera-0|Jesus stands with open arms in front of a frightened woman with a head covering who crouches behind him on the ground, facing three angry bearded religious men who hold rough stones in their raised hands
 adultera-1|Close view of Jesus crouching and writing with his finger in the dust of the ground, sandals of men around
 adultera-2|Extreme close view of an open hand above dusty ground, a rough grey stone falling out of it, a few other stones already on the ground
 adultera-3|Jesus offers his hand to a crying woman with a head covering who sits on the dusty ground, a few rough stones lying around them, empty courtyard of an ancient stone town
