@@ -10,7 +10,9 @@ SCENES = [l.split('|', 1) for l in (Path(__file__).parent / 'cenas.txt').read_te
 JESUS = 'Jesus (a man of about 33, olive skin, shoulder-length dark brown hair, beard, simple cream linen tunic)'
 MODERN = {'s-biblia', 's-oracao', 's-louvor', 's-igreja', 's-choro', 's-perdao', 's-solidao', 's-esperanca', 's-luz', 's-medo', 's-criacao', 's-ceu', 's-cruz'}
 # cenas de lugar: falar em pele, rosto ou "pessoa principal" faz o modelo pôr gente na frente da paisagem
-PLACE = set('paixao-6 paixao-8 s-criacao s-ceu s-cruz s-igreja s-luz s-biblia noe-2 exodo-6 jerico-2 adultera-2 paulo-silas-2 isaque-4'.split())
+# outra semente quando a primeira saiu com defeito (faixas brancas, por exemplo)
+RETRY = {'s-criacao': 1, 'paixao-2': 1, 's-lava-pes': 1}
+PLACE = set('ressurreicao-2 paixao-6 paixao-8 s-criacao s-ceu s-cruz s-igreja s-luz s-biblia noe-2 exodo-6 jerico-2 adultera-2 paulo-silas-2 isaque-4'.split())
 def prompt(i, t):
     if i in PLACE:
         era = '' if i in MODERN else ' Ancient Israel, biblical times.'
@@ -47,7 +49,7 @@ if os.environ.get('MEDIR'):
         t = time.time(); r = f0(*a, **k); print('  passo', round(time.time() - t, 1), flush=True); return r
     pipe.transformer.forward = fw
 for i, p in todo:
-    t = time.time(); seed = sum(ord(c) * (k + 7) for k, c in enumerate(i))
+    t = time.time(); seed = sum(ord(c) * (k + 7) for k, c in enumerate(i)) + 1000 * RETRY.get(i, 0)
     with torch.inference_mode():
         im = pipe(prompt=None, prompt_embeds=[emb[p]], height=H, width=W, num_inference_steps=int(os.environ.get('PASSOS', 9)), guidance_scale=0.0, generator=torch.Generator('cpu').manual_seed(seed)).images[0]
     im.save(out / f'{i}.tmp.png'); os.replace(out / f'{i}.tmp.png', out / f'{i}.png'); print(i, round(time.time() - t, 1), 's', flush=True)
