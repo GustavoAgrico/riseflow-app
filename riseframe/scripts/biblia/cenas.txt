@@ -1,8 +1,8 @@
 # id da biblioteca | o que se vê (em inglês, para o gerador). O id é história-momento de shared/bibleStories.js; "s-" são símbolos.
-eden-0|Paradise garden seen from far: a lush green valley with giant trees, flowers, waterfalls and a clear river in golden morning light, deer and birds near the water, a small couple seen from behind walking hand in hand among tall ferns
+eden-0|Paradise garden seen from far: a lush green valley of untouched wild nature with giant trees, colorful flowers, waterfalls and a clear river in golden morning light, deer and birds drinking near the water, tall ferns in the foreground
 eden-1|A large green snake coiled around a branch heavy with ripe red fruits in the foreground, behind the branch the face of a young woman with very long dark hair and bare shoulders covered by green leaves looks at the snake with curiosity, dense green jungle garden
 eden-2|A young woman with very long dark hair and a dress made only of green leaves offers a ripe red fruit in her open hand to a young bearded man with a garment made only of green leaves, just the two of them face to face in a dense green jungle garden, tense mood
-eden-3|A young couple crouching close together with fear behind the trunk of a huge tree, both dressed only in fig leaves, dense green jungle garden, strong rays of light coming through the leaves
+eden-3|Side view: on the left a man with a thick beard and short dark hair, on the right a woman with very long wavy hair, both crouch in fear side by side behind the trunk of a huge tree, dressed only in large fig leaves, dense green jungle garden, strong rays of light coming through the leaves
 eden-4|A sad couple dressed in rough brown animal furs walks away barefoot through a barren rocky desert, far behind them a wall of green trees with a giant sword of fire shining in the sky, stormy light
 caim-0|Two young brothers in rough wool tunics at two stone altars in a field, a lamb burning with bright tall flames on the first altar, a cold pile of vegetables on the second altar, one brother joyful and the other gloomy
 caim-1|Close portrait of an angry young bearded man in a rough brown tunic, clenched jaw, dark stormy field behind him
@@ -22,7 +22,7 @@ isaque-3|Brilliant light from heaven breaking through the clouds over an old man
 isaque-4|A ram with big curved horns caught by its horns in a thorny bush on a rocky mountain
 jaco-0|A tired hunter with red hair and beard reaching for a bowl of red lentil stew offered by his calm younger brother inside an ancient tent
 jaco-1|A young man sleeping on the desert ground at night with his head on a stone, behind him a huge radiant stairway of golden light rising to the starry sky with luminous figures in white walking on it
-jaco-2|Two men wrestling at night beside a river, one of them surrounded by a soft golden glow, dust in the air
+jaco-2|Side view at night on the empty bank of a river: on the left a man with short dark hair, beard and brown tunic wrestles with all his strength, on the right his opponent has long golden hair and a white robe and his whole body shines with golden light, dust in the air
 jaco-3|Two bearded men hugging each other and crying in the desert, one with red hair and an animal skin over his shoulder, the other with dark hair and a brown robe, camels and flocks behind them
 jose-0|A happy teenage boy wearing an ankle-length ancient Hebrew robe with broad stripes of red, blue, yellow and green, his old father with a white beard and a headscarf proudly touching his shoulder, ancient goat hair tents behind
 jose-1|A teenage boy in a colorful striped coat telling a story with open hands to his ten older brothers, who look at him with jealousy around a campfire
@@ -32,7 +32,7 @@ jose-4|A young man in a long ankle-length white Egyptian linen robe with one bar
 jose-5|A young man with short beard sitting in a dark ancient Egyptian stone prison, a single ray of light on his calm face
 jose-6|Side view inside an Egyptian palace hall: on the left a young Hebrew man with dark curly hair in a long simple white linen robe stands and speaks with open hands, on the right a middle-aged pharaoh with blue and gold striped headdress sits on a golden throne and listens
 jose-7|A powerful Egyptian governor with golden collar crying and embracing his brothers dressed in simple shepherd clothes in an Egyptian hall
-moises-bebe-0|A baby wrapped in linen inside a wicker basket floating among the reeds of the Nile river, soft morning light
+moises-bebe-0|Seen from above: a newborn baby wrapped in linen sleeps inside a small wicker basket that floats on the calm water of a wide river among tall green reeds, soft golden morning light, light mist over the water
 moises-bebe-1|An Egyptian princess in white linen and golden jewelry lifting a baby out of a wicker basket at the edge of the Nile
 exodo-0|A leafy green thorn bush growing on a rocky mountain slope, the whole bush wrapped in bright golden flames, an old man with a long grey beard and a shepherd staff kneeling barefoot in awe in front of it at dusk
 exodo-1|Side view inside an Egyptian palace hall: on the left an old Hebrew shepherd with a long grey beard, plain brown wool robe and wooden staff points his finger, on the right a young clean-shaven pharaoh with blue and gold striped headdress sits on a golden throne
@@ -47,13 +47,13 @@ mandamentos-2|A crowd dancing at night around a shining golden calf statue on a 
 jerico-0|Four priests in white robes carrying on their shoulders with two long poles a golden chest with two golden winged figures on top, crossing a dry river bed, a great crowd behind them
 jerico-1|Priests blowing long ram horns while an army marches around the high stone walls of an ancient city
 jerico-2|The high stone walls of an ancient city collapsing, huge blocks falling in an immense cloud of dust, seen from far
-gideao-0|A young farmer threshing wheat hidden inside a stone winepress, looking up surprised at a brilliant light
+gideao-0|A young farmer with a short beard holds a bundle of golden wheat in his arms inside a pit with old rough stone walls, he looks up in amazement, warm golden light from above falls over his face and shoulders
 gideao-1|Close view of a man's hands squeezing water out of a white sheep fleece into a clay bowl at dawn
 gideao-2|Ancient soldiers drinking water from a stream with their hands, a commander with short beard watching them carefully
 gideao-3|Ancient soldiers on a hill at night holding burning torches and blowing ram horns over an enemy camp
 sansao-0|A very strong man with very long dark hair wrestles with a big roaring lion, his two arms around the neck and the mane of the lion, both rolling in the dust of a rocky vineyard
 sansao-1|A very strong man with very long dark braided hair resting with his head on the lap of a beautiful woman in a purple dress in a candlelit room
-sansao-2|Close view in a dark room with one oil lamp: a strong man with very long dark braids sleeps on a cushion, a beautiful woman in a purple dress leans over him and cuts one of his long braids with a small bronze knife
+sansao-2|Close view in a dark room lit by a small flat clay oil lamp: a strong man with very long dark braids sleeps on a sheepskin, a beautiful woman in a purple dress leans over him and cuts one of his long braids with a small bronze knife
 sansao-3|A strong man with shaved head and a cloth over his eyes, in bronze chains, pushing a heavy millstone in a dark stone prison
 sansao-4|A very strong man in chains pushing apart two huge stone columns of an ancient temple, the roof cracking and stones falling
 rute-0|A young woman hugging an older woman in dark mourning clothes on a stony footpath in wild desert hills
@@ -129,8 +129,8 @@ tentacao-2|Jesus standing at the edge of a very high mountain above the kingdoms
 tentacao-3|Jesus resting peacefully in the desert at dawn surrounded by soft luminous figures of light
 cana-0|A joyful ancient Jewish wedding feast at night with oil lamps, a bride with a veil and a groom, guests at long low tables with clay cups and bread, first-century Galilee
 cana-1|Jesus beside six large stone water jars while a servant pours red wine from a jug, surprised guests
-samaritana-0|Jesus sitting on the edge of an old stone well talking to a Samaritan woman with a clay water jar, hot noon light
-samaritana-1|Close view of a Samaritan woman with a clay jar listening with tears in her eyes to Jesus beside a well
+samaritana-0|Side view: on the left Jesus sits on the edge of an old round stone well with his hands resting on his knees, on the right a young woman with a dark red head covering stands and carries a clay water jar on her hip, the two of them alone, dry empty hills behind them, hot noon light
+samaritana-1|Close portrait of a young woman with a dark red head covering and tears in her eyes, she hugs a clay water jar and listens with emotion, in the foreground the blurred shoulder and long dark hair of a man seen from behind, dry empty hills in the background
 samaritana-2|An excited woman with a head covering calls with open arms a group of villagers in a narrow dirt street between mud brick houses of an ancient village
 paes-0|Jesus on a green hillside looking with compassion at a huge crowd sitting on the grass by a lake
 paes-1|A young boy offering a small basket with five loaves of bread and two fish to Jesus, a crowd in the background
@@ -143,7 +143,7 @@ tempestade-0|An old wooden fishing boat full of frightened men on a violent stor
 tempestade-1|Jesus sleeping peacefully on a cushion in the stern of a wooden boat during a violent storm, scared disciples around
 tempestade-2|Jesus standing in a wooden boat with his hand raised towards a stormy sea, the clouds opening with light
 fluxo-0|A pale sick woman with a head covering on the ground in the middle of a dense ancient crowd, reaching forward
-fluxo-1|A woman with a beige head covering on her knees in the middle of a walking crowd stretches out her arm and grabs with her fingers the hem of the long cream robe of a man with shoulder-length dark hair who walks in front of her seen from behind
+fluxo-1|Extreme close view near the ground: the thin hand of a woman stretched out of a beige sleeve grips the frayed hem of a long cream linen robe, dusty ground, blurred leather sandals and robes of a walking crowd around
 fluxo-2|Jesus turning with compassion to a kneeling woman crying with relief in the middle of a crowd
 lazaro-0|A pale sick man of 35 with a dark beard lying in bed under a wool blanket with closed eyes, two worried women with head coverings sitting beside him, one of them wiping his forehead with a cloth, small clay oil lamp
 lazaro-1|Jesus crying, embracing a woman in mourning clothes, sad people around, village of stone houses
