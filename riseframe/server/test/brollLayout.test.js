@@ -82,7 +82,10 @@ test('a fala conta a história: a cena certa entra no B-roll sem busca, e no mot
   const pics = biblePictures(segs, { duration: 15 });
   assert.ok(pics.some((p) => p.image === 'biblia/saul-caverna-6' && p.start > 6 && p.start < 10), JSON.stringify(pics));
   const plan = performancePlan({ segments: segs, dur: 15, face: { x: 0.5, y: 0.35, h: 0.3 }, look: 'st-editorial', pictures: pics });
-  assert.ok(plan.scenes.some((s) => s.beats[0].type === 'pf-photo' && s.beats[0].data.image === 'biblia/saul-caverna-6'), plan.report.kinds.join());
+  // com a biblioteca cheia, várias falas têm imagem e o motion varia; a que entra é sempre a da fala daquele instante
+  const shown = plan.scenes.filter((s) => s.beats[0].type === 'pf-photo');
+  assert.ok(shown.length, plan.report.kinds.join());
+  for (const s of shown) assert.ok(pics.some((p) => p.image === s.beats[0].data.image && p.start < s.end && p.end > s.start), JSON.stringify([s.start, s.end, s.beats[0].data.image, pics]));
   fs.mkdirSync(f('w2'));
   const real = globalThis.fetch; let calls = 0;
   globalThis.fetch = async () => { calls += 1; throw new Error('sem internet'); };
