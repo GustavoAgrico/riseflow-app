@@ -164,7 +164,7 @@ mesma conta na prévia e no vídeo). "Variado" é o padrão. Na timeline, o bot�
 momento, os quatro botões. A legenda vai para o meio só nos momentos divididos.
 
 **Bíblia.** Os bancos gratuitos quase não têm a cena falada; o editor caía num substituto ("um leão", "uma espada"). Agora
-há uma biblioteca no app (`shared/bibleLibrary.js`, `server/assets/elements/biblia`): uma imagem realista por momento das 37
+há uma biblioteca no app (`shared/bibleLibrary.js`, `server/assets/elements/biblia`): 220 imagens realistas, uma por momento das 37
 histórias que o editor reconhece, mais os símbolos de fé.
 - No automático, o momento reconhecido usa a cena dele, sem internet; a câmera anda na foto como nas outras.
 - No painel do momento: **Cenas da Bíblia**, com busca. A busca normal também entende "jogam Daniel na cova".
