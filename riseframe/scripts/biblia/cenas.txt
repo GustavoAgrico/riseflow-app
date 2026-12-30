@@ -61,7 +61,7 @@ rute-1|A young woman with a beige head covering gathering ears of barley in a go
 rute-2|A kind bearded landowner offering grain to a young woman with a beige head covering in a golden barley field
 samuel-0|A woman kneeling in tears, praying with moving lips in an ancient temple, an old priest watching her from his seat
 samuel-1|A mother in ancient Hebrew clothes presenting her little boy to an old priest with a white beard at the door of an ancient temple
-samuel-2|A young boy in a white linen tunic sitting up in his bed at night in an ancient temple, listening, an oil lamp glowing
+samuel-2|A young boy in a white linen tunic sits up on his straw bed at night and looks up in wonder, soft golden light falls on his face from above, old stone temple with tall columns, a small flat clay oil lamp with a tiny flame on the floor
 davi-ungido-0|An old prophet with long white hair and beard looking at seven tall young brothers standing in a line in front of a rustic house
 davi-ungido-1|A teenage shepherd with dark curly hair holding a staff among his flock of sheep on green rocky hills at sunset
 davi-ungido-2|An old prophet with long white hair pouring oil from a horn on the head of a kneeling teenage shepherd with dark curly hair, his family watching
@@ -82,11 +82,11 @@ saul-caverna-7|A young man with dark curly hair at the entrance of a cave holdin
 saul-caverna-8|A tall king with greying beard, bronze crown and dark red cloak crying with his hand on his chest, a young man bowing before him in the desert
 saul-caverna-9|A man with dark curly hair and short beard wearing a shining gold crown and a white royal robe, an old priest with a white beard at his side with raised hands, a happy crowd of ancient Hebrews cheering around them
 bate-seba-0|A king with a thin golden crown looking thoughtfully from the roof terrace of his palace over an ancient city at sunset
-bate-seba-1|An ancient soldier receiving a sealed scroll from a king with a thin golden crown in a palace hall
-bate-seba-2|An old prophet pointing his finger at a king with a thin golden crown who looks shaken on his throne
-bate-seba-3|A king kneeling on the floor of his dark palace room crying and praying, his thin golden crown on the ground beside him
+bate-seba-1|A brave bearded warrior alone in front of a high city wall raises his round shield and his sword under a rain of arrows, other fighters retreat far behind him, dust and smoke of an ancient siege
+bate-seba-2|Side view: on the left an old prophet with a long white beard and a rough brown robe stands and points his finger with a severe face, on the right a ruler with dark beard and rich red robe sits on a golden throne with wide shocked eyes and one hand on his chest
+bate-seba-3|A man with messy dark hair and beard in a rich red robe kneels with his face down on the stone floor of a dark empty palace room, crying with his hands together, a golden circlet lies on the floor in front of him, one beam of light
 salomao-0|A young king with a thin golden crown sleeping in his royal bed while a warm heavenly light fills the room
-salomao-1|A young king with a thin golden crown sits on a golden throne, two women kneel before him, one of them crying with her arms stretched towards a baby held by a guard standing at the side
+salomao-1|A young ruler with a thin golden circlet and rich red robe sits on a golden throne in the back, in front of him two poor women with plain head coverings kneel on the floor, one of them cries and stretches her arms to a baby held by a guard standing at the side
 salomao-2|An immense golden ancient temple with tall bronze columns, a king with raised arms and a huge crowd before it, cloud of glory above
 elias-0|A prophet with wild grey hair sitting beside a small stream in a ravine while black ravens bring him bread
 elias-1|A poor widow with a dark head covering kneeling at a low table pours golden oil from a small clay jug into a clay jar, her little son beside her smiling, an old man with wild grey hair sitting in front of them, humble mud brick kitchen
@@ -115,7 +115,7 @@ jonas-0|A worried man with a dark beard climbing aboard an ancient wooden sailin
 jonas-1|A man with a dark beard being thrown by sailors from an ancient ship into a violent stormy sea with lightning
 jonas-2|Underwater view of the huge open mouth of a gigantic whale in deep blue water, a small bearded man in a long loose linen robe floating in front of the mouth, light rays from the surface
 jonas-3|A man with a dark beard and worn clothes preaching with raised arms in the street of a great ancient Assyrian city
-neemias-0|A sad cupbearer holding a golden cup before a Persian king and queen on their thrones
+neemias-0|Side view in a Persian palace hall: on the left a sad servant with short dark beard and plain beige robe lowers his eyes and offers a golden cup with both hands, on the right a Persian ruler with long curled dark beard and rich purple robe sits on a golden throne and looks at him with concern
 neemias-1|Ancient workers rebuilding a great city wall of stone, each one with a tool in one hand and a sword at the waist
 natal-0|A young woman with a soft blue head covering looking up in awe at a brilliant heavenly light in her humble room
 natal-1|A young pregnant woman with a blue head covering riding a donkey led by a bearded man through desert hills at night, stars
@@ -125,8 +125,8 @@ natal-4|Three wise men in rich embroidered eastern robes and turbans kneel befor
 natal-5|A young mother with a blue head covering holding a baby wrapped in linen sits on a donkey led by a bearded man with a staff, crossing a vast desert of sand dunes under a deep blue sky full of stars, seen from far
 tentacao-0|Jesus, a man with shoulder-length dark hair, beard and cream linen tunic, sitting alone and thin on a rock in a vast desert
 tentacao-1|Jesus kneeling in the desert looking at round stones on the ground, a dark hooded figure standing behind him
-tentacao-2|Jesus standing at the edge of a very high mountain above the kingdoms of the world, a dark hooded figure beside him
-tentacao-3|Jesus resting peacefully in the desert at dawn surrounded by soft luminous figures of light
+tentacao-2|Two men seen from behind on the edge of a very high cliff: on the left a man with shoulder-length dark hair and a long white robe, on the right a tall figure in a black hooded robe stretching out his arm towards the horizon, far below them an immense valley with golden cities and rivers under a dramatic sky
+tentacao-3|A man with shoulder-length dark hair and a white robe sits in peace on a rock in the desert at dawn, around him stand three tall angels made of soft white light with large luminous wings, one of them offers him bread
 cana-0|A joyful ancient Jewish wedding feast at night with oil lamps, a bride with a veil and a groom, guests at long low tables with clay cups and bread, first-century Galilee
 cana-1|Jesus beside six large stone water jars while a servant pours red wine from a jug, surprised guests
 samaritana-0|Side view: on the left Jesus sits on the edge of an old round stone well with his hands resting on his knees, on the right a young woman with a dark red head covering stands and carries a clay water jar on her hip, the two of them alone, dry empty hills behind them, hot noon light
@@ -143,7 +143,7 @@ tempestade-0|An old wooden fishing boat full of frightened men on a violent stor
 tempestade-1|Jesus sleeping peacefully on a cushion in the stern of a wooden boat during a violent storm, scared disciples around
 tempestade-2|Jesus standing in a wooden boat with his hand raised towards a stormy sea, the clouds opening with light
 fluxo-0|A pale sick woman with a head covering on the ground in the middle of a dense ancient crowd, reaching forward
-fluxo-1|Low camera at ground level: a weak woman with a beige head covering lies forward on the dusty ground with her arm stretched out, her closed fist pulls the fringed end of the white shawl that hangs down from the back of a man walking away, legs and leather sandals of a walking crowd around them
+fluxo-1|Side view: on the left a man with shoulder-length dark hair and a long white robe stands and looks over his shoulder, on the right a woman with a dark red head covering kneels on the ground and holds the edge of his robe with both hands against her cheek, eyes closed, a crowd behind them in a dusty street
 fluxo-2|Jesus turning with compassion to a kneeling woman crying with relief in the middle of a crowd
 lazaro-0|A pale sick man of 35 with a dark beard lying in bed under a wool blanket with closed eyes, two worried women with head coverings sitting beside him, one of them wiping his forehead with a cloth, small clay oil lamp
 lazaro-1|Jesus crying, embracing a woman in mourning clothes, sad people around, village of stone houses
@@ -191,10 +191,10 @@ saulo-0|A stern man with a dark beard ordering soldiers to arrest a frightened f
 saulo-1|A bearded man in Roman era clothes fallen on his knees on a stony desert path beside his horse, covering his eyes with his arm from an intense beam of white light coming down from the sky
 saulo-2|An old man laying his hands on the eyes of a blind man with a dark beard sitting in a humble room
 saulo-3|A man with receding dark hair and dark beard preaching to people among the columns of an ancient Greek city
-paulo-silas-0|Two bearded men with feet and hands in chains sitting in a dark Roman stone prison
+paulo-silas-0|Two men sit side by side on the floor against a stone wall of a dark Roman prison, on the left a man with receding dark hair and dark beard, on the right a younger man with light brown hair and short beard, heavy iron chains on their wrists and ankles, a thin beam of light from a small window
 paulo-silas-1|Two bearded men in chains singing with raised faces and joy in a dark prison cell at midnight, other prisoners listening
 paulo-silas-2|A dark stone prison corridor shaking in an earthquake, heavy iron doors swinging open, broken chains on the floor, falling dust and beams of light
-paulo-silas-3|A Roman jailer on his knees with a lamp before two bearded prisoners in a damaged prison
+paulo-silas-3|Side view in a ruined stone prison at night: on the left a Roman guard in leather armor kneels trembling with a burning torch in his hand, on the right two bearded prisoners in rough tunics stand calmly and one of them reaches out his hand to him, broken stones and dust on the floor
 s-lava-pes|Side view: on the left an old man with a grey beard sits on a wooden bench with his bare feet in a clay basin on the floor, on the right Jesus kneels in front of him and washes his feet with both hands, soft window light in an ancient stone room
 s-batismo|A bearded prophet in camel hair clothes baptizing Jesus in the Jordan river, a ray of light and a white dove above
 s-cura|Side view close-up: Jesus stands facing an old blind beggar with white clouded eyes and gently touches the beggar's eyelid with his fingertips, the beggar lifts his face with hope, ancient sunny street
