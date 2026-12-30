@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createCanvas } from '@napi-rs/canvas';
-import { cleanPerformanceData, editPerformance, faceInFrame, isPerformance, lookFor, mapPerformance, performanceCaption, performanceLookOf, performancePlan, PERFORMANCE_BEATS, PERFORMANCE_BEAT_LABELS } from '../../shared/performancePlan.js';
-import { drawPerformance, PERFORMANCE_FONT_FILES, PERFORMANCE_LOOKS } from '../../shared/performanceDraw.js';
+import { listRuns, readClauses, cleanPerformanceData, editPerformance, faceInFrame, isPerformance, lookFor, mapPerformance, performanceCaption, performanceLookOf, performancePlan, PERFORMANCE_BEATS, PERFORMANCE_BEAT_LABELS } from '../../shared/performancePlan.js';
+import { ALL_LOOKS, drawPerformance, PERFORMANCE_FONT_FILES, PERFORMANCE_LOOKS } from '../../shared/performanceDraw.js';
 import { registerFonts } from '../src/pipeline/motionRender.js';
 import { remapMotionScenes } from '../src/pipeline/timeline.js';
 import { parseOptions } from '../src/routes/jobs.js';
@@ -13,7 +13,7 @@ const say = (list) => list.map(([t, text]) => { const ws = text.split(' '); retu
 const SEGS = say([[0.6, 'Davi ainda ia ser rei,'], [2.6, 'mas ele não ia chegar lá passando por cima de ninguém.'], [6.6, 'O jeito que você sobe é o jeito que você vai liderar.'],
   [11, 'Tem uma meta que não aparece no papel.'], [14.4, 'O que você faz quando tiver a chance de revidar?'], [18.6, 'Faturei 50 mil em 30 dias.'], [21.6, 'Líder não grita.'], [22.8, 'Líder combina e cobre.'], [25.4, 'Me siga para mais conteúdos como esse.']]);
 const FACE = { x: 0.5, y: 0.35, h: 0.38 };
-const plan = performancePlan({ segments: SEGS, dur: 28.5, face: FACE });
+const plan = performancePlan({ segments: SEGS, dur: 28.5, face: FACE, look: 'st-editorial' }); // o modelo com a pessoa na arte
 const beat = (type) => plan.scenes.find((s) => s.beats[0].type === type)?.beats[0];
 
 test('a direção: algo novo sempre, a palavra na hora em que é dita e nada por cima de nada', () => {
@@ -35,14 +35,55 @@ test('cada frase vira a cena que combina com ela', () => {
   assert.deepEqual([beat('pf-versus').data.no.map((w) => w.w).join(' '), beat('pf-versus').data.yes.map((w) => w.w).join(' ')], ['Líder não grita', 'Líder combina e cobre']);
   assert.notEqual(beat('pf-versus').data.yesKey, 'Líder', 'a virada destaca o que muda');
   assert.equal(beat('pf-cta').data.label, 'Seguir');
-  assert.ok(beat('pf-slam'), 'uma frase bate em tela cheia');
+  assert.ok(['pf-slam', 'pf-box', 'pf-object', 'pf-art'].some(beat), 'uma frase enche a tela');
   for (const sc of plan.scenes) assert.ok(!/^(que|de|não|tiver|por|você|uma?)$/i.test(sc.beats[0].data.keyword), `palavra forte de verdade: ${sc.beats[0].data.keyword}`);
 });
 
+test('as cenas variam como nas referências: nenhuma igual à vizinha e a pessoa quase sempre limpa na tela', () => {
+  for (const look of ['impacto', 'st-editorial', 'st-vox', 'st-neon']) {
+    const p = performancePlan({ segments: SEGS, dur: 28.5, face: FACE, look, amount: 'muitos' });
+    const kinds = p.scenes.map((s) => s.beats[0].type);
+    for (let i = 1; i < kinds.length; i += 1) assert.ok(kinds[i] !== kinds[i - 1] || kinds[i] === 'pf-stack', `${look}: ${kinds}`);
+    assert.ok(new Set(kinds).size >= Math.min(5, kinds.length - 3), `${look}: ${kinds}`);
+    // pedido do dono: rosto com elemento atrás ou em volta, só no Editorial P&B
+    if (look === 'st-editorial') assert.ok(kinds.includes('pf-behind') && kinds.filter((k) => k === 'pf-art').length <= 1, `${look}: ${kinds}`);
+    else assert.ok(!kinds.some((k) => ['pf-art', 'pf-behind', 'pf-ring'].includes(k)), `${look}: a pessoa fica limpa (${kinds})`);
+    assert.ok(p.scenes.filter((s) => s.beats[0].type === 'pf-behind').every((s) => s.beats[0].data.plain), 'atrás da cabeça: o vídeo como ele é');
+    const cover = p.scenes.filter((s) => !s.soft && s.beats[0].type !== 'pf-behind').reduce((a, s) => a + s.end - s.start, 0);
+    assert.ok(cover < 28.5 * 0.5, `${look}: ${cover.toFixed(1)} s sem a pessoa`);
+  }
+});
+
+test('um modelo só tem a pessoa recortada; a tela cheia entra e sai varrendo', () => {
+  assert.deepEqual(Object.entries(ALL_LOOKS).filter(([, l]) => l.person).map(([k]) => k), ['st-editorial']);
+  registerFonts();
+  const words = [{ w: 'por', t: 0, s: 0 }, { w: 'cima', t: 0, s: 1 }, { w: 'ninguém', t: 0, s: 2 }];
+  for (const look of Object.keys(ALL_LOOKS).filter((l) => l.startsWith('st-'))) for (const poster of [0, 1, 2]) {
+    const c = createCanvas(216, 384); const ctx = c.getContext('2d');
+    const sc = { start: 0, end: 2, over: true, beats: [{ type: 'pf-slam', start: 0, end: 2, words, data: { look, keyword: 'ninguém', text: 'por cima ninguém', index: 1, poster } }] };
+    const cover = (t) => { drawPerformance(ctx, sc, t, { W: 216, H: 384, image: () => null }); const d = ctx.getImageData(0, 0, 216, 384).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 200) n += 1; return n / (216 * 384); };
+    assert.ok(cover(1) > 0.995, `${look} ${poster}: cobre a tela`);
+    assert.ok(cover(0.02) < 0.9, `${look} ${poster}: entra abrindo (${cover(0.02).toFixed(2)})`);
+    assert.ok(cover(1.97) < 0.9, `${look} ${poster}: sai abrindo (${cover(1.97).toFixed(2)})`);
+  }
+});
+
+test('frases irmãs viram lista; sujeito repetido e frases de sentenças diferentes, não', () => {
+  const list = (l) => listRuns(readClauses(say(l))).map((r) => r.list.map((c) => c.text));
+  assert.deepEqual(list([[0, 'Quando o chefe for injusto,'], [2, 'quando o colega puxar o tapete,'], [4.2, 'olhe para dentro.']]), [['Quando o chefe for injusto,', 'quando o colega puxar o tapete,']]);
+  assert.deepEqual(list([[0, 'o jeito que você sobe,'], [1.8, 'o jeito que você lidera.']]), []);
+  assert.deepEqual(list([[0, 'Quando tiver a chance?'], [1.6, 'Quando o chefe gritar.']]), []);
+  const p = performancePlan({ segments: say([[0.3, 'Você precisa ouvir isto agora.'], [4, 'Quando o chefe for injusto,'], [6, 'quando o colega puxar o tapete,'], [8.4, 'respira e pensa.']]), dur: 12, face: FACE });
+  const b = p.scenes.find((s) => s.beats[0].type === 'pf-list').beats[0];
+  assert.deepEqual([b.data.title, b.data.items.map((x) => x.w)], ['Quando', ['o chefe for injusto', 'o colega puxar o tapete']]);
+  const e = editPerformance(b, { text: 'fé / coragem / amor' });
+  assert.deepEqual(e.data.items.map((x) => x.w), ['fé', 'coragem', 'amor']);
+});
+
 test('sem rosto no vídeo não há palavra atrás da cabeça; rosto grande faz a imagem recuar', () => {
-  assert.ok(performancePlan({ segments: SEGS, dur: 28.5 }).scenes.every((s) => s.beats[0].type !== 'pf-behind'));
+  assert.ok(performancePlan({ segments: SEGS, dur: 28.5 }).scenes.every((s) => !['pf-behind', 'pf-art', 'pf-ring'].includes(s.beats[0].type)));
   assert.ok(beat('pf-behind').data.fit < 0.95);
-  const small = performancePlan({ segments: SEGS, dur: 28.5, face: { x: 0.5, y: 0.5, h: 0.12 } }).scenes[0].beats[0];
+  const small = performancePlan({ segments: SEGS, dur: 28.5, face: { x: 0.5, y: 0.5, h: 0.12 }, look: 'st-editorial' }).scenes[0].beats[0];
   assert.equal(small.data.fit, 1);
   assert.deepEqual(performancePlan({ segments: [], dur: 10 }).scenes, []);
 });

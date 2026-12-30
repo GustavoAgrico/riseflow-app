@@ -37,7 +37,7 @@ async function load(key, from) {
 
 /** `from`: { url } ou { mediaId }; `p`: 0–1 do momento; `deep`: com profundidade. */
 export default function BrollPhoto({ thumb, from, move, p, fx, fy, zoom = 1, deep = true, filter, onError }) {
-  const key = from?.mediaId ? `m:${from.mediaId}` : from?.url || '';
+  const key = from?.element ? `e:${from.element}` : from?.mediaId ? `m:${from.mediaId}` : from?.url || '';
   const [pic, setPic] = useState(null);
   const ref = useRef(null);
   useEffect(() => {

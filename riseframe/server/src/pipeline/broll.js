@@ -21,7 +21,10 @@ import { faceFocus } from '../../../shared/brollFocus.js';
 import { planMoves } from '../../../shared/photoMove.js';
 import { depthOf, photoClip, photoLanes } from './photoDepth.js';
 import { fitsReal, isDrawn, realFor } from '../../../shared/bibleReal.js';
+import { bibleImagesFor, bibleTitle } from '../../../shared/bibleLibrary.js';
+import { elementFile } from './elements.js';
 import { brollLimit, fitsScene } from '../../../shared/bibleStories.js';
+import { BROLL_LAYOUT_IDS, cleanBrollLayout, isSplitLayout, layoutsFor } from '../../../shared/brollLayout.js';
 import { splitPersonCrop, splitFaceFor, splitFaceInWindow } from '../../../shared/splitFrame.js';
 
 const log = makeLogger('broll');
@@ -504,6 +507,15 @@ export async function pingUnsplash(ping, key, fetchFn = http) {
   }
 }
 
+/** As cenas da biblioteca do app para um momento bíblico (a dele primeiro), no formato das opções dos bancos. */
+export const libraryCandidates = (bible) => (bible ? bibleImagesFor(bible) : []).map((id) => libraryCandidate(id)).filter(Boolean);
+export function libraryCandidate(id) {
+  const file = elementFile(`biblia/${id}`);
+  const url = `/api/elements/biblia/${id}.jpg`;
+  return file ? { id: `biblia:${id}`, element: `biblia/${id}`, kind: 'image', source: 'biblia', link: url, thumb: url, desc: bibleTitle(id), credit: BIBLE_CREDIT, file } : null;
+}
+export const BIBLE_CREDIT = 'Cena da biblioteca do Riseframe (criada com IA)';
+
 /**
  * Momento da Bíblia, sempre com imagem REAL (nada de desenho, pintura ou animação):
  *  1. filmagem/foto de época da coisa concreta daquele momento (shared/bibleReal.js), dos bancos;
@@ -779,7 +791,7 @@ export async function darkLead(file, { isImage = false, probeSec = 6 } = {}) {
 }
 
 /** Cada foto vira um trecho com a câmera andando (shared/photoMove.js). O que falhar fica parado, como foto. */
-async function movePhotos(clips, { work, W, H, on, depth, onProgress }) {
+async function movePhotos(clips, { work, areaOf, on, depth, onProgress }) {
   const photos = on ? clips.filter((c) => c.isImage && !c.logo) : [];
   if (!photos.length) return;
   const moves = planMoves(photos.map((c) => ({ said: c.text || c.term, query: c.query, move: c.move })));
@@ -790,6 +802,7 @@ async function movePhotos(clips, { work, W, H, on, depth, onProgress }) {
   let done = 0;
   await pool(go, photoLanes(), async ({ c, move, i, map }) => {
     try {
+      const { w: W, h: H } = areaOf(c.layout);
       c.clip = await photoClip({ file: c.file, dest: path.join(work, `broll_foto_${i}.mp4`), W, H, seconds: Math.max(0.6, c.end - c.start), move, zoom: c.zoom || 1, fx: c.fx ?? 0.5, fy: c.fy ?? 0.5, depth: map });
       c.move = move;
     } catch (e) { log.warn(`foto em ${c.start.toFixed(1)}s fica parada: ${e.message}`); }
@@ -821,17 +834,15 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
 
   // Layout: tela cheia (padrão) OU tela dividida (metade a metade) com o vídeo da
   // pessoa em uma metade e o B-roll na outra (o usuário escolhe em cima/embaixo).
-  const layout = ['fullscreen', 'top', 'bottom', 'cartoes'].includes(options.brollLayout) ? options.brollLayout : 'fullscreen';
-  const isSplit = layout === 'top' || layout === 'bottom';
+  // v1.161: cada momento tem a sua tela (options.brollLayout é a escolha geral, 'variado' alterna).
+  const layout = cleanBrollLayout(options.brollLayout);
   const even = (n) => Math.max(2, Math.round(n / 2) * 2);
-  const regionW = W;
-  const regionH = isSplit ? even(H / 2) : H;
+  const halfH = even(H / 2);
   // Cartões: o B-roll vira um cartão 4:5 arredondado, inclinado e com sombra sobre o vídeo
-  const cardH0 = Math.min(even(H * 0.8), even((W * 0.72) * 1.25));
-  const cardH = layout === 'cartoes' ? cardH0 : regionH;
-  const cardW = layout === 'cartoes' ? even(cardH / 1.25) : regionW;
-  const ovY = layout === 'bottom' ? H - regionH : 0; // Y da metade do B-roll
-  const personY = layout === 'top' ? regionH : 0; // pessoa fica na metade oposta
+  const cardH = Math.min(even(H * 0.8), even((W * 0.72) * 1.25));
+  const cardW = even(cardH / 1.25);
+  /** O tamanho da área do B-roll em cada tela. */
+  const areaOf = (l) => (isSplitLayout(l) ? { w: W, h: halfH } : l === 'cartoes' ? { w: cardW, h: cardH } : { w: W, h: H });
 
   // Baixa clipes distintos; ignora os que falharem ou repetirem. Se não houver
   // VÍDEO para o momento, cai para uma FOTO do Pexels (mesmo contexto/nicho).
@@ -852,14 +863,15 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
   let deadline = Date.now() + budget;
   const late = () => Date.now() > deadline;
   // o plano é o que a pessoa montou na faixa: entra inteiro (o limite de momentos é da escolha automática)
-  const todo = plan ? plan.filter((p) => p && !p.remove).slice(0, 60) : moments;
+  const todo0 = plan ? plan.filter((p) => p && !p.remove).slice(0, 60) : moments;
+  const lays = layoutsFor(todo0, layout);
+  const todo = todo0.map((m, i) => ({ ...m, layout: lays[i] }));
   let done = 0;
   let tick0 = 0;
   const tick = () => { done++; onProgress?.(tick0 + (0.4 - tick0) * (done / Math.max(1, todo.length))); };
   onProgress?.(0.01);
   const miss = { none: 0, failed: 0, late: 0, lastError: '', yt: '' };
   // Gemini: a 1ª cena vira referência das outras (os mesmos personagens do começo ao fim)
-  const aspect = geminiAspect(layout, W / H);
   let refDone; let giveUp = null;
   const ref = new Promise((ok) => { refDone = ok; });
   const makeImage = async (m, idx) => {
@@ -867,7 +879,7 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
     if (giveUp) throw giveUp; // chave recusada ou sem saldo: não insiste em cada cena
     try {
       const prompt = imagePrompt(m, { said: m.text || '', speech: options._speech || '', ref: Boolean(first) });
-      const img = await geminiImage(prompt, { key: options.geminiKey, model: options.geminiModel, aspect, ref: first });
+      const img = await geminiImage(prompt, { key: options.geminiKey, model: options.geminiModel, aspect: geminiAspect(m.layout, W / H), ref: first });
       const file = path.join(work, `broll_${idx}.${imageExt(img.type)}`);
       await fs.writeFile(file, img.data);
       if (idx === 0) refDone(img);
@@ -881,14 +893,19 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
   //    só as melhores seguem (a IA com visão decide entre elas). Sem o modelo, tudo como antes.
   const searches = !plan && source !== 'gemini' && !moments[0]?.own;
   const library = searches && Array.isArray(options.libraryMedia) ? options.libraryMedia : [];
-  const wide = searches && (Boolean(options._look) || await lookReady({ waitMs: 90_000 })); // (_look: modelo simulado, nos testes)
+  // momento da Bíblia que tem cena na biblioteca do app: é a cena certa, sem busca (cada imagem uma vez)
+  if (searches && options.bibleLibrary !== false) {
+    const taken = new Set();
+    for (const m of todo) { const hit = libraryCandidates(m.bible).find((c, k) => k === 0 && !taken.has(c.id)); if (hit) { taken.add(hit.id); m.scene = hit; } }
+  }
+  const wide = searches && todo.some((m) => !m.scene) && (Boolean(options._look) || await lookReady({ waitMs: 90_000 })); // (_look: modelo simulado, nos testes)
   const searchFor = (m) => ({
-    source, apiKey, google, pixabayKey, orientation, targetH: regionH, limit: wide && !m.entity ? WIDE : 6, unrestricted: google.unrestricted,
+    source, apiKey, google, pixabayKey, orientation, targetH: areaOf(m.layout).h, limit: wide && !m.entity ? WIDE : 6, unrestricted: google.unrestricted,
     ...(m.entity ? { entity: m.entityKind || 'other' } : {}),
     // com o modelo aqui, a visão da conta do site olha as finalistas depois (não as primeiras da busca)
     ...(m.text && !m.entity && !wide ? { context: m.text } : {}),
   });
-  const find = async (m) => (m.must ? bibleCandidates(m, searchFor(m)) : brollCandidates(m.query, searchFor(m)));
+  const find = async (m) => (m.scene ? [] : m.must ? bibleCandidates(m, searchFor(m)) : brollCandidates(m.query, searchFor(m)));
   let found = null;
   if (wide) {
     const lists = await pool(todo, 3, async (m) => find(m).catch((e) => { log.warn(`busca de "${m.query}": ${e.message}`); return []; }));
@@ -919,7 +936,7 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
         const dk = await darkLead(file, { isImage });
         if (dk.allDark) { log.warn(`B-roll (plano) em ${start.toFixed(1)}s está todo escuro: fica de fora`); return null; }
         if (p.ping) pingUnsplash(p.ping, config.broll.unsplashKey);
-        return { start, end, query: p.query || 'mídia', term: p.query || null, file, isImage, zoom: p.zoom, fx: p.fx, fy: p.fy, link: p.url || null, credit: p.credit || null, license: p.license || null, page: p.page || null, logo: Boolean(p.logo && isImage), ...(isImage && p.move ? { move: p.move } : {}), ...(isImage && p.flat ? { flat: true } : {}), ...(dk.offset > 0 && !isImage ? { offset: dk.offset } : {}) };
+        return { start, end, layout: p.layout, query: p.query || 'mídia', term: p.query || null, file, isImage, zoom: p.zoom, fx: p.fx, fy: p.fy, link: p.url || null, credit: p.credit || null, license: p.license || null, page: p.page || null, logo: Boolean(p.logo && isImage), ...(isImage && p.move ? { move: p.move } : {}), ...(isImage && p.flat ? { flat: true } : {}), ...(dk.offset > 0 && !isImage ? { offset: dk.offset } : {}) };
       }
       const m = item;
       if (m.own) { // vídeo ou foto que a pessoa enviou, já com a cena escolhida
@@ -928,6 +945,7 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
         return { ...m, file, link: null, credit: null };
       }
       if (source === 'gemini') return await makeImage(m, idx);
+      if (m.scene) return { ...m, scene: undefined, file: m.scene.file, isImage: true, link: null, credit: m.scene.credit, source: 'biblia' };
       const seenHere = found?.[idx]?.looked ? found[idx] : null;
       const raw = found ? found[idx].raw : await find(m);
       if (raw.ytError) miss.yt = raw.ytError;
@@ -1002,16 +1020,16 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
   // Enquadramento pelo ROSTO: sem ponto de foco escolhido, o recorte que cobre a área do
   // B-roll é posicionado para a cabeça de quem aparece caber inteira (antes: centro, que
   // cortava a cabeça em fotos mais altas que a área). Sem rosto/OpenCV, fica o padrão.
-  const regionAspect = cardW / cardH;
+  for (const c of clips) c.layout = BROLL_LAYOUT_IDS.includes(c.layout) ? c.layout : 'fullscreen';
   await pool(clips, 3, async (c) => {
     if (c.logo || (Number.isFinite(c.fx) && Number.isFinite(c.fy))) return;
-    const f = faceFocus(await detectFaces(c.file, { at: 0.5 }), regionAspect, c.zoom);
+    const f = faceFocus(await detectFaces(c.file, { at: 0.5 }), areaOf(c.layout).w / areaOf(c.layout).h, c.zoom);
     if (!f) return;
     if (!Number.isFinite(c.fx)) c.fx = f.fx;
     if (!Number.isFinite(c.fy)) c.fy = f.fy;
     c.autoFocus = true;
   });
-  await movePhotos(clips, { work, W: cardW, H: cardH, on: options.brollMove !== false, depth: options.brollDepth !== false, onProgress: (p) => onProgress?.(0.4 + 0.15 * p) });
+  await movePhotos(clips, { work, areaOf, on: options.brollMove !== false, depth: options.brollDepth !== false, onProgress: (p) => onProgress?.(0.4 + 0.15 * p) });
   const framed = clips.filter((c) => c.autoFocus).length;
   if (framed) log.ok(`B-roll enquadrado no rosto em ${framed} de ${clips.length} momento(s)`);
 
@@ -1019,6 +1037,8 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
   // rosto, com o zoom calculado pelo tamanho do rosto (shared/splitFrame.js) — o zoom que a
   // pessoa deu no vídeo inteiro não vale aqui. Foco manual (options) decide o centro; o
   // rastreador dá o tamanho do rosto (e o centro, sem foco manual).
+  const split = clips.filter((c) => isSplitLayout(c.layout));
+  const isSplit = split.length > 0;
   let personFocus = null;
   let faceTrack = null; // rosto no tempo: cada momento de B-roll é enquadrado no rosto dele
   // como a pessoa foi enquadrada (aparece no resultado: sem isso não dava para saber se o
@@ -1048,11 +1068,12 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
   const parts = [];
   clips.forEach((c, i) => {
     const dur = Math.max(0.6, c.end - c.start).toFixed(2);
+    const A = areaOf(c.layout);
     if (c.logo) {
       // Logo: inteiro e centralizado num fundo claro (cortar para preencher o quadro
       // deixaria a marca pela metade). PNG transparente fica limpo sobre o fundo.
-      parts.push(`color=c=0xF5F5F7:s=${regionW}x${regionH}:r=30:d=${dur}[lbg${i}]`);
-      parts.push(`[${i + 1}:v]scale=${even(regionW * 0.66)}:${even(regionH * 0.4)}:force_original_aspect_ratio=decrease,format=rgba[lfg${i}]`);
+      parts.push(`color=c=0xF5F5F7:s=${A.w}x${A.h}:r=30:d=${dur}[lbg${i}]`);
+      parts.push(`[${i + 1}:v]scale=${even(A.w * 0.66)}:${even(A.h * 0.4)}:force_original_aspect_ratio=decrease,format=rgba[lfg${i}]`);
       parts.push(
         `[lbg${i}][lfg${i}]overlay=x=(W-w)/2:y=(H-h)/2:shortest=1,setsar=1,format=yuv420p,` +
           `trim=0:${dur},setpts=PTS-STARTPTS+${c.start.toFixed(3)}/TB[b${i}]`,
@@ -1061,72 +1082,71 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
     }
     parts.push(
       // vídeo mais curto que o momento: segura o último quadro (antes a área ficava vazia)
-      `[${i + 1}:v]${brollFrameVf(cardW, cardH, c.clip ? {} : c)},setsar=1,${c.isImage && !c.clip ? '' : `tpad=stop_mode=clone:stop_duration=${dur},`}` +
+      `[${i + 1}:v]${brollFrameVf(A.w, A.h, c.clip ? {} : c)},setsar=1,${c.isImage && !c.clip ? '' : `tpad=stop_mode=clone:stop_duration=${dur},`}` +
         `trim=0:${dur},setpts=PTS-STARTPTS+${c.start.toFixed(3)}/TB[b${i}]`,
     );
   });
 
-  let last;
+  let last = '[0:v]';
+  const under = {}; // a metade da pessoa de cada momento dividido
   if (isSplit) {
     // Tela dividida: a pessoa PREENCHE a metade dela, enquadrada no rosto (cabeça com folga,
     // ombros embaixo), no zoom que o tamanho do rosto pede (shared/splitFrame.js).
-    const n = clips.length;
+    const n = split.length;
     // geometria da metade da pessoa sobre a fonte dela (o vídeo antes do formato, quando houver)
     const pW = options.personInput && options.personMeta?.width ? options.personMeta.width : W;
     const pH = options.personInput && options.personMeta?.height ? options.personMeta.height : H;
     // enquadramento de cada momento: o rosto naquele trecho (a pessoa se mexe), ou o do vídeo
-    const faces = clips.map((c) => (faceTrack ? splitFaceInWindow(faceTrack, c.start, c.end, personFocus) : personFocus));
-    const geo = faces.map((f) => splitPersonCrop(pW, pH, regionW, regionH, f));
-    if (framing && faceTrack) framing.moments = { withFace: faces.filter((f) => f && f !== personFocus).length, total: clips.length };
+    const faces = split.map((c) => (faceTrack ? splitFaceInWindow(faceTrack, c.start, c.end, personFocus) : personFocus));
+    const geo = faces.map((f) => splitPersonCrop(pW, pH, W, halfH, f));
+    if (framing && faceTrack) framing.moments = { withFace: faces.filter((f) => f && f !== personFocus).length, total: n };
     // A metade da pessoa vem da fonte SEM o reenquadramento do vídeo inteiro (quando houver),
     // para o foco/zoom não ser aplicado duas vezes. O resto do vídeo usa a entrada 0.
     const personIdx = options.personInput ? clips.length + 1 : 0;
     if (personIdx) {
       parts.push(`[0:v]null[base]`);
-      parts.push(`[${personIdx}:v]split=${n}${clips.map((_, i) => `[p${i}]`).join('')}`);
+      parts.push(`[${personIdx}:v]split=${n}${split.map((_, i) => `[p${i}]`).join('')}`);
     } else {
-      parts.push(`[0:v]split=${n + 1}[base]${clips.map((_, i) => `[p${i}]`).join('')}`);
+      parts.push(`[0:v]split=${n + 1}[base]${split.map((_, i) => `[p${i}]`).join('')}`);
     }
-    clips.forEach((_, i) => {
-      // preenche a metade, enquadrada no rosto (a mesma conta da prévia)
-      const g = geo[i];
-      parts.push(
-        `[p${i}]scale=${g.scaledW}:${g.scaledH}:flags=bicubic,` +
-          `crop=${regionW}:${regionH}:${g.cropX}:${g.cropY},setsar=1[ph${i}]`,
-      );
-    });
+    last = '[base]';
     // Transformar (quadros-chave) e zoom dos momentos na metade da pessoa: aplicados DEPOIS
     // do recorte, no tamanho da metade — como a prévia (que mexe só na metade). Antes o
     // vídeo inteiro era ampliado/deslocado e depois recortado: a pessoa saía maior e fora do
     // lugar (o deslocamento valia o dobro).
     const pm = options.personMotion;
-    const halfMeta = { width: regionW, height: regionH, fps: meta.fps };
-    // zoom dos momentos ancorado no topo da cabeça (pelo centro, o punch cortava o cabelo)
-    // rosto que já enche a metade: sem o zoom do momento (o queixo sairia da metade)
-    const pmVf = (i) => (pm ? [keyframesVf(pm.keys, halfMeta), geo[i].punchOk === false ? null : momentsZoomVf(pm.windows, halfMeta, pm.intensity, { anchorY: geo[i].anchorY })].filter(Boolean).join(',') : '');
-    clips.forEach((_, i) => { if (pmVf(i)) parts.push(`[ph${i}]${pmVf(i)},setsar=1[phm${i}]`); });
-    const ph = (i) => (pmVf(i) ? `[phm${i}]` : `[ph${i}]`);
-    last = '[base]';
-    clips.forEach((c, i) => {
-      const win = `enable='between(t,${c.start.toFixed(3)},${c.end.toFixed(3)})'`;
-      const mid = `[s${i}]`;
-      // 1) encaixa a pessoa na metade dela; 2) coloca o B-roll na outra metade.
-      parts.push(`${last}${ph(i)}overlay=x=0:y=${personY}:${win}${mid}`);
-      parts.push(`${mid}[b${i}]overlay=x=0:y=${ovY}:${win}${i === n - 1 ? '[outv]' : `[o${i}]`}`);
-      last = i === n - 1 ? '[outv]' : `[o${i}]`;
+    const halfMeta = { width: W, height: halfH, fps: meta.fps };
+    split.forEach((c, i) => {
+      // preenche a metade, enquadrada no rosto (a mesma conta da prévia)
+      const g = geo[i];
+      // zoom dos momentos ancorado no topo da cabeça (pelo centro, o punch cortava o cabelo)
+      // rosto que já enche a metade: sem o zoom do momento (o queixo sairia da metade)
+      const pmVf = pm ? [keyframesVf(pm.keys, halfMeta), g.punchOk === false ? null : momentsZoomVf(pm.windows, halfMeta, pm.intensity, { anchorY: g.anchorY })].filter(Boolean).join(',') : '';
+      parts.push(
+        `[p${i}]scale=${g.scaledW}:${g.scaledH}:flags=bicubic,` +
+          `crop=${W}:${halfH}:${g.cropX}:${g.cropY},setsar=1[ph${i}]`,
+      );
+      if (pmVf) parts.push(`[ph${i}]${pmVf},setsar=1[phm${i}]`);
+      under[clips.indexOf(c)] = pmVf ? `[phm${i}]` : `[ph${i}]`;
     });
-  } else if (layout === 'cartoes') {
-    // Cartões: o quadro do vídeo fica por baixo; cada B-roll é um cartão arredondado (máscara
-    // com cantos), inclinado alternando para os dois lados, com sombra projetada e entrada
-    // com escala e subida suave (0,4 s). Tudo no tempo do momento (enable).
-    const R = Math.round(cardW * 0.08);
-    const dx = Math.round(W * 0.017);
-    const dy = Math.round(W * 0.022);
-    const M = (w, h) => `geq=r='r(X\\,Y)':g='g(X\\,Y)':b='b(X\\,Y)':a='if(lte(hypot(max(0\\,max(${R}-X\\,X-(${w - 1}-${R})))\\,max(0\\,max(${R}-Y\\,Y-(${h - 1}-${R}))))\\,${R})\\,255\\,0)'`;
-    last = '[0:v]';
-    clips.forEach((c, i) => {
+  }
+  // Cartões: o quadro do vídeo fica por baixo; cada B-roll é um cartão arredondado (máscara
+  // com cantos), inclinado alternando para os dois lados, com sombra projetada e entrada
+  // com escala e subida suave (0,4 s). Tudo no tempo do momento (enable).
+  const R = Math.round(cardW * 0.08);
+  const dx = Math.round(W * 0.017);
+  const dy = Math.round(W * 0.022);
+  const M = (w, h) => `geq=r='r(X\\,Y)':g='g(X\\,Y)':b='b(X\\,Y)':a='if(lte(hypot(max(0\\,max(${R}-X\\,X-(${w - 1}-${R})))\\,max(0\\,max(${R}-Y\\,Y-(${h - 1}-${R}))))\\,${R})\\,255\\,0)'`;
+  clips.forEach((c, i) => {
+    const S = c.start.toFixed(3);
+    const win = `enable='between(t,${S},${c.end.toFixed(3)})'`;
+    const out = i === clips.length - 1 ? '[outv]' : `[o${i}]`;
+    if (isSplitLayout(c.layout)) {
+      // 1) encaixa a pessoa na metade dela; 2) coloca o B-roll na outra metade.
+      parts.push(`${last}${under[i]}overlay=x=0:y=${c.layout === 'top' ? halfH : 0}:${win}[s${i}]`);
+      parts.push(`[s${i}][b${i}]overlay=x=0:y=${c.layout === 'bottom' ? H - halfH : 0}:${win}${out}`);
+    } else if (c.layout === 'cartoes') {
       const ang = i % 2 ? 0.045 : -0.055;
-      const S = c.start.toFixed(3);
       const E = `(1-pow(1-min(1\\,(t-${S})/0.4)\\,3))`;
       parts.push(`[b${i}]split=2[bc${i}][bs${i}]`);
       const card = `[bc${i}]format=rgba,${M(cardW, cardH)},rotate=a=${ang}:ow=rotw(${ang}):oh=roth(${ang}):c=0x00000000,` +
@@ -1134,23 +1154,14 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
       const sh = `[bs${i}]format=rgba,${M(cardW, cardH)},colorchannelmixer=rr=0:gg=0:bb=0,boxblur=${Math.max(6, Math.round(W * 0.013))}:2,` +
         `rotate=a=${ang}:ow=rotw(${ang}):oh=roth(${ang}):c=0x00000000,scale=w='iw*(0.8+0.2*${E})':h='ih*(0.8+0.2*${E})':eval=frame[sh${i}]`;
       parts.push(card, sh);
-      const win = `enable='between(t,${S},${c.end.toFixed(3)})'`;
-      const out = i === clips.length - 1 ? '[outv]' : `[o${i}]`;
       parts.push(`${last}[sh${i}]overlay=x=(W-w)/2+${dx}:y=(H-h)/2+${dy}+(1-${E})*${Math.round(H * 0.04)}:${win}[s${i}]`);
       parts.push(`[s${i}][card${i}]overlay=x=(W-w)/2:y=(H-h)/2+(1-${E})*${Math.round(H * 0.04)}:${win}${out}`);
-      last = `[o${i}]`;
-    });
-  } else {
-    // Tela cheia: o B-roll cobre o quadro inteiro durante o momento.
-    last = '[0:v]';
-    clips.forEach((c, i) => {
-      const out = i === clips.length - 1 ? '[outv]' : `[o${i}]`;
-      parts.push(
-        `${last}[b${i}]overlay=enable='between(t,${c.start.toFixed(3)},${c.end.toFixed(3)})'${out}`,
-      );
-      last = `[o${i}]`;
-    });
-  }
+    } else {
+      // Tela cheia: o B-roll cobre o quadro inteiro durante o momento.
+      parts.push(`${last}[b${i}]overlay=${win}${out}`);
+    }
+    last = out;
+  });
 
   const scriptPath = path.join(work, 'broll_filter.txt');
   await fs.writeFile(scriptPath, parts.join(';\n'), 'utf8');
@@ -1175,11 +1186,11 @@ export async function insertBroll(input, work, meta, analysis, options, onProgre
 
   await runFfmpeg(args, { label: 'broll', totalDuration: meta.duration, onProgress: (x) => onProgress?.(0.55 + 0.45 * x) });
   const nImg = clips.filter((c) => c.isImage).length;
-  const layoutLabel = layout === 'fullscreen' ? 'tela cheia' : `tela dividida (${layout === 'top' ? 'em cima' : 'embaixo'})`;
+  const layoutLabel = `${clips.length - split.length} em tela cheia ou cartão, ${split.length} em tela dividida`;
   log.ok(`${clips.length} inserções de B-roll (${clips.length - nImg} vídeos, ${nImg} fotos, ${layoutLabel})`);
   // Itens inseridos (para o simulador da página inicial): tempos na timeline deste vídeo.
   const items = clips.map((c) => ({
-    start: +c.start.toFixed(3), end: +c.end.toFixed(3), kind: c.isImage ? 'image' : 'video', link: c.link || null,
+    start: +c.start.toFixed(3), end: +c.end.toFixed(3), kind: c.isImage ? 'image' : 'video', link: c.link || null, layout: c.layout,
     query: c.queryPt || c.query || c.term || null, zoom: c.zoom, fx: c.fx, fy: c.fy, credit: c.credit || null,
     ...(c.license ? { license: c.license } : {}), ...(c.page ? { page: c.page } : {}), ...(c.clip ? { move: c.move } : {}),
   }));

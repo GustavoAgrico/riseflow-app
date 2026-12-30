@@ -3,6 +3,7 @@
 // palavra atrás da cabeça com o fundo escurecido, tela cheia só no golpe. Canvas 2D: a prévia e o vídeo final
 // chamam a mesma função. O fundo é transparente: por baixo está o vídeo.
 
+import { isSoftBeat } from './performancePlan.js';
 import { framePath, paintStage, printDots, STAGE_FONTS, STAGE_FONT_FILES, STAGE_LOOKS, tape, toneCss } from './performanceStages.js';
 
 export const PERFORMANCE_FONTS = { ...STAGE_FONTS, heavy: 'RF Inter 900', sans: 'RF Inter 700', serif: 'RF Garamond Italic', script: 'RF Great Vibes', didone: 'RF Playfair 400' };
@@ -72,7 +73,7 @@ function lockup(ctx, words, look, { maxW = 900, maxH = 520, big = 250, center = 
       const dn = kind === 'script' ? 0.08 : clamp((box.actualBoundingBoxDescent || 0) / 100, 0, 0.35) * 0.78 + 0.01;
       const prev = out[i - 1];
       const fall = prev ? prev.dn * prev.size : 0;
-      const air = (hot || prev?.hot) && look.tag && look.tag !== 'under' ? 0.13 * (hot ? size : prev.size) : 0; // a tarja da palavra forte pede respiro
+      const air = prev?.hot && look.tag === 'under' ? 0.2 * prev.size : (hot || prev?.hot) && look.tag && look.tag !== 'under' ? 0.13 * (hot ? size : prev.size) : 0; // a tarja da palavra forte pede respiro
       y += i ? fall + up * size + 0.055 * Math.min(size, prev.size) + air : up * size;
       out.push({ text, ws: ln.ws, kind, size, w, y, hot, s: ln.s, dn });
       W = Math.max(W, w);
@@ -110,7 +111,8 @@ function drawTag(ctx, it, lt, look, x0, y0, { v = 0, video = false } = {}) {
   const p = outExpo((lt - 0.03) / 0.3);
   if (lt < 0 || p <= 0) return;
   const w = widthOf(ctx, it.str, it.kind, it.size);
-  const up = (look.upper || TALL.test(it.str) ? 0.76 : 0.6) * it.size;
+  // a altura de verdade da palavra nesta letra (a Anton é bem mais alta que a Inter)
+  const up = Math.max((look.upper || TALL.test(it.str) ? 0.72 : 0.55) * it.size, (ctx.measureText(it.str).actualBoundingBoxAscent || 0) + it.size * 0.03);
   const down = (DESC.test(it.str) && !look.upper ? 0.24 : 0.06) * it.size;
   const x = x0 + it.x;
   const y = y0 + it.y;
@@ -235,6 +237,9 @@ function drawBlock(ctx, L, t, look, x0, y0, opt = {}) {
   // pequenas por último: ficam por cima da grande onde encostam
   for (const it of [...L.items].sort((a, b) => b.s - a.s)) drawWord(ctx, it, t - it.t, { color: opt.color?.(it) || colorOf(it, look), glow: it.hot ? look.glow : 0, glowColor: look.accent, split: it.hot && look.split ? it.size * 0.018 : 0, enter: look.enter, x0, y0, ...opt.word });
 }
+const up = (s, look) => (look.upper ? String(s).toUpperCase() : String(s));
+/** Claridade de uma cor #rrggbb (0–1). */
+const lum = (c) => { const n = Number.parseInt(String(c).slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
 function rounded(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
 /** Cores do texto sobre o palco do modelo. */
 const inkOf = (look, v) => { const [ink, hot] = look.inks[v]; return (it) => (it.hot || it.accent ? hot : ink); };
@@ -400,7 +405,7 @@ function stageSlam(ctx, b, t, { VH, look, env, out, index }) {
   const v = paintStage(ctx, BW, VH, look, lt, { index, word: b.data.keyword || b.data.big, ask: /\?/.test(b.data.text || ''), object: Boolean(b.data.element) });
   const img = b.data.element ? env.image?.(b.data.element) : null;
   const wide = BW > VH;
-  const list = b.type === 'pf-behind' ? [...b.words.filter((w) => w.pre), { w: b.data.big, t: b.data.bigAt, s: 2 }, ...b.words.filter((w) => !w.pre)] : b.words;
+  const list = b.type === 'pf-behind' || b.type === 'pf-art' ? [...b.words.filter((w) => w.pre), { w: b.data.big, t: b.data.bigAt, s: 2 }, ...b.words.filter((w) => !w.pre)] : b.words;
   const box = { maxW: wide && img ? BW * 0.52 : BW * (look.tag && look.tag !== 'under' ? 0.78 : look.layout === 'card' ? 0.74 : look.layout === 'tilt' ? 0.8 : 0.88), maxH: VH * (img && !wide ? 0.36 : 0.6), big: 430, center: look.layout !== 'left' };
   const L = look.layout === 'fill' ? lockupFill(ctx, list, look, { maxW: box.maxW + (wide ? 0 : BW * 0.05), maxH: box.maxH }) : lockup(ctx, list, look, box);
   const since = Math.min(...list.map((w) => (t >= w.t ? t - w.t : 9)));
@@ -442,6 +447,73 @@ function stageSlam(ctx, b, t, { VH, look, env, out, index }) {
   ctx.restore();
 }
 
+/**
+ * O golpe em tela cheia, composto como peça gráfica (duas montagens que se alternam com a do modelo):
+ *  "eco": a palavra forte no centro, repetida em contorno para cima e para baixo, cada linha andando para um lado;
+ *  "canto": a frase no alto e a palavra enorme no pé, saindo da tela, com uma régua que se desenha.
+ */
+function stagePoster(ctx, b, t, { VH, look, out, index }, kind) {
+  const lt = t - b.start;
+  const v = paintStage(ctx, BW, VH, look, lt, { index, word: '', person: true });
+  const [ink, hot] = look.inks[v];
+  const hotW = b.words.find((w) => w.s === 2) || b.words[b.words.length - 1];
+  const rest = b.words.filter((w) => w !== hotW).map((w) => ({ ...w, s: Math.min(1, w.s) }));
+  const before = rest.filter((w) => w.t <= hotW.t); const after = rest.filter((w) => w.t > hotW.t);
+  const str = up(hotW.w, look);
+  const tagged = look.tag && look.tag !== 'under';
+  const max = tagged ? BW * 0.76 : BW * 0.9;
+  const face = look.hot === 'script' ? 'heavy' : look.hot;
+  const size = Math.min(kind === 'canto' ? 560 : 430, VH * 0.3, (max / widthOf(ctx, str, face, 100)) * 100);
+  const w = widthOf(ctx, str, face, size);
+  const since = t - hotW.t;
+  const kick = 1 + 0.03 * Math.exp(-Math.max(0, since) * 12) + 0.01 * lt;
+  const small = { ...look, tag: null };
+  ctx.save();
+  ctx.globalAlpha *= out;
+  if (kind === 'eco') {
+    const cy = VH * 0.5 + size * 0.36;
+    const step = size * 0.98;
+    ctx.save();
+    ctx.strokeStyle = solid(ink, look); ctx.lineWidth = Math.max(3, size * 0.014); ctx.lineJoin = 'round';
+    setFont(ctx, face, size); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    for (const d of [-3, -2, -1, 1, 2, 3]) {
+      const p = outExpo((since - 0.05 * Math.abs(d)) / 0.42);
+      if (p <= 0) continue;
+      ctx.globalAlpha = out * (0.72 - 0.17 * Math.abs(d)) * p;
+      ctx.strokeText(str, (BW - w) / 2 + (d % 2 ? 1 : -1) * (26 + lt * 26) * p, cy + d * step * (0.55 + 0.45 * p) + (d < 0 ? -1 : 1) * (tagged ? size * 0.16 : 0));
+    }
+    ctx.restore();
+    ctx.translate(BW / 2, VH / 2); ctx.scale(kick, kick); ctx.translate(-BW / 2, -VH / 2);
+    const one = { items: [{ str, t: hotW.t, x: 0, y: 0, size, kind: face, hot: true, s: 2 }] };
+    drawBlock(ctx, one, t, look, (BW - w) / 2, cy, { v, color: () => hot, word: { shadow: 0, drop: 0.35 } });
+    const lines = [[before, VH * 0.105, 0], [after, VH * 0.895, 1]];
+    for (const [ws, y, foot] of lines) if (ws.length) { const L = lockup(ctx, ws, small, { maxW: BW * 0.8, maxH: VH * 0.13, big: 200 }); drawBlock(ctx, L, t, small, (BW - L.w) / 2, foot ? y - L.h : y, { v, color: () => ink, word: { shadow: 0 } }); }
+  } else {
+    const x = BW * 0.065;
+    // a palavra em contorno, deitada na lateral, subindo devagar
+    ctx.save();
+    const g = Math.min(BW * 0.52, 520);
+    ctx.translate(BW * 0.97, VH * 0.66 - lt * 34 + (1 - outExpo(lt / 0.6)) * 200);
+    ctx.rotate(-Math.PI / 2);
+    setFont(ctx, face, g); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.strokeStyle = solid(ink, look); ctx.lineWidth = 4; ctx.lineJoin = 'round';
+    ctx.globalAlpha *= 0.3 * outExpo(lt / 0.5);
+    ctx.strokeText(str, 0, 0);
+    ctx.restore();
+    const ruler = VH * 0.9 - size * 0.82 - (tagged ? size * 0.2 : 0) - 44;
+    if (before.length) { const L = lockup(ctx, before.map((q) => ({ ...q, s: 1 })), { ...small, mid: look.small }, { maxW: BW * 0.8, maxH: VH * 0.3, big: 300, center: false }); drawBlock(ctx, L, t, small, x, ruler - 40 - L.h, { v, color: () => ink, word: { shadow: 0, drop: 0.35 } }); }
+    ctx.fillStyle = solid(hot, look); // a régua que se desenha
+    ctx.globalAlpha *= 0.9;
+    ctx.fillRect(x, ruler, (BW - x * 2) * outExpo((lt - 0.05) / 0.6), 7);
+    ctx.globalAlpha = out;
+    ctx.translate(x, VH * 0.9); ctx.scale(kick, kick); ctx.translate(-x, -VH * 0.9);
+    const one = { items: [{ str, t: hotW.t, x: tagged ? size * 0.2 : 0, y: 0, size, kind: face, hot: true, s: 2 }] };
+    drawBlock(ctx, one, t, look, x, VH * 0.9 - size * 0.12, { v, color: () => hot, word: { shadow: 0, drop: 0.45 } });
+    if (after.length) { const L = lockup(ctx, after, small, { maxW: BW * 0.7, maxH: VH * 0.1, big: 150, center: false }); drawBlock(ctx, L, t, small, x, VH * 0.9 + 14, { v, color: () => ink, word: { shadow: 0 } }); }
+  }
+  ctx.restore();
+}
+
 /** Fundo do golpe: preto com luz da cor de destaque em dois cantos. */
 function stage(ctx, VH, look, lt, a, flip) {
   ctx.fillStyle = `rgba(4,4,6,${a})`;
@@ -459,10 +531,254 @@ function stage(ctx, VH, look, lt, a, flip) {
   }
 }
 
+/** O fundo da cena cheia: o palco do modelo ou o escuro com luz. → [cor do texto, da palavra forte, versão do palco] */
+function backdrop(ctx, b, lt, { VH, look, out, index }, opt = {}) {
+  if (look.stage) { const v = paintStage(ctx, BW, VH, look, lt, { index, word: b.data.keyword || b.data.big, ...opt }); return [...look.inks[v], v]; }
+  stage(ctx, VH, look, lt, clamp(lt / 0.05 + 0.4) * out, index % 2);
+  return ['#FFFFFF', look.accent, undefined];
+}
+/** Cor sólida para peças gráficas (o metal e o ouro só existem em letra). */
+const solid = (c, look) => (METALS[c] ? look.accent : c);
+/** A seta do mouse, com a ponta em 0,0. */
+function cursor(ctx, x, y, s = 1) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 6;
+  ctx.fillStyle = '#0A0A0C'; ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 7; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  [[0, 0], [0, 84], [22, 64], [38, 98], [56, 90], [40, 57], [68, 55]].forEach(([a, c], i) => (i ? ctx.lineTo(a, c) : ctx.moveTo(a, c)));
+  ctx.closePath();
+  ctx.stroke();
+  ctx.shadowColor = 'transparent';
+  ctx.fill();
+  ctx.restore();
+}
+/** A imagem cobrindo a caixa (corta o que sobra), com zoom lento. `fy`: que altura da foto fica no meio. */
+function cover(ctx, img, x, y, w, h, z = 1, fy = 0.42) {
+  const q = Math.max(w / img.width, h / img.height) * z;
+  const iw = img.width * q; const ih = img.height * q;
+  ctx.drawImage(img, x + (w - iw) / 2, Math.min(y, Math.max(y + h - ih, y + h / 2 - ih * fy)), iw, ih);
+}
+const wordsWithBig = (b) => [...b.words.filter((w) => w.pre).slice(-4), { w: b.data.big, t: b.data.bigAt, s: 2 }, ...b.words.filter((w) => !w.pre).slice(0, 4)];
+
 const DRAW = {
+  // a pessoa recortada dentro da arte do modelo (rara: uma ou duas por vídeo)
+  'pf-art': (ctx, b, t, o) => { if (o.look.stage) (o.env.frame ? stagePerson : stageSlam)(ctx, b, t, o); else DRAW['pf-behind'](ctx, b, t, o); },
+  // a imagem da cena que a fala conta: em quadro com o título encaixado no alto, ou enchendo a tela
+  'pf-photo': (ctx, b, t, o) => {
+    const { VH, look, env, out, index } = o;
+    const img = b.data.image ? env.image?.(b.data.image) : null;
+    if (!img) { (look.stage ? stageSlam : DRAW['pf-slam'])(ctx, { ...b, words: look.stage ? b.words : wordsWithBig(b) }, t, o); return; }
+    const lt = t - b.start;
+    const wide = BW > VH;
+    // na moldura, P&B claro (cena de caverna não vira breu); enchendo a tela, a cor da cena
+    const tone = look.tone?.gray > 0.5 ? toneCss({ gray: look.tone.gray, contrast: 1.04, bright: 1.18 }) : 'none';
+    const full = index % 2 === 0 || look.shape === 'fade' || !look.stage;
+    const list = wordsWithBig(b);
+    if (full) {
+      ctx.save();
+      ctx.globalAlpha *= clamp(lt / 0.08) * out;
+      ctx.beginPath(); ctx.rect(-2, -2, BW + 4, VH + 4); ctx.clip();
+      cover(ctx, img, -2, -2, BW + 4, VH + 4, 1.14 - 0.1 * outExpo(lt / 0.55) + 0.022 * lt);
+      ctx.restore();
+      floor(ctx, VH, 0.42, clamp(lt / 0.2) * out);
+      const L = lockup(ctx, list, look, { maxW: wide ? BW * 0.6 : 940, maxH: VH * 0.3, big: 330 });
+      ctx.save();
+      ctx.globalAlpha *= out;
+      drawBlock(ctx, L, t, look, (BW - L.w) / 2, VH * 0.86 - L.h - lt * 6);
+      ctx.restore();
+      return;
+    }
+    const [ink, hot, v] = backdrop(ctx, b, lt, o, { person: true });
+    const e = outExpo((lt - 0.02) / 0.5);
+    const frameLook = look.shape === 'disc' ? { shape: 'disc' } : look;
+    const L = lockup(ctx, list, look, { maxW: wide ? BW * 0.42 : BW * (look.tag && look.tag !== 'under' ? 0.79 : 0.9), maxH: VH * (wide ? 0.6 : 0.27), big: 400 });
+    const box = wide ? { w: VH * 0.7, h: VH * 0.78 } : { w: BW * 0.76, h: VH * 0.5 };
+    if (look.shape === 'disc') { box.w = Math.min(box.w, box.h); box.h = box.w; }
+    box.x = wide ? BW * 0.56 : (BW - box.w) / 2;
+    const y1 = VH * 0.075;
+    box.y = (wide ? (VH - box.h) / 2 : Math.max(VH * 0.33, y1 + L.h * 0.86)) + (1 - e) * VH * 0.4;
+    ctx.save();
+    ctx.globalAlpha *= out;
+    ctx.translate(box.x + box.w / 2, box.y + box.h / 2);
+    ctx.rotate((((look.card?.rot || 0) + (1 - e) * 5) * Math.PI) / 180);
+    ctx.translate(-box.x - box.w / 2, -box.y - box.h / 2);
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 60; ctx.shadowOffsetY = 26;
+    ctx.fillStyle = look.shape === 'blob' ? '#EADCB8' : look.card?.borderColor || '#111';
+    framePath(ctx, frameLook, box, (look.card?.border || 0) + (look.shape === 'blob' ? 16 : 0));
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    framePath(ctx, frameLook, box);
+    ctx.clip();
+    ctx.filter = tone;
+    cover(ctx, img, box.x, box.y, box.w, box.h, 1.05 + 0.03 * lt);
+    ctx.filter = 'none';
+    if (look.dots) printDots(ctx, box);
+    ctx.restore();
+    if (look.card?.tape) tape(ctx, box.x + box.w * 0.86, box.y + 14, look.card.tape);
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha *= out;
+    drawBlock(ctx, L, t, look, wide ? BW * 0.07 : (BW - L.w) / 2, wide ? (VH - L.h) / 2 : Math.max(y1, box.y - (1 - e) * VH * 0.4 - L.h * 0.86), { v, color: (it) => (it.hot ? hot : ink), word: { shadow: 0, drop: 0.35 } });
+    ctx.restore();
+  },
+  // objeto de verdade saltando de um disco com anel pontilhado, a frase embaixo
+  'pf-object': (ctx, b, t, o) => {
+    const { VH, look, env, out } = o;
+    const img = b.data.element ? env.image?.(b.data.element) : null;
+    if (!img) { DRAW['pf-slam'](ctx, b, t, o); return; }
+    const lt = t - b.start;
+    const wide = BW > VH;
+    const [ink, hot, v] = backdrop(ctx, b, lt, o, { object: true });
+    const R = wide ? VH * 0.3 : BW * 0.29;
+    const cx = wide ? BW * 0.27 : BW / 2;
+    const cy = wide ? VH * 0.5 : VH * 0.36;
+    const e = outBack((lt - 0.02) / 0.42);
+    const c = solid(ink, look);
+    const disc = solid(hot, look) === c ? c : solid(hot, look);
+    ctx.save();
+    ctx.globalAlpha *= out;
+    ctx.fillStyle = disc;
+    ctx.beginPath(); ctx.arc(cx, cy, Math.max(0.1, R * e), 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = c;
+    ctx.lineWidth = 5;
+    ctx.setLineDash([4, 18]);
+    ctx.lineCap = 'round';
+    ctx.lineDashOffset = -lt * 46;
+    ctx.beginPath(); ctx.arc(cx, cy, Math.max(0.1, (R + 42) * outExpo((lt - 0.08) / 0.5)), 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    const a = -0.9 + lt * 0.9; // o ponto que orbita
+    ctx.fillStyle = disc;
+    ctx.beginPath(); ctx.arc(cx + Math.cos(a) * (R + 42), cy + Math.sin(a) * (R + 42), 17 * clamp((lt - 0.3) / 0.2), 0, Math.PI * 2); ctx.fill();
+    const S = R * 1.95 * Math.max(0.01, outBack((lt - 0.1) / 0.42)) * (1 + 0.018 * lt);
+    const q = S / Math.max(img.width, img.height);
+    ctx.translate(cx, cy + Math.sin(lt * 1.8) * 8);
+    ctx.rotate(-0.16 * (1 - e) + Math.sin(lt * 1.1) * 0.03);
+    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 46; ctx.shadowOffsetY = 32;
+    if (look.tone?.gray > 0.5) ctx.filter = toneCss({ ...look.tone, gray: 1 });
+    ctx.drawImage(img, (-img.width * q) / 2, (-img.height * q) / 2, img.width * q, img.height * q);
+    ctx.restore();
+    const L = lockup(ctx, b.words, look, { maxW: wide ? BW * 0.42 : BW * (look.tag && look.tag !== 'under' ? 0.78 : 0.88), maxH: VH * (wide ? 0.6 : 0.27), big: 330 });
+    ctx.save();
+    ctx.globalAlpha *= out;
+    drawBlock(ctx, L, t, look, wide ? BW * 0.52 : (BW - L.w) / 2, (wide ? VH * 0.5 - L.h / 2 : VH * 0.61), { v, color: (it) => (it.hot ? hot : ink), word: { shadow: 0, drop: 0.35 } });
+    ctx.restore();
+  },
+  // a frase sendo escrita numa caixa de seleção que o cursor vai abrindo
+  'pf-box': (ctx, b, t, o) => {
+    const { VH, look, out } = o;
+    const lt = t - b.start;
+    const [ink, hot, v] = backdrop(ctx, b, lt, o);
+    const L = lockup(ctx, b.words, { ...look, tag: null }, { maxW: BW * 0.72, maxH: VH * 0.36, big: 300 });
+    const pad = 58;
+    // a caixa abre até cobrir as palavras já ditas
+    const open = L.items.reduce((m, it) => { const p = outExpo((t - it.t + 0.06) / 0.3); const w = widthOf(ctx, it.str, it.kind, it.size); return [Math.max(m[0], (it.x + w) * p), Math.max(m[1], (it.y + it.size * 0.1) * p)]; }, [0, 0]);
+    const W = Math.max(60, Math.min(L.w, open[0])) + pad * 2;
+    const H = Math.max(60, Math.min(L.h, open[1])) + pad * 2;
+    const x = (BW - L.w) / 2 - pad; const y = VH * 0.48 - L.h / 2 - pad;
+    const c = solid(ink, look);
+    ctx.save();
+    ctx.globalAlpha *= out;
+    ctx.strokeStyle = c; ctx.globalAlpha *= 0.16; ctx.lineWidth = 2; // guias que passam pela caixa
+    for (const gx of [x, x + W]) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, VH); ctx.stroke(); }
+    for (const gy of [y, y + H]) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(BW, gy); ctx.stroke(); }
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha *= out;
+    drawBlock(ctx, L, t, { ...look, tag: null }, (BW - L.w) / 2, y + pad, { v, color: (it) => (it.hot ? (look.tag === 'pill' || look.tag === 'bar' || look.tag === 'marker' ? (look.tag === 'marker' ? ink : solid(look.onVideo || look.accent, look)) : hot) : ink), word: { shadow: 0, drop: 0.35 } });
+    ctx.strokeStyle = c; ctx.lineWidth = 5; ctx.setLineDash([18, 13]);
+    ctx.strokeRect(x, y, W, H);
+    ctx.setLineDash([]);
+    for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0], [0.5, 1]]) { ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = c; ctx.lineWidth = 6; ctx.beginPath(); ctx.rect(x + W * i - 13, y + H * j - 13, 26, 26); ctx.fill(); ctx.stroke(); }
+    cursor(ctx, x + W + 6, y + H + 6, 1.15);
+    ctx.restore();
+  },
+  // os itens entram um a um, empilhados sobre a pessoa
+  'pf-list': (ctx, b, t, { VH, look, out }) => {
+    const items = b.data.items || [];
+    floor(ctx, VH, 0.42, clamp((t - b.start) / 0.2) * out);
+    const kind = look.mid && !['garb', 'didb'].includes(look.mid) ? look.mid : 'sans';
+    const wide = BW > VH;
+    const maxW = wide ? BW * 0.6 : 960;
+    const H = Math.min(132, (VH * 0.4) / Math.max(3, items.length));
+    const size = Math.min(H * 0.44, ...items.map((it) => ((maxW - H - 70) / widthOf(ctx, up(it.w, look), kind, 100)) * 100));
+    const gap = H * 0.17;
+    const y0 = VH * 0.85 - items.length * (H + gap) + gap;
+    const hot = solid(look.onVideo || look.accent, look);
+    const dark = lum(hot) > 0.5 ? '#0C0C0E' : '#FFFFFF';
+    ctx.save();
+    ctx.globalAlpha *= out;
+    if (b.data.title) {
+      const T0 = lockup(ctx, [{ w: b.data.title, t: b.start + 0.02, s: 1 }], look, { maxW: 700, maxH: 130, big: 190 });
+      drawBlock(ctx, T0, t, look, (BW - maxW) / 2 + 8, y0 - T0.h - 26);
+    }
+    items.forEach((it, i) => {
+      const lt = t - it.t;
+      if (lt < 0) return;
+      const e = outBack(lt / 0.36);
+      const now = i === items.length - 1 || t < items[i + 1].t; // o que está sendo dito fica aceso
+      const w = widthOf(ctx, up(it.w, look), kind, size) + H + 62;
+      const x = (BW - maxW) / 2; const y = y0 + i * (H + gap);
+      ctx.save();
+      ctx.globalAlpha *= clamp(lt / 0.1);
+      ctx.translate(x - (1 - e) * 240, y);
+      ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 12;
+      ctx.fillStyle = now ? hot : 'rgba(14,14,17,0.82)';
+      rounded(ctx, 0, 0, w, H, look.card?.r === 0 ? 6 : H / 2);
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.fillStyle = now ? dark : hot;
+      ctx.beginPath(); ctx.arc(H / 2, H / 2, H * 0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = now ? hot : (dark === '#FFFFFF' ? '#FFFFFF' : '#0C0C0E');
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      setFont(ctx, 'heavy', H * 0.36); ctx.letterSpacing = '0px';
+      ctx.fillText(String(i + 1), H / 2, H / 2 + H * 0.02);
+      ctx.textAlign = 'left';
+      setFont(ctx, kind, size);
+      ctx.fillStyle = now ? dark : '#FFFFFF';
+      ctx.fillText(up(it.w, look), H * 0.98, H / 2 + size * 0.04);
+      ctx.restore();
+    });
+    ctx.restore();
+  },
+  // um anel se fecha em volta do rosto e o resto escurece
+  'pf-ring': (ctx, b, t, { VH, look, out }) => {
+    const lt = t - b.start;
+    const top = b.data.headTop ?? 0.2; const chin = Math.max(top + 0.12, b.data.chin ?? 0.62);
+    const cx = BW * clamp(b.data.cx ?? 0.5, 0.2, 0.8);
+    const R = Math.min(BW * (BW > VH ? 0.28 : 0.47), Math.max(150, (chin - top) * VH * 0.6));
+    const cy = Math.max(R * 0.86, ((top + chin) / 2) * VH);
+    const e = outExpo(lt / 0.5);
+    const c = solid(look.onVideo || look.accent, look);
+    const r = R * (1.5 - 0.5 * e) * (1 + 0.008 * lt);
+    ctx.save();
+    ctx.globalAlpha *= out * e;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.beginPath(); ctx.rect(-2, -2, BW + 4, VH + 4); ctx.arc(cx, cy, r, 0, Math.PI * 2, true); ctx.fill('evenodd');
+    ctx.strokeStyle = c; ctx.lineCap = 'round';
+    ctx.shadowColor = c; ctx.shadowBlur = 34;
+    ctx.lineWidth = 11;
+    ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI / 2 + lt * 0.35, -Math.PI / 2 + lt * 0.35 + Math.PI * 2 * Math.max(0.01, e) * 0.97); ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha *= 0.75;
+    ctx.lineWidth = 4;
+    ctx.setLineDash([3, 20]);
+    ctx.lineDashOffset = lt * 60;
+    ctx.beginPath(); ctx.arc(cx, cy, r + 34, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+    const L = lockup(ctx, b.words, look, { maxW: 920, maxH: VH * 0.2, big: 230 });
+    floor(ctx, VH, 0.58, clamp(lt / 0.18) * out);
+    ctx.save();
+    ctx.globalAlpha *= out;
+    drawBlock(ctx, L, t, look, (BW - L.w) / 2, VH * 0.86 - L.h);
+    ctx.restore();
+  },
   // palavra gigante atrás da cabeça. Rosto que enche o quadro: a imagem recua (`fit`) e abre o lugar da palavra
   'pf-behind': (ctx, b, t, o) => {
-    if (o.look.stage) { (o.env.frame ? stagePerson : stageSlam)(ctx, b, t, o); return; }
+    if (o.look.stage && !b.data.plain) { (o.env.frame ? stagePerson : stageSlam)(ctx, b, t, o); return; } // cenas salvas na 1.159
     const { VH, look, env, out, k } = o;
     const seen = env.head?.(t) || null; // medido na própria cena, quando dá
     const headTop = seen ? seen.top : b.data.headTop ?? 0.2;
@@ -583,7 +899,12 @@ const DRAW = {
   },
   // tela cheia: cada palavra bate no tempo dela
   'pf-slam': (ctx, b, t, o) => {
-    if (o.look.stage) { stageSlam(ctx, b, t, o); return; }
+    if (o.look.stage) {
+      // a montagem do próprio modelo e as duas peças gráficas se alternam: duas telas cheias nunca são iguais
+      const pick = b.data.element || BW > o.VH || o.look.layout === 'card' || (b.words || []).length > 7 ? 0 : (b.data.poster ?? o.index) % 3;
+      if (pick) stagePoster(ctx, b, t, o, pick === 1 ? 'eco' : 'canto'); else stageSlam(ctx, b, t, o);
+      return;
+    }
     const { VH, look, out, index } = o;
     const lt = t - b.start;
     stage(ctx, VH, look, lt, clamp(lt / 0.05 + 0.4) * out, index % 2);
@@ -700,6 +1021,26 @@ const DRAW = {
   },
 };
 
+const FULL_IN = new Set(['pf-slam', 'pf-versus', 'pf-photo', 'pf-object', 'pf-box']);
+/** A forma por onde a tela cheia entra (`p` 0→1) e sai (`q` 0→1): faixa inclinada, janela que abre ou folha que sobe. */
+function wipe(ctx, look, W, H, p, q) {
+  if (!look.stage || (p >= 1 && q <= 0)) return;
+  const kind = look.enter || 'sobe';
+  ctx.beginPath();
+  if (kind === 'slide') {
+    const k = H * 0.16; const X = (W + k * 2) * p - k; const X0 = (W + k * 2) * q - k;
+    ctx.moveTo(q > 0 ? X0 + k : -k, -4); ctx.lineTo(X + k, -4); ctx.lineTo(X - k, H + 4); ctx.lineTo(q > 0 ? X0 - k : -k, H + 4);
+  } else if (kind === 'focus') {
+    const w = W * (0.12 + 0.9 * p) * (1 - q); const h = H * (0.12 + 0.9 * p) * (1 - q);
+    ctx.roundRect((W - w) / 2, (H - h) / 2, Math.max(1, w), Math.max(1, h), 90 * (1 - p * (1 - q)));
+  } else {
+    const y = H * (1 - p); const y1 = H * (1 - q);
+    ctx.rect(-4, y, W + 8, Math.max(1, y1 - y) + 4);
+  }
+  ctx.closePath();
+  ctx.clip();
+}
+
 /** Desenha a cena no instante `t` (s do vídeo) sobre fundo transparente. `env.mask(t)` (recorte da pessoa), `env.frame(t)`
  * (o quadro do vídeo) e `env.layer(k)` (tela à parte, limpa e na escala k) põem a pessoa na frente da palavra. */
 export function drawPerformance(ctx, scene, t, env) {
@@ -715,9 +1056,10 @@ export function drawPerformance(ctx, scene, t, env) {
   for (const b of scene.beats || []) {
     if (t < b.start || t > b.end) continue;
     const look = ALL_LOOKS[b.data?.look] || PERFORMANCE_LOOKS.impacto;
-    const out = 1 - inQuad((t - (b.end - 0.13)) / 0.13);
+    const swept = !isSoftBeat(b.type) && look.stage && !look.morph && b.type !== 'pf-behind' && b.type !== 'pf-art';
+    const out = swept ? 1 : 1 - inQuad((t - (b.end - 0.13)) / 0.13); // quem sai varrendo não desbota
     const lt = t - b.start;
-    const morph = look.morph && b.type !== 'pf-stack' && b.type !== 'pf-count' && b.type !== 'pf-cta';
+    const morph = look.morph && !isSoftBeat(b.type) && !(b.type === 'pf-behind' && b.data.plain);
     const VH = H / k;
     const R0 = Math.hypot(BW, VH) * 0.56;
     ctx.save();
@@ -727,9 +1069,11 @@ export function drawPerformance(ctx, scene, t, env) {
       ctx.arc(BW / 2, VH * 0.46, Math.max(0.1, r), 0, Math.PI * 2);
       ctx.clip();
     }
+    const sweep = !morph && FULL_IN.has(b.type) && !(b.type === 'pf-behind' && b.data.plain);
+    if (sweep) wipe(ctx, look, BW, VH, outExpo(lt / 0.3), inQuad((t - (b.end - 0.18)) / 0.18));
     DRAW[b.type]?.(ctx, b, t, { VH: H / k, look, env, out, k, index: b.data?.index || 0 });
     ctx.restore();
-    if (morph && b.type !== 'pf-behind' && t > b.end - 0.24) { // e no fim é o vídeo que cresce de dentro dela
+    if (morph && b.type !== 'pf-behind' && b.type !== 'pf-art' && t > b.end - 0.24) { // e no fim é o vídeo que cresce de dentro dela
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0); // em pixels de verdade: apagar numa tela com escala sai no tamanho errado
       ctx.globalCompositeOperation = 'destination-out';

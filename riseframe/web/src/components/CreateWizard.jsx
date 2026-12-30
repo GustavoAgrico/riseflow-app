@@ -271,7 +271,7 @@ function aiTasks({ options, mode, caps }) {
     {
       id: 'bible', icon: 'film', title: 'Cenas de Jesus e da Bíblia', desc: 'Reconhece a história que você conta e mostra cada momento dela com imagem real, na ordem, em cima de você. Para usar os SEUS vídeos, envie no passo anterior',
       on: !options.brollMedia?.length && options.broll === true && options.niche === 'faith' && options.imageSource === 'youtube',
-      set: (v) => (v ? { broll: true, niche: 'faith', imageSource: 'youtube', brollLayout: 'top', brollMax: 8 } : { broll: false, niche: 'auto', imageSource: 'mix', brollLayout: 'fullscreen', brollMax: 6 }),
+      set: (v) => (v ? { broll: true, niche: 'faith', imageSource: 'youtube', brollLayout: 'variado', brollMax: 8 } : { broll: false, niche: 'auto', imageSource: 'mix', brollLayout: 'variado', brollMax: 6 }),
       off: notClips || (options.brollMedia?.length ? 'você enviou os seus vídeos de apoio' : null),
     },
     // um clique: a direção inteira tirada das referências (shared/performancePlan.js)
@@ -865,7 +865,7 @@ function SupportVideos({ options, set }) {
     if (bad.length) setErr(bad.slice(0, 2).join(' · '));
     if (got.length) put(got);
   }
-  const layouts = [['fullscreen', 'Tela cheia'], ['top', 'Em cima, você embaixo'], ['bottom', 'Embaixo, você em cima']];
+  const layouts = [['variado', 'Variado'], ['fullscreen', 'Tela cheia'], ['top', 'Em cima, você embaixo'], ['bottom', 'Embaixo, você em cima']];
   return (
     <div data-support-videos onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver(true); }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); add(e.dataTransfer.files); }}

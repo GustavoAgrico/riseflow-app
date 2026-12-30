@@ -46,7 +46,9 @@ test('cada modelo: fundo próprio, a pessoa na frente da palavra e nada vazio, e
       drawPerformance(c.getContext('2d'), sc, t, person(w, h));
       assert.ok(!pixels(c).some(Number.isNaN), `${look} ${sc.beats[0].type}`);
     }
-    const sc = plan.scenes.find((s) => s.beats[0].type === 'pf-behind');
+    const art = plan.scenes.filter((s) => s.beats[0].type === 'pf-art');
+    assert.ok(art.length <= 1, `${look}: a pessoa entra na arte no máximo uma vez`);
+    const sc = { ...plan.scenes[0], beats: [editPerformance(plan.scenes[0].beats[0], { type: 'pf-art' })] };
     const c = createCanvas(W, H);
     drawPerformance(c.getContext('2d'), sc, sc.beats[0].data.bigAt + 0.7, person());
     const d = pixels(c);
@@ -62,7 +64,8 @@ test('cada modelo: fundo próprio, a pessoa na frente da palavra e nada vazio, e
 test('o objeto de verdade só entra quando a frase fala dele', () => {
   const plan = performancePlan({ segments: SEGS, dur: 18, face: FACE, look: 'st-retro' });
   const els = plan.scenes.map((s) => s.beats[0]).filter((b) => b.data.element);
-  for (const b of els) { assert.match(b.data.element, /^real\//); assert.ok(elementFile(b.data.element), b.data.element); assert.equal(b.type, 'pf-slam'); }
+  for (const b of els) { assert.match(b.data.element, /^real\//); assert.ok(elementFile(b.data.element), b.data.element); assert.ok(['pf-object', 'pf-slam'].includes(b.type)); }
+  assert.ok(els.some((b) => b.type === 'pf-object'));
   assert.ok(performancePlan({ segments: SEGS, dur: 18, face: FACE, look: 'impacto' }).scenes.every((s) => !s.beats[0].data.element));
   const back = parseOptions({ kinetic: true, kineticTheme: 'retro', motionScenes: plan.scenes }).motionScenes;
   assert.deepEqual(back.map((s) => [s.beats[0].data.look, s.beats[0].data.element, s.beats[0].data.cx]), plan.scenes.map((s) => [s.beats[0].data.look, s.beats[0].data.element, s.beats[0].data.cx]));
