@@ -1,0 +1,50 @@
+# Vigia do RiseFlow: confere de fora, a cada 10 min, se o servidor, o banco e o WhatsApp respondem.
+# Caiu → abre UMA issue (o GitHub avisa por e-mail). Voltou → comenta e fecha.
+# Pausar: variável de repositório RISEFLOW_MONITOR=off.
+name: 'RiseFlow: vigia do servidor'
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '3-59/10 * * * *'
+
+permissions:
+  issues: write
+
+concurrency:
+  group: riseflow-monitor
+  cancel-in-progress: false
+
+jobs:
+  vigia:
+    if: ${{ vars.RISEFLOW_MONITOR != 'off' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TITLE: '🔴 RiseFlow fora do ar'
+    steps:
+      - name: Conferir e avisar
+        run: |
+          fora=""
+          for i in 1 2 3; do
+            fora=""
+            code=$(curl -s -m 20 -o r.json -w '%{http_code}' https://167-234-229-1.sslip.io/health/full || true)
+            if [ "$code" != "200" ]; then
+              fora=$(jq -r '[to_entries[] | select(.key != "ok" and .value == false) | .key] | join(", ")' r.json 2>/dev/null || true)
+              [ -n "$fora" ] || fora="servidor"
+            fi
+            site=$(curl -s -m 20 -o /dev/null -w '%{http_code}' https://riseflow-app.pages.dev/ || true)
+            [ "$site" = "200" ] || fora="${fora:+$fora, }site"
+            [ -z "$fora" ] && break
+            [ "$i" = 3 ] || sleep 25
+          done
+          aberta=$(gh issue list --repo "$REPO" --state open --author 'github-actions[bot]' --json number,title --jq "[.[] | select(.title == env.TITLE)][0].number // empty")
+          if [ -n "$fora" ]; then
+            echo "Fora: $fora"
+            [ -n "$aberta" ] || gh issue create --repo "$REPO" --title "$TITLE" --assignee "$GITHUB_REPOSITORY_OWNER" --body "Não respondeu em 3 tentativas: **$fora**. Esta issue fecha sozinha quando voltar."
+          else
+            echo "Tudo respondendo."
+            [ -z "$aberta" ] || gh issue close "$aberta" --repo "$REPO" --comment "✅ Voltou a responder."
+          fi

@@ -21,6 +21,7 @@ if (!_intercepted && typeof window !== 'undefined') {
 
 // Only show overlay if requests are still pending after this many ms
 const THRESHOLD_MS = 300
+const MAX_MS = 600
 
 export const PageTransition = () => {
   const location = useLocation()
@@ -47,6 +48,8 @@ export const PageTransition = () => {
       if (_pending > 0) {
         setPhase('in')
         _subs.add(onDone)
+        // Consulta demorada não segura a tela: cada página já mostra o próprio carregamento.
+        timers.current.push(setTimeout(() => onDone(0), MAX_MS))
       }
     }, THRESHOLD_MS)
 

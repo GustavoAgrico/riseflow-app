@@ -205,3 +205,27 @@ describe('central no WhatsApp', () => {
     expect(calls.toClient.at(-1).text).toBe('Oi!')
   })
 })
+
+describe('IA sem resposta', () => {
+  const A = require('../aiAttendant')
+  it('avisa uma pessoa e cria tarefa, sem tirar a IA da conversa', async () => {
+    const { calls, deps } = fakes()
+    await H.escalate({ userId: 'u1', phone: '5524998231501', name: 'Taisa', reason: 'ia_indisponivel', summary: 'qual o preço?', stopAI: false }, deps)
+    expect(calls.status).toEqual([])
+    expect(calls.notified[0].title).toBe('Cliente sem resposta: a IA falhou')
+    expect(calls.tasks).toHaveLength(1)
+    expect(calls.sent[0].text).toContain('a IA falhou')
+    expect(calls.sent[0].text).not.toContain('continua atendendo')
+  })
+  it('tenta de novo antes de avisar; não avisa se deu certo ou se alguém assumiu', async () => {
+    const run = async (answers, ours = true) => {
+      const log = []
+      const r = await A.answerOrWarn({ ask: async () => { log.push('ia'); return answers.shift() }, stillOurs: async () => ours, warn: async () => log.push('aviso'), wait: async () => log.push('espera') })
+      return [r, log.join(' ')]
+    }
+    expect(await run(['oi'])).toEqual(['oi', 'ia'])
+    expect(await run([null, 'oi'])).toEqual(['oi', 'ia espera ia'])
+    expect(await run([null, null])).toEqual([null, 'ia espera ia aviso'])
+    expect(await run([null], false)).toEqual([null, 'ia espera'])
+  })
+})

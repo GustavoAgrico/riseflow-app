@@ -154,6 +154,7 @@ const REASON = {
   pediu_proposta: 'pediu proposta / contrato',
   lead_quente: 'lead muito quente',
   agendou: 'horário marcado pela IA',
+  ia_indisponivel: 'a IA não conseguiu responder agora',
   outro: 'precisa de uma pessoa',
 }
 const reasonLabel = (r) => REASON[r] || REASON.outro
@@ -165,10 +166,11 @@ const fmtPhone = (p) => {
 }
 
 function alertText({ name, phone, reason, summary, stopAI, lines = [], assistant = 'IA', n = null }) {
-  const title = stopAI ? '🔔 *Cliente precisa de você agora*' : reason === 'agendou' ? '📅 *Horário marcado pela IA*' : '🔥 *Momento de venda: vale assumir*'
+  const title = stopAI ? '🔔 *Cliente precisa de você agora*' : reason === 'agendou' ? '📅 *Horário marcado pela IA*' : reason === 'ia_indisponivel' ? '⚠️ *Cliente sem resposta: a IA falhou*' : '🔥 *Momento de venda: vale assumir*'
   const hist = lines.length ? `\n\n*Últimas mensagens:*\n${lines.map(l => `› ${l}`).join('\n')}` : ''
   const ia = stopAI
     ? `🤖 ${assistant} *parou* de responder este contato.`
+    : reason === 'ia_indisponivel' ? `🤖 ${assistant} não respondeu esta mensagem. Responda você; ela tenta de novo na próxima.`
     : `🤖 ${assistant} continua atendendo até você mandar a primeira mensagem.`
   const how = n
     ? `👉 Responda *1* para assumir por aqui: o que você escrever vai para o cliente e as respostas dele chegam aqui. *ajuda* mostra os comandos.\nOu abra no CRM: `
@@ -217,10 +219,10 @@ async function escalate({ userId, phone, name = '', reason = 'outro', summary = 
   const s = deps.settings || await getSettings(userId)
   if (stopAI) await (deps.setStatus || setStatus)(userId, phone, 'waiting_human')
   const who = name || fmtPhone(phone)
-  const title = stopAI ? 'Cliente precisa de você' : reason === 'agendou' ? 'IA marcou um horário' : 'Momento de venda'
+  const title = stopAI ? 'Cliente precisa de você' : reason === 'agendou' ? 'IA marcou um horário' : reason === 'ia_indisponivel' ? 'Cliente sem resposta: a IA falhou' : 'Momento de venda'
   const notify = deps.notify || require('../schedulingAgent/agent').notify
   notify(userId, title, `${who}: ${reasonLabel(reason)}${summary ? ` — ${String(summary).slice(0, 140)}` : ''}`, `/chat?phone=${digits(phone)}`)
-  if (stopAI) {
+  if (stopAI || reason === 'ia_indisponivel') {
     try {
       await (deps.task || ((u, p) => require('../crmActions').createTask(u, p)))(userId, { phone, name, title: `Responder no WhatsApp (${reasonLabel(reason)})${summary ? `: ${String(summary).slice(0, 180)}` : ''}`, due: 'hoje' })
     } catch { /* sem tarefa: o aviso basta */ }

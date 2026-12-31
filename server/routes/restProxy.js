@@ -9,6 +9,7 @@ const senderName = require('../team/senderName')
 const origin = require('../crm/origin')
 const { encryptSecret } = require('../secretCrypto')
 const teamSession = require('../team/session')
+const { pagedFetch } = require('../restPaging')
 
 const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env
 const router = Router()
@@ -222,7 +223,7 @@ router.all('/:table', async (req, res) => {
       body = Array.isArray(body) ? body.map(r => origin.withOrigin(r, 'contact')) : origin.withOrigin(body, 'contact')
     }
     const qs = params.toString()
-    const upstream = await fetch(`${SUPABASE_URL}/rest/v1/${encodeURIComponent(table)}${qs ? `?${qs}` : ''}`, {
+    const upstream = await pagedFetch(`${SUPABASE_URL}/rest/v1/${encodeURIComponent(table)}${qs ? `?${qs}` : ''}`, {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,

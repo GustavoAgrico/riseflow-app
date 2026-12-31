@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { native } from './services/nativeService'
 import { AppProvider, useApp } from '@context/AppContext'
@@ -13,58 +13,61 @@ import { CommandCenter } from '@components/Command/CommandCenter'
 import { TeamNudgeListener } from '@components/TeamNudge'
 import { AgentDock } from '@components/Agents/AgentDock'
 import { useLocation } from 'react-router-dom'
-import { Dashboard } from '@pages/Dashboard'
-import { Clients } from '@pages/Clients'
-import { CRM } from '@pages/CRM'
-import { PipelineBoard } from '@pages/PipelineBoard'
-import { Billing } from '@pages/Billing'
-import { Projects } from '@pages/Projects'
-import { SalesPilot } from '@pages/SalesPilot'
-import { LeadAgent } from '@pages/LeadAgent'
-import { SchedulingAgent } from '@pages/SchedulingAgent'
-import { VoiceAgent } from '@pages/VoiceAgent'
-import { Office } from '@pages/Office'
-import { GoogleCalendarReturn } from '@pages/GoogleCalendarReturn'
-import { InstagramLoginReturn } from '@pages/InstagramLoginReturn'
-import { CommentDm } from '@pages/CommentDm'
-import { Lgpd } from '@pages/Lgpd'
-import { Calls } from '@pages/Calls'
-import { Integrations } from '@pages/Integrations'
-import { Analytics } from '@pages/Analytics'
-import { Funnel } from '@pages/Funnel'
-import { Automation } from '@pages/Automation'
-import { Campaigns } from '@pages/Campaigns'
-import { Schedules } from '@pages/Schedules'
-import { Teams } from '@pages/Teams'
-import { TeamMonitor } from '@pages/TeamMonitor'
-import { Settings } from '@pages/Settings'
-import { Profile } from '@pages/Profile'
-import { Login } from '@pages/Login'
-import { Register } from '@pages/Register'
-import { ForgotPassword } from '@pages/ForgotPassword'
-import { ResetPassword } from '@pages/ResetPassword'
-import { Chat } from '@pages/Chat'
-import { SmartAttendant } from '@pages/SmartAttendant'
-import Flows from '@pages/Flows'
-import { Templates } from '@pages/Templates'
-import { Plans } from '@pages/Plans'
-import { Goals } from '@pages/Goals'
-import { Prospecting } from '@pages/Prospecting'
-import NovoAgente from '@pages/Agentes/NovoAgente'
 import { GoalCelebration } from '@components/Goals/GoalCelebration'
-import { Product } from '@pages/Product'
-import { PlanDetails } from '@pages/PlanDetails'
-import { Organization } from '@pages/Organization'
-import { Companies } from '@pages/Companies'
-import { ActivityLogs } from '@pages/ActivityLogs'
-import { Today } from '@pages/Today'
-import { Reports } from '@pages/Reports'
-import { Marketing } from '@pages/Marketing'
-import { Proposals } from '@pages/Proposals'
-import { Agenda } from '@pages/Agenda'
-import { Notifications } from '@pages/Notifications'
 import { PageTransition } from '@components/PageTransition'
-import { AuthCallback } from '@pages/AuthCallback'
+import { lazyPage, warmPages } from '@lib/lazyPage'
+
+// Cada tela é um arquivo próprio, baixado ao abrir. warm = adiantada quando o navegador está parado.
+const Dashboard = lazyPage(() => import('@pages/Dashboard'), 'Dashboard', { warm: true })
+const Clients = lazyPage(() => import('@pages/Clients'), 'Clients', { warm: true })
+const CRM = lazyPage(() => import('@pages/CRM'), 'CRM', { warm: true })
+const PipelineBoard = lazyPage(() => import('@pages/PipelineBoard'), 'PipelineBoard')
+const Billing = lazyPage(() => import('@pages/Billing'), 'Billing')
+const Projects = lazyPage(() => import('@pages/Projects'), 'Projects')
+const SalesPilot = lazyPage(() => import('@pages/SalesPilot'), 'SalesPilot')
+const LeadAgent = lazyPage(() => import('@pages/LeadAgent'), 'LeadAgent')
+const SchedulingAgent = lazyPage(() => import('@pages/SchedulingAgent'), 'SchedulingAgent')
+const VoiceAgent = lazyPage(() => import('@pages/VoiceAgent'), 'VoiceAgent')
+const Office = lazyPage(() => import('@pages/Office'), 'Office')
+const GoogleCalendarReturn = lazyPage(() => import('@pages/GoogleCalendarReturn'), 'GoogleCalendarReturn')
+const InstagramLoginReturn = lazyPage(() => import('@pages/InstagramLoginReturn'), 'InstagramLoginReturn')
+const CommentDm = lazyPage(() => import('@pages/CommentDm'), 'CommentDm')
+const Lgpd = lazyPage(() => import('@pages/Lgpd'), 'Lgpd')
+const Calls = lazyPage(() => import('@pages/Calls'), 'Calls')
+const Integrations = lazyPage(() => import('@pages/Integrations'), 'Integrations')
+const Analytics = lazyPage(() => import('@pages/Analytics'), 'Analytics')
+const Funnel = lazyPage(() => import('@pages/Funnel'), 'Funnel')
+const Automation = lazyPage(() => import('@pages/Automation'), 'Automation')
+const Campaigns = lazyPage(() => import('@pages/Campaigns'), 'Campaigns')
+const Schedules = lazyPage(() => import('@pages/Schedules'), 'Schedules')
+const Teams = lazyPage(() => import('@pages/Teams'), 'Teams')
+const TeamMonitor = lazyPage(() => import('@pages/TeamMonitor'), 'TeamMonitor')
+const Settings = lazyPage(() => import('@pages/Settings'), 'Settings')
+const Profile = lazyPage(() => import('@pages/Profile'), 'Profile')
+const Login = lazyPage(() => import('@pages/Login'), 'Login')
+const Register = lazyPage(() => import('@pages/Register'), 'Register')
+const ForgotPassword = lazyPage(() => import('@pages/ForgotPassword'), 'ForgotPassword')
+const ResetPassword = lazyPage(() => import('@pages/ResetPassword'), 'ResetPassword')
+const Chat = lazyPage(() => import('@pages/Chat'), 'Chat', { warm: true })
+const SmartAttendant = lazyPage(() => import('@pages/SmartAttendant'), 'SmartAttendant')
+const Flows = lazyPage(() => import('@pages/Flows'))
+const Templates = lazyPage(() => import('@pages/Templates'), 'Templates')
+const Plans = lazyPage(() => import('@pages/Plans'), 'Plans')
+const Goals = lazyPage(() => import('@pages/Goals'), 'Goals')
+const Prospecting = lazyPage(() => import('@pages/Prospecting'), 'Prospecting', { warm: true })
+const NovoAgente = lazyPage(() => import('@pages/Agentes/NovoAgente'))
+const Product = lazyPage(() => import('@pages/Product'), 'Product')
+const PlanDetails = lazyPage(() => import('@pages/PlanDetails'), 'PlanDetails')
+const Organization = lazyPage(() => import('@pages/Organization'), 'Organization')
+const Companies = lazyPage(() => import('@pages/Companies'), 'Companies')
+const ActivityLogs = lazyPage(() => import('@pages/ActivityLogs'), 'ActivityLogs')
+const Today = lazyPage(() => import('@pages/Today'), 'Today', { warm: true })
+const Reports = lazyPage(() => import('@pages/Reports'), 'Reports')
+const Marketing = lazyPage(() => import('@pages/Marketing'), 'Marketing')
+const Proposals = lazyPage(() => import('@pages/Proposals'), 'Proposals')
+const Agenda = lazyPage(() => import('@pages/Agenda'), 'Agenda', { warm: true })
+const Notifications = lazyPage(() => import('@pages/Notifications'), 'Notifications')
+const AuthCallback = lazyPage(() => import('@pages/AuthCallback'), 'AuthCallback')
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -148,9 +151,15 @@ function FloatingAgents() {
 
 function GlobalCommands() {
   const { user, loading, isDemoMode } = useAuth()
+  const inside = !loading && Boolean(user || isDemoMode)
+  useEffect(() => (inside ? warmPages() : undefined), [inside])
   if (loading || (!user && !isDemoMode)) return null
   return <><CommandCenter /><TeamNudgeListener /><FloatingAgents /><TeamInvitePrompt /></>
 }
+
+const PageLoading = () => (
+  <div role="status" style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: 'var(--ink-3)', fontSize: 14 }}>Carregando…</div>
+)
 
 // Raiz: vai para a página inicial escolhida no perfil (se o cargo abre), senão o Dashboard; ou /login.
 function RootRedirect() {
@@ -174,12 +183,14 @@ function App() {
           <GlobalToasts />
           <GoalCelebration />
           <InstallPrompt />
-          <BrowserRouter>
+          {/* startTransition: a tela atual fica visível até a próxima terminar de baixar. */}
+          <BrowserRouter future={{ v7_startTransition: true }}>
           <MfaGate>
             <PageTransition />
             <GlobalCommands />
             {/* Cada tela aparece em fade ao trocar de rota (src/styles/motion.css). */}
             <div className="rf-route" style={{ display: 'contents' }}>
+            <Suspense fallback={<PageLoading />}>
             <Routes>
               {/* Public routes */}
               <Route path="/login" element={<Login />} />
@@ -245,6 +256,7 @@ function App() {
 
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
+            </Suspense>
             </div>
           </MfaGate>
           </BrowserRouter>

@@ -103,6 +103,24 @@ async function askClaude(key, systemPrompt, userMessage, maxTokens = 300) {
   }
 }
 
+/* Nenhuma IA respondeu: o limite por minuto das grátis passa rápido, então tenta mais uma vez.
+   Continuou sem resposta → avisa uma pessoa, em vez de deixar o cliente no silêncio. */
+const RETRY_MS = 20_000
+async function answerOrWarn({ ask, stillOurs = async () => true, warn, wait = sleep }) {
+  const first = await ask()
+  if (first) return first
+  await wait(RETRY_MS)
+  if (!(await stillOurs())) return null // alguém assumiu nesse meio-tempo
+  const second = await ask()
+  if (second) return second
+  await warn()
+  return null
+}
+
+const warnNoAnswer = ({ userId, phone, name, summary }) =>
+  require('./handoff').escalate({ userId, phone, name, reason: 'ia_indisponivel', summary, stopAI: false, assistant: 'Atendente IA' })
+    .catch((e) => console.warn('[IA] aviso de falha não saiu:', e?.message || e))
+
 /* Entrada principal. Retorna true se a IA respondeu (webhook então pula os funis). */
 async function aiRespond({ jid, text, pushName, fromMe, userId: ownerId }) {
   if (!isConfigured || fromMe || !jid || !text) return false
@@ -143,6 +161,7 @@ async function aiRespond({ jid, text, pushName, fromMe, userId: ownerId }) {
     const settings = await require('./aiKeys').getEffectiveKeys(userId)
     if (!settings?.gemini_key && !settings?.groq_key && !settings?.openai_key && !settings?.anthropic_key) {
       console.log(`[IA] conta ${String(userId).slice(0, 8)}: sem chave de IA${settings?.platformLimited ? ' (limite diário da IA da plataforma)' : ''}`)
+      await warnNoAnswer({ userId, phone, name: pushName, summary: text })
       return false
     }
 
@@ -172,12 +191,19 @@ async function aiRespond({ jid, text, pushName, fromMe, userId: ownerId }) {
     const maxTokens = actionsMode !== 'off' ? 450 : 300
 
     // Gratuitos primeiro (Groq ~1 s → Gemini), pagos como fallback (OpenAI → Claude).
-    let response = await askGroq(settings.groq_key, systemPrompt, text, maxTokens)
-    if (!response) response = await askGemini(settings.gemini_key, systemPrompt, text, maxTokens)
-    if (!response) response = await askOpenAI(settings.openai_key, systemPrompt, text, maxTokens)
-    if (!response) response = await askClaude(settings.anthropic_key, systemPrompt, text, maxTokens)
+    let response = await answerOrWarn({
+      ask: async () => await askGroq(settings.groq_key, systemPrompt, text, maxTokens)
+        || await askGemini(settings.gemini_key, systemPrompt, text, maxTokens)
+        || await askOpenAI(settings.openai_key, systemPrompt, text, maxTokens)
+        || await askClaude(settings.anthropic_key, systemPrompt, text, maxTokens),
+      stillOurs: async () => {
+        const { data } = await supabase.from('conversations').select('status').eq('user_id', userId).eq('contact_phone', phone).maybeSingle()
+        return data?.status !== 'waiting_human'
+      },
+      warn: () => warnNoAnswer({ userId, phone, name: pushName, summary: text }),
+    })
     if (!response) {
-      console.log('[IA] Nenhuma resposta gerada (chave inválida/sem créditos) — funis seguem')
+      console.log('[IA] Nenhuma resposta gerada (chave inválida/sem créditos/limite)')
       return false
     }
 
@@ -276,4 +302,4 @@ async function generateFlowReply(ctx, nodeData = {}, vars = {}) {
   }
 }
 
-module.exports = { aiRespond, generateFlowReply }
+module.exports = { aiRespond, generateFlowReply, answerOrWarn, warnNoAnswer }

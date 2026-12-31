@@ -152,7 +152,9 @@ function Identity({ value, onSave, saving }) {
 
 function Item({ it, busy, onSaveText, onApprove, onCancel, onRetry, onOpenChat }) {
   const [text, setText] = useState(it.message)
-  useEffect(() => setText(it.message), [it.message])
+  // Só troca o texto quando a mensagem salva muda (num efeito, apagaria o que foi digitado logo ao abrir).
+  const [saved, setSaved] = useState(it.message)
+  if (saved !== it.message) { setSaved(it.message); setText(it.message) }
   const [l, c] = OUT_STATUS[it.status] || [it.status, '#94A3B8']
   const editable = it.status === 'rascunho' || it.status === 'aprovado'
   return (

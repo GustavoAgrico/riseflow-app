@@ -213,6 +213,11 @@ app.use(express.json({ limit: '5mb', verify: (req, res, buf) => { req.rawBody = 
 
 // Healthcheck (público).
 app.get('/health', (req, res) => res.json({ ok: true, ts: Date.now() }))
+// Completo: 503 quando o banco ou o WhatsApp não respondem (server/health.js).
+app.get('/health/full', rateLimit({ max: 120 }), async (req, res) => {
+  const r = await require('./health').check()
+  res.status(r.ok ? 200 : 503).json(r)
+})
 
 // Login do proxy: troca um access token do Supabase Auth por um JWT curto do
 // proxy. O JWT carrega `sub` = id real do usuário no Supabase; as rotas derivam

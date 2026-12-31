@@ -5,6 +5,7 @@ import './styles/globals.css'
 import './styles/tokens.css'
 import './styles/motion.css'
 import { applyTheme, readTheme } from './hooks/useTheme'
+import { recoverChunk } from './lib/lazyPage'
 
 // Aplica o tema salvo antes do render — evita "flash" do tema errado.
 applyTheme(readTheme())
@@ -15,12 +16,15 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   </React.StrictMode>
 )
 
-// Remove o splash após o React montar, com mínimo de 1.4s para a animação ser vista
+// Tela de arquivo antigo depois de publicar uma versão nova: recarrega uma vez.
+window.addEventListener('vite:preloadError', (e) => { recoverChunk(e.payload) })
+
+// Remove o splash após o React montar, com o mínimo para a animação (0,9 s) terminar.
 const splash = document.getElementById('rf-splash')
 if (splash) {
   const _t0 = performance.timeOrigin || Date.now() // início do carregamento
   const elapsed = Date.now() - _t0
-  const delay = Math.max(0, 2700 - elapsed)
+  const delay = Math.max(0, 950 - elapsed)
   setTimeout(() => {
     splash.style.opacity = '0'
     splash.style.pointerEvents = 'none'

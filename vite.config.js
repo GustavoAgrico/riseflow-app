@@ -36,8 +36,6 @@ export default defineConfig({
         manualChunks(id) {
           if (!id.includes('node_modules')) return
           if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|@remix-run[\\/]router|scheduler)[\\/]/.test(id)) return 'vendor'
-          if (/[\\/]node_modules[\\/](reactflow|@reactflow)[\\/]/.test(id)) return 'reactflow'
-          if (/[\\/]node_modules[\\/](recharts|d3-|victory-|internmap)[\\/]/.test(id)) return 'charts'
         },
       },
     },

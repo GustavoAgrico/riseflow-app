@@ -426,6 +426,7 @@ async function runFlow(flow, execution, startNodeId, ctx) {
           const aiRespond = require('./aiAttendant')
           const reply = await aiRespond.generateFlowReply(ctx, { ...data, instructions: applyVars(data.instructions, variables, ctx) }, variables)
           if (reply) await sendText(ctx, reply)
+          else await aiRespond.warnNoAnswer({ userId: ctx.userId, phone: ctx.contact?.phone || jidToNumber(ctx.jid), name: ctx.contact?.name || ctx.pushName, summary: ctx.text })
         } catch (e) { console.warn('[flowEngine] actionAIReply falhou:', e?.message ?? e) }
         currentId = nextNodeId(edges, currentId)
       } else if (type === 'actionCreateTask' || type === 'actionMoveStage') {
