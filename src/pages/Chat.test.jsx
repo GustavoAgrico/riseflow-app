@@ -3,11 +3,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
-const fetchConversations = vi.fn()
+const fetchConversations = vi.fn(), sendChatMedia = vi.fn()
+const cloud = { status: { connected: false }, window: { official: false, open: true } }
+vi.mock('@services/whatsappCloudService', () => ({ getWhatsAppCloudStatus: async () => cloud.status, getWindow: async () => cloud.window, listOfficialTemplates: async () => [], whatsappCloudErrorMessage: (e) => e.message }))
 vi.mock('@services/chatService', () => ({
   fetchConversations: (...a) => fetchConversations(...a),
   fetchMessages: vi.fn(async () => []), loadConversationMessages: vi.fn(async () => []),
-  sendChatMessage: vi.fn(), markConversationRead: vi.fn(async () => {}), deleteConversation: vi.fn(), createConversation: vi.fn(),
+  sendChatMessage: vi.fn(), sendChatMedia: (...a) => sendChatMedia(...a), markConversationRead: vi.fn(async () => {}), deleteConversation: vi.fn(), createConversation: vi.fn(),
 }))
 const auth = { user: { id: 'u1' }, isMember: false, memberRecord: null, ownerUserId: 'u1', loading: false, isDemoMode: false }
 vi.mock('@context/AuthContext', () => ({ useAuth: () => auth }))
@@ -66,5 +68,32 @@ describe('Chat — lista de conversas', () => {
     fireEvent.click(screen.getByRole('button', { name: /Atualizar conversas/ }))
     await waitFor(() => expect(screen.getAllByText('Ana Souza').length).toBeGreaterThan(0))
     expect(screen.getByText('1 conversa na lista')).toBeTruthy()
+  })
+
+  it('arquivo só aparece como enviado quando sai; se falhar, diz o motivo', async () => {
+    URL.createObjectURL = () => 'blob:x'
+    fetchConversations.mockResolvedValue([conv])
+    const { container } = open()
+    fireEvent.click((await screen.findAllByText('Ana Souza'))[0])
+    const input = await waitFor(() => { const el = container.querySelector('input[type=file]'); expect(el).toBeTruthy(); return el })
+    const pdf = new File(['x'], 'proposta.pdf', { type: 'application/pdf' })
+    sendChatMedia.mockRejectedValueOnce(new Error('WhatsApp desconectado'))
+    fireEvent.change(input, { target: { files: [pdf] } })
+    expect(await screen.findByText('Não enviada: WhatsApp desconectado')).toBeTruthy()
+    sendChatMedia.mockResolvedValueOnce({ id: 'm9', content: 'proposta.pdf' })
+    fireEvent.change(input, { target: { files: [pdf] } })
+    await waitFor(() => expect(sendChatMedia).toHaveBeenCalledTimes(2))
+    expect(sendChatMedia.mock.calls[1][1]).toMatchObject({ kind: 'document', filename: 'proposta.pdf' })
+    expect(screen.getAllByText(/Não enviada/)).toHaveLength(1)
+  })
+
+  it('oficial fora das 24 h: avisa e oferece o modelo aprovado', async () => {
+    cloud.status = { connected: true }; cloud.window = { official: true, open: false }
+    fetchConversations.mockResolvedValue([conv])
+    open()
+    fireEvent.click((await screen.findAllByText('Ana Souza'))[0])
+    fireEvent.click(await screen.findByRole('button', { name: 'Enviar modelo' }))
+    expect(await screen.findByText(/Nenhum modelo aprovado ainda/)).toBeTruthy()
+    cloud.status = { connected: false }
   })
 })

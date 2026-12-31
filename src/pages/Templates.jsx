@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Hand, DollarSign, Wrench, Receipt, Repeat, Flame, FileText, Copy, Trash2, Image, CheckCheck, Check, Loader2 } from 'lucide-react'
 import { useAuth } from '@context/AuthContext'
 import { listTemplates, createTemplate, updateTemplate, deleteTemplate, incrementTemplateUse } from '@services/templatesService'
 import { useIsMobile } from '@hooks/useIsMobile'
+import { OfficialTemplates } from '@components/WhatsApp/OfficialTemplates'
 
 const C = { bg:'var(--bg)', card:'var(--card)', bd:'var(--border)', tx:'var(--ink-1)', mut:'var(--ink-3)', pur:'#7C3AED' }
 const CATS = { 'Saudação':Hand, 'Vendas':DollarSign, 'Suporte':Wrench, 'Cobrança':Receipt, 'Follow-up':Repeat, 'Reativação':Flame }
@@ -41,6 +42,8 @@ export const Templates = () => {
   // (history.state.idx > 0); aberta direto por URL, cai no dashboard em vez de ficar inerte.
   const goBack = () => { (window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate('/dashboard') }
   const isMobile = useIsMobile()
+  const [params, setParams] = useSearchParams()
+  const official = params.get('aba') === 'oficial'
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -112,8 +115,14 @@ export const Templates = () => {
       <div style={S.top}>
         <button onClick={goBack} style={S.ghost}>← Voltar</button>
         <span style={{ fontSize:18, fontWeight:800, display:'inline-flex', alignItems:'center', gap:8 }}><FileText size={18} color={C.pur} /> Templates</span>
-        <span style={S.badge(C.pur)}>{items.length} templates</span>
-        <button onClick={()=>{ if(guardDemo())return; openNew() }} style={{ ...S.btn(), marginLeft:'auto' }}>+ Novo Template</button>
+        {!official && <span style={S.badge(C.pur)}>{items.length} templates</span>}
+        {!official && <button onClick={()=>{ if(guardDemo())return; openNew() }} style={{ ...S.btn(), marginLeft:'auto' }}>+ Novo Template</button>}
+      </div>
+      <div role="tablist" aria-label="Tipos de template" style={{ display:'flex', gap:4, padding:'0 24px', borderBottom:`1px solid ${C.bd}`, background:C.card }}>
+        {[[false,'Meus textos'],[true,'Aprovados pela Meta']].map(([v,l]) => (
+          <button key={l} role="tab" aria-selected={official===v} onClick={()=>setParams(v ? { aba:'oficial' } : {}, { replace:true })}
+            style={{ background:'none', border:'none', borderBottom:`2px solid ${official===v?C.pur:'transparent'}`, color:official===v?C.tx:C.mut, fontWeight:official===v?700:500, fontSize:13, padding:'10px 12px', cursor:'pointer', fontFamily:'inherit' }}>{l}</button>
+        ))}
       </div>
 
       {isDemoMode && (
@@ -122,6 +131,7 @@ export const Templates = () => {
         </div>
       )}
 
+      {official ? <OfficialTemplates demo={isDemoMode} /> : <>
       <div style={{ display:'flex', flexWrap:'wrap', gap:10, padding:'16px 24px' }}>
         <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar por nome..." style={{ ...S.inp, flex:1, minWidth:140 }} />
         <select value={fCat} onChange={e=>setFCat(e.target.value)} style={{ ...S.inp, width:170 }}>
@@ -160,6 +170,7 @@ export const Templates = () => {
         ))}
         {!loading && list.length===0 && <div style={{ gridColumn:'1/-1', textAlign:'center', color:C.mut, padding:40 }}>Nenhum template encontrado.</div>}
       </div>
+      </>}
 
       {modal && (
         <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.6)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:50 }} onClick={()=>setModal(false)}>

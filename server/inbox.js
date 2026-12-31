@@ -7,7 +7,7 @@ const { supabase, isConfigured } = require('./supabaseClient')
 const nowIso = () => new Date().toISOString()
 
 // quiet: só grava no Chat (o "Comente e receba" já respondeu; os agentes não respondem por cima).
-async function saveIncomingMessage({ userId, phone, name, text, channel = 'chat', mediaUrl = null, type = 'text', quiet = false }) {
+async function saveIncomingMessage({ userId, phone, name, text, channel = 'chat', mediaUrl = null, type = 'text', quiet = false, externalId = null }) {
   if (!isConfigured || !userId || (!text && !mediaUrl)) return
   const mediaType = mediaUrl && ['image', 'audio', 'video', 'document'].includes(type) ? type : 'text'
   const preview = text || (mediaType === 'image' ? '📷 Imagem' : mediaType === 'audio' ? '🎵 Áudio' : mediaType === 'video' ? '🎬 Vídeo' : mediaType === 'document' ? '📄 Documento' : '')
@@ -32,7 +32,7 @@ async function saveIncomingMessage({ userId, phone, name, text, channel = 'chat'
       direction: 'inbound',
       type: mediaType,
       media_url: mediaUrl || null,
-      external_id: `${channel}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      external_id: externalId || `${channel}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       status: 'delivered',
       read: false,
       created_at: nowIso(),
@@ -88,7 +88,7 @@ function groupHistory(messages) {
 }
 
 // `missed`: chegaram enquanto a conexão estava caída → entram como não lidas.
-async function importHistory({ userId, messages, missed = false }) {
+async function importHistory({ userId, messages, missed = false, idPrefix = 'wa-' }) {
   if (!isConfigured || !userId) return { conversations: 0, messages: 0 }
   const byPhone = groupHistory(messages)
   if (!byPhone.size) return { conversations: 0, messages: 0 }
@@ -125,17 +125,17 @@ async function importHistory({ userId, messages, missed = false }) {
 
   // Mensagens que ainda não existem (pelo id do WhatsApp).
   const all = [...byPhone.values()].flat()
-  const ids = all.map(m => `wa-${m.id}`)
+  const ids = all.map(m => `${idPrefix}${m.id}`)
   const have = new Set()
   for (let i = 0; i < ids.length; i += 200) {
     const { data } = await supabase.from('messages').select('external_id').eq('user_id', userId).in('external_id', ids.slice(i, i + 200))
     for (const r of data || []) have.add(r.external_id)
   }
-  const rows = all.filter(m => !have.has(`wa-${m.id}`) && convByPhone.get(m.phone)).map(m => ({
+  const rows = all.filter(m => !have.has(`${idPrefix}${m.id}`) && convByPhone.get(m.phone)).map(m => ({
     user_id: userId, conversation_id: convByPhone.get(m.phone).id, contact_phone: m.phone,
     content: m.content.slice(0, 4000), direction: m.fromMe ? 'outbound' : 'inbound',
     type: m.messageType && m.messageType !== 'text' ? m.messageType : 'text',
-    external_id: `wa-${m.id}`, status: m.fromMe ? 'sent' : 'delivered', read: !missed || m.fromMe, created_at: m.at,
+    external_id: `${idPrefix}${m.id}`, status: m.fromMe ? 'sent' : 'delivered', read: !missed || m.fromMe, created_at: m.at,
   }))
   let inserted = 0
   for (let i = 0; i < rows.length; i += 500) {

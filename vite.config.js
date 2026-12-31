@@ -23,7 +23,7 @@ const cspApi = () => {
         const { origin } = new URL(url)
         origins.add(origin).add(origin.replace(/^http/, 'ws'))
       }
-      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('__API__', [...origins].join(' ')))
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replaceAll('__API__', [...origins].join(' ')))
     },
   }
 }

@@ -20,7 +20,8 @@ const ROUTES = [
   [/^\/access-requests(\/|$)/, 'w', 'owner'],
   [/^\/instance\/(connect|qr|pair-code|logout|webhook)/, '*', 'admin'], // GET também: abre o QR da conta
   [/^\/telegram\/(connect|disconnect)/, '*', 'admin'],
-  [/^\/whatsapp-cloud\/(connect|disconnect)/, '*', 'admin'],
+  [/^\/whatsapp-cloud\/(connect|disconnect|signup)/, '*', 'admin'],
+  [/^\/whatsapp-cloud\/templates/, 'w', 'admin'],
   [/^\/meta\/(connect|disconnect|oauth)/, '*', 'admin'],
   [/^\/instagram-login\/(connect|callback|disconnect)/, '*', 'admin'],
   [/^\/google\/(connect|callback|disconnect)/, '*', 'admin'],

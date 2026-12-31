@@ -2,7 +2,7 @@
 // Verifica agendamentos vencidos a cada minuto para TODOS os usuários.
 // Substitui o dispatch client-side (setInterval no browser) da página Schedules.
 const { supabase, isConfigured } = require('./supabaseClient')
-const { baileys } = require('./baileysClient')
+const { sendText } = require('./whatsapp/send')
 const { sendPush } = require('./pushSender')
 const usage = require('./usage')
 
@@ -87,7 +87,10 @@ async function tick() {
       const text = substitute(r.msg, ctx)
 
       try {
-        await baileys.post('/send/text', { userId: r.user_id, number: String(r.phone).replace(/\D/g, ''), text })
+        const number = String(r.phone).replace(/\D/g, '')
+        const out = await sendText(r.user_id, number, text)
+        // No oficial não existe eco do celular: guarda no Chat aqui.
+        if (out.provider === 'cloud') await require('./flowEngine').saveSentMessage({ jid: number, userId: r.user_id, contact: { name: ctx.name } }, text, out.key?.id)
         await usage.increment(r.user_id)
 
         const nowIso = now.toISOString()

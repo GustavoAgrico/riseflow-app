@@ -377,7 +377,8 @@ export const Prospecting = () => {
     if (!todo.length) { if (!auto) setNotice('Esses leads já foram enriquecidos.'); return }
     const sent = new Map(todo.map(t => [t.key, t]))
     enrichBusy.current = true
-    setErr(''); setEnriching({ done: 0, total: todo.length })
+    if (!auto) setErr('') // sozinho, não apaga o aviso de algo que a pessoa acabou de pedir
+    setEnriching({ done: 0, total: todo.length })
     for (let i = 0; i < todo.length; i += 20) {
       try {
         const { data } = await api.post('/prospecting/enrich', { leads: todo.slice(i, i + 20) }, { timeout: 180000 })
@@ -394,7 +395,7 @@ export const Prospecting = () => {
         if (data.webSearchesLeft != null && data.webSearchesLeft <= 50 && todo.slice(i, i + 20).some(t => t.social)) {
           setNotice(`As buscas grátis de redes sociais deste mês estão no fim (${data.webSearchesLeft} restantes, reservadas para o LinkedIn). Site e CNPJ continuam sendo lidos.`)
         }
-      } catch (e) { setErr(errMsg(e)); break }
+      } catch (e) { setErr(cur => (auto && cur) || errMsg(e)); break }
       setEnriching({ done: Math.min(i + 20, todo.length), total: todo.length })
     }
     enrichBusy.current = false

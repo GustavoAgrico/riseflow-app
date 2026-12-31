@@ -209,6 +209,8 @@ app.use(
 
 // rawBody: necessário para validar a assinatura X-Hub-Signature-256 da Meta
 // (o HMAC é calculado sobre o corpo CRU, antes do parse).
+// Arquivo do Chat (até 10 MB, em base64): limite maior só nesta rota e só para quem está logado.
+app.use('/api/messages/send-media', auth, express.json({ limit: '14mb' }))
 app.use(express.json({ limit: '5mb', verify: (req, res, buf) => { req.rawBody = buf } }))
 
 // Healthcheck (público).
@@ -317,14 +319,14 @@ app.use('/api/access-requests', rateLimit({ max: 60 }), accessRequestsRoutes.pub
 app.use('/api/office', require('./routes/office'))
 
 // Telegram e Meta: injetam Socket.io + a mesma cadeia IA→funis do WhatsApp.
-const incomingHandler = ({ jid, text, pushName, fromMe, userId }) =>
-  require('./handoff').gate({ jid, text, pushName, userId })
-    .then((held) => (held ? true : require('./schedulingAgent/agent').onIncoming({ jid, text, pushName, fromMe, userId })))
+const incomingHandler = ({ jid, text, pushName, fromMe, userId, mediaUrl = null, type = 'text' }) =>
+  require('./handoff').gate({ jid, text, pushName, userId, mediaUrl })
+    .then((held) => (held ? true : require('./schedulingAgent/agent').onIncoming({ jid, text, pushName, fromMe, userId, mediaUrl, type })))
     .then((booked) => (booked ? true : aiRespond({ jid, text, pushName, fromMe, userId })))
     .then((handled) => (handled ? null : handleIncomingMessage({ jid, text, pushName, fromMe, userId })))
 telegram.init({ socketIo: io, incomingHandler })
 metaClient.init({ socketIo: io, incomingHandler })
-whatsappCloud.init({ socketIo: io, incomingHandler })
+whatsappCloud.init({ incomingHandler })
 // Injeta o Socket.io no motor de Lead Ads (emite 'new_lead' para o CRM ao vivo).
 require('./metaLeads').setIo(io)
 
@@ -342,7 +344,7 @@ app.use('/api/email', auth, mailLimit, emailRoutes)
 app.use('/api/telegram', auth, telegramRoutes)
 app.use('/api/meta', auth, metaRoutes)
 app.use('/api/instagram-login', auth, require('./routes/instagramLogin'))
-app.use('/api/whatsapp-cloud', auth, whatsappCloudRoutes)
+app.use('/api/whatsapp-cloud', auth, (req, res, next) => (req.method === 'POST' ? sendLimit(req, res, next) : next()), whatsappCloudRoutes)
 app.use('/api/billing', auth, billingRoutes)
 app.use('/api/ai', auth, aiRoutes)
 app.use('/api/media', auth, require('./routes/media'))

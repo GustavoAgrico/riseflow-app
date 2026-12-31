@@ -31,6 +31,7 @@ const VoiceAgent = lazyPage(() => import('@pages/VoiceAgent'), 'VoiceAgent')
 const Office = lazyPage(() => import('@pages/Office'), 'Office')
 const GoogleCalendarReturn = lazyPage(() => import('@pages/GoogleCalendarReturn'), 'GoogleCalendarReturn')
 const InstagramLoginReturn = lazyPage(() => import('@pages/InstagramLoginReturn'), 'InstagramLoginReturn')
+const WhatsAppSignup = lazyPage(() => import('@pages/WhatsAppSignup'), 'WhatsAppSignup')
 const CommentDm = lazyPage(() => import('@pages/CommentDm'), 'CommentDm')
 const Lgpd = lazyPage(() => import('@pages/Lgpd'), 'Lgpd')
 const Calls = lazyPage(() => import('@pages/Calls'), 'Calls')
@@ -224,6 +225,7 @@ function App() {
               <Route path="/escritorio" element={<PrivateRoute><Office /></PrivateRoute>} />
               <Route path="/instagram/retorno" element={<PrivateRoute><InstagramLoginReturn /></PrivateRoute>} />
               <Route path="/google-agenda/retorno" element={<PrivateRoute><GoogleCalendarReturn /></PrivateRoute>} />
+              <Route path="/whatsapp/conectar" element={<PrivateRoute><WhatsAppSignup /></PrivateRoute>} />
               <Route path="/comente-receba" element={<PrivateRoute><CommentDm /></PrivateRoute>} />
               <Route path="/lgpd" element={<PrivateRoute><Lgpd /></PrivateRoute>} />
               <Route path="/calls" element={<PrivateRoute><Calls /></PrivateRoute>} />

@@ -1,7 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import {
   sendMessage as evoSend,
-  sendWhatsAppAudio as evoAudioSend,
   getMessages,
 } from '@/services/evolutionApi'
 import api from '@/services/api'
@@ -91,8 +90,11 @@ export const sendChatMessage = async (userId, conversationId, contactPhone, cont
     console.log('[Chat] Resposta canal:', JSON.stringify(r))
   } catch (e) {
     console.error('[Chat] Envio falhou:', e.message)
-    const err = new Error(e.message || `Falha ao enviar para ${ch}`)
+    // Não saiu: fica marcada como não enviada, em vez de parecer entregue.
+    await supabase.from('messages').update({ status: 'failed' }).eq('id', msg.id)
+    const err = new Error(e.response?.data?.error || e.message || `Falha ao enviar para ${ch}`)
     err.savedMsg = msg
+    err.code = e.response?.data?.code
     throw err
   }
 
@@ -110,26 +112,12 @@ export const sendChatMessage = async (userId, conversationId, contactPhone, cont
   return msg
 }
 
-export const sendChatAudio = async (userId, conversationId, contactPhone, blob) => {
-  const { data: msg, error } = await supabase
-    .from('messages')
-    .insert({ conversation_id: conversationId, user_id: userId, contact_phone: String(contactPhone), content: '🎵 Mensagem de voz', direction: 'outbound', status: 'sent', channel: 'whatsapp' })
-    .select()
-    .single()
-  if (error) throw error
-
-  await supabase.from('conversations')
-    .update({ last_message: '🎵 Mensagem de voz', last_message_at: new Date().toISOString() })
-    .eq('id', conversationId)
-
-  const phone = String(contactPhone).replace(/\D/g, '')
+/* Áudio, foto ou arquivo: o servidor guarda, envia pelo WhatsApp e devolve a mensagem gravada. */
+export const sendChatMedia = async (phone, { kind, blob, filename, caption }) => {
+  const data = await blobToBase64(blob)
   try {
-    const b64 = await blobToBase64(blob)
-    await evoAudioSend(phone, b64)
-    supabase.from('messages').update({ status: 'delivered' }).eq('id', msg.id)
-  } catch (e) { console.warn('[WA audio send offline]', e.message) }
-
-  return msg
+    return (await api.post('/messages/send-media', { number: String(phone), kind, data, mime: blob.type, filename, caption }, { timeout: 90_000 })).data
+  } catch (e) { throw Object.assign(new Error(e.response?.data?.error || e.message), { code: e.response?.data?.code }) }
 }
 
 export const createConversation = async (userId, { contactName, contactPhone, contactChannel, initialMessage }) => {

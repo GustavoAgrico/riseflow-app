@@ -132,7 +132,14 @@ module.exports = function createWebhookRouter(io) {
         require('../waConnection').onUpdate({ userId, state: body.data?.state, reason: body.data?.reason })
           .catch((err) => console.warn('[webhook] conexão WhatsApp:', err?.message ?? err))
         // Conectou um número diferente do anterior: as conversas do anterior saem do Chat.
-        if (body.data?.state === 'open' && body.data?.phone) {
+        const cloud = require('../whatsappCloudClient').entryFor(userId)
+        require('../whatsapp/send').forgetQr(userId)
+        if (body.data?.state === 'open' && body.data?.phone && cloud) {
+          // O oficial já usa este mesmo número: com os dois, cada mensagem chegaria duas vezes.
+          if (jidToNumber(body.data.phone) === String(cloud.displayNumber || '').replace(/\D/g, '')) {
+            require('../whatsapp/cloudSignup').leaveQr(userId).catch(() => {})
+          }
+        } else if (body.data?.state === 'open' && body.data?.phone) {
           require('../waLine').onConnected({ userId, phone: body.data.phone })
             .then((r) => { if (r?.changed) emit('history_synced', { lineChanged: true }) })
             .catch((err) => console.warn('[webhook] troca de número:', err?.message ?? err))

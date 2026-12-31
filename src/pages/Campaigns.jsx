@@ -7,6 +7,8 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@context/AuthContext'
 import { api } from '@services/api'
 import { CountUp } from '@components/motion'
+import { getWhatsAppCloudStatus } from '@services/whatsappCloudService'
+import { OfficialTemplatePicker } from '@components/WhatsApp/OfficialTemplatePicker'
 
 const STATUS = {
   draft:        { label: 'Rascunho',         color: '#6B7280', bg: '#6B728020' },
@@ -71,7 +73,14 @@ const S = {
 
 const CampaignModal = ({ onClose, onCreate, contacts, emailConnected, demo = false }) => {
   const [step, setStep] = useState(1)
-  const [form, setForm] = useState({ name:'', channel:'whatsapp', subject:'', type:'text', message:'', mediaUrl:'', audience:'all', tags:[], stages:[], excludeTags:[], schedule:'now', date:'', time:'', interval:'3', businessHours:false })
+  const [form, setForm] = useState({ name:'', channel:'whatsapp', subject:'', type:'text', message:'', mediaUrl:'', audience:'all', tags:[], stages:[], excludeTags:[], schedule:'now', date:'', time:'', interval:'3', businessHours:false, template:null })
+  const [official, setOfficial] = useState(false)
+  useEffect(() => {
+    if (demo) return
+    getWhatsAppCloudStatus().then(s => { if (s?.connected) { setOfficial(true); setForm(p => (p.message ? p : { ...p, type:'template' })) } }).catch(() => {})
+  }, [demo])
+  const byTemplate = form.channel === 'whatsapp' && form.type === 'template'
+  const incomplete = byTemplate ? !form.template?.ready : !form.message.trim()
   const [csvRows, setCsvRows] = useState([])
   const [submitting, setSubmitting] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
@@ -152,10 +161,12 @@ const CampaignModal = ({ onClose, onCreate, contacts, emailConnected, demo = fal
             {form.channel==='whatsapp' && <div style={{ marginBottom:14 }}>
               <label style={S.label}>Tipo de mensagem</label>
               <select value={form.type} onChange={e => set('type', e.target.value)} style={S.input}>
-                {[['text','Texto'],['image','Imagem + texto'],['document','Documento'],['list','Lista interativa']].map(([v,l]) => <option key={v} value={v}>{l}</option>)}
+                {[...(official ? [['template','Modelo aprovado pela Meta']] : []),['text','Texto'],['image','Imagem + texto'],['document','Documento']].map(([v,l]) => <option key={v} value={v}>{l}</option>)}
               </select>
+              {official && !byTemplate && <p style={{ fontSize:11.5, color:'#EAB308', margin:'6px 0 0' }}>No WhatsApp oficial, texto livre só chega a quem falou com você nas últimas 24 horas. Para os outros, use um modelo aprovado.</p>}
             </div>}
             {form.channel==='whatsapp' && (form.type==='image'||form.type==='document') && <div style={{ marginBottom:14 }}><label style={S.label}>URL da mídia</label><input value={form.mediaUrl} onChange={e => set('mediaUrl', e.target.value)} placeholder="https://..." style={S.input} /></div>}
+            {byTemplate ? <OfficialTemplatePicker value={form.template} onChange={t => set('template', t)} /> : <>
             <div style={{ marginBottom:8 }}>
               <label style={S.label}>Mensagem <span style={{ color:'#475569', textTransform:'none', fontWeight:400 }}>{form.message.length}/1024 caracteres</span></label>
               <textarea ref={msgRef} value={form.message} onChange={e => set('message', e.target.value)} placeholder="Olá {{nome}}, temos algo especial para você! 🎉" rows={5} maxLength={1024} style={{ ...S.input, resize:'vertical' }} />
@@ -191,6 +202,7 @@ const CampaignModal = ({ onClose, onCreate, contacts, emailConnected, demo = fal
                 </button>
               </div>
             )}
+            </>}
           </>}
 
           {step === 2 && <>
@@ -213,7 +225,7 @@ const CampaignModal = ({ onClose, onCreate, contacts, emailConnected, demo = fal
                   {lgpd.blocked.toLocaleString('pt-BR')} {lgpd.blocked === 1 ? 'será pulado' : 'serão pulados'} pela LGPD ({lgpd.strict ? 'sem autorização registrada ou pediram para não receber' : 'pediram para não receber'}).
                 </p>
               )}
-              {lgpd?.footer && <p style={{ margin:'4px 0 0', fontSize:11.5, color:'var(--ink-4)' }}>O rodapé “responda SAIR” é adicionado a cada mensagem (ajuste em Privacidade (LGPD)).</p>}
+              {lgpd?.footer && !byTemplate && <p style={{ margin:'4px 0 0', fontSize:11.5, color:'var(--ink-4)' }}>O rodapé “responda SAIR” é adicionado a cada mensagem (ajuste em Privacidade (LGPD)).</p>}
             </div>
             <div><label style={S.label}>Excluir contatos com tag</label><div style={{ display:'flex', flexWrap:'wrap', gap:6 }}>{TAGS.map(t => <Pill key={t} k="excludeTags" v={t} activeColor="#EF4444" />)}</div></div>
           </>}
@@ -253,9 +265,9 @@ const CampaignModal = ({ onClose, onCreate, contacts, emailConnected, demo = fal
           </button>
           <button
             onClick={step<3 ? () => setStep(s => s+1) : submit}
-            disabled={submitting || (step===3 && count===0)}
-            title={step===3 && count===0 ? 'Nenhum destinatário selecionado' : undefined}
-            style={{ ...S.btn(step<3?'#7C3AED':'#059669'), display:'inline-flex', alignItems:'center', gap:6, opacity:(submitting || (step===3 && count===0))?0.6:1, cursor:(submitting || (step===3 && count===0))?'not-allowed':'pointer' }}>
+            disabled={submitting || (step===1 && incomplete) || (step===3 && count===0)}
+            title={step===1 && incomplete ? (byTemplate ? 'Escolha o modelo e preencha os campos' : 'Escreva a mensagem') : step===3 && count===0 ? 'Nenhum destinatário selecionado' : undefined}
+            style={{ ...S.btn(step<3?'#7C3AED':'#059669'), display:'inline-flex', alignItems:'center', gap:6, opacity:(submitting || (step===1 && incomplete) || (step===3 && count===0))?0.6:1, cursor:(submitting || (step===1 && incomplete) || (step===3 && count===0))?'not-allowed':'pointer' }}>
             {step<3 ? 'Próximo' : submitting ? <><Loader2 size={15} className="animate-spin" /> Criando...</> : <><Rocket size={15} /> Criar Campanha</>}
           </button>
         </div>
@@ -263,6 +275,10 @@ const CampaignModal = ({ onClose, onCreate, contacts, emailConnected, demo = fal
     </div>
   )
 }
+
+// Entregue e lido só existem no WhatsApp oficial, que devolve recibo.
+const ST_COLOR = { pending:'var(--ink-4)', sent:'#059669', delivered:'#22C55E', read:'#53BDEB', failed:'#EF4444', skipped:'#D97706' }
+const ST_LABEL = { pending:'Pendente', sent:'Enviado', delivered:'Entregue', read:'Lido', failed:'Falhou', skipped:'Pulado' }
 
 // Modal com a lista de destinatários de uma campanha
 const RecipientsModal = ({ campaign, onClose }) => {
@@ -278,8 +294,6 @@ const RecipientsModal = ({ campaign, onClose }) => {
       .then(({ data }) => { setMsgs(data ?? []); setLoading(false) })
   }, [campaign.id])
 
-  const ST_COLOR = { pending:'var(--ink-4)', sent:'#059669', failed:'#EF4444', skipped:'#D97706' }
-  const ST_LABEL = { pending:'Pendente', sent:'Enviado', failed:'Falhou', skipped:'Pulado' }
 
   const filtered = msgs.filter(m => {
     const q = search.toLowerCase()
@@ -405,16 +419,17 @@ export function Campaigns() {
       ? new Date(`${form.date}T${form.time || '09:00'}`).toISOString() : null
 
     const isEmail = form.channel === 'email'
+    const tpl = !isEmail && form.type === 'template' ? form.template : null
     const { data: camp, error } = await supabase.from('campaigns').insert({
       user_id: ownerUserId,
       name: form.name?.trim() || 'Nova Campanha',
       channel: form.channel ?? 'whatsapp',
       subject: isEmail ? (form.subject?.trim() || form.name?.trim() || '') : null,
-      message: form.message ?? '',
+      message: tpl ? tpl.tpl.body : (form.message ?? ''),
       media_url: form.mediaUrl ?? '',
       message_type: isEmail ? 'text' : (form.type ?? 'text'),
       audience_type: form.audience,
-      audience_filter: { tags: form.tags, stages: form.stages, excludeTags: form.excludeTags },
+      audience_filter: { tags: form.tags, stages: form.stages, excludeTags: form.excludeTags, businessHours: form.businessHours, ...(tpl ? { template: { name: tpl.name, language: tpl.language, values: tpl.values } } : {}) },
       status: form.schedule === 'later' ? 'scheduled' : 'draft',
       scheduled_at: scheduledAt,
       interval_seconds: Number(form.interval) || 3,
@@ -545,7 +560,7 @@ export function Campaigns() {
                         )}
                         <button title="Exportar destinatários (CSV)" onClick={async () => {
                           const { data: msgs } = await supabase.from('campaign_messages').select('contact_name,contact_company,phone,email,status,sent_at,error').eq('campaign_id', c.id).order('id')
-                          const rows = (msgs ?? []).map(m => ({ Nome: m.contact_name||'—', Empresa: m.contact_company||'—', Telefone: m.phone||'—', Email: m.email||'—', Status: {pending:'Pendente',sent:'Enviado',failed:'Falhou',skipped:'Pulado'}[m.status]||m.status, 'Enviado em': m.sent_at ? new Date(m.sent_at).toLocaleString('pt-BR') : '—', Erro: m.error||'—' }))
+                          const rows = (msgs ?? []).map(m => ({ Nome: m.contact_name||'—', Empresa: m.contact_company||'—', Telefone: m.phone||'—', Email: m.email||'—', Status: ST_LABEL[m.status]||m.status, 'Enviado em': m.sent_at ? new Date(m.sent_at).toLocaleString('pt-BR') : '—', Erro: m.error||'—' }))
                           exportCSV(rows.length ? rows : [{ Nome: c.name, Status: st.label, Destinatários: c.total||0, Enviadas: c.sent||0 }], `destinatarios-${c.name}`)
                         }} style={{ ...S.btn('var(--border)','var(--ink-3)'), padding:'6px 9px', display:'inline-flex', alignItems:'center' }}><Download size={15} /></button>
                         {!isDemoMode && <button title="Duplicar" onClick={() => duplicate(c)} style={{ ...S.btn('var(--border)','var(--ink-3)'), padding:'6px 9px', display:'inline-flex', alignItems:'center' }}><Copy size={15} /></button>}

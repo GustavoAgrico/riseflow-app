@@ -4,16 +4,16 @@
 //   GET  /api/webhook/whatsapp   — verificação do webhook (hub.challenge)
 //   POST /api/webhook/whatsapp   — eventos de mensagem (assinatura X-Hub-Signature-256)
 //
-// PROTEGIDAS (JWT do proxy):
-//   POST /api/whatsapp-cloud/connect      — valida phoneNumberId+token e persiste
-//   POST /api/whatsapp-cloud/disconnect   — desconecta
-//   GET  /api/whatsapp-cloud/status       — estado em memória
-//   POST /api/whatsapp-cloud/send         — envio direto (diagnóstico)
+// PROTEGIDAS (JWT do proxy), em /api/whatsapp-cloud:
+//   connect, signup/finish, disconnect, status, window, templates, send-template
 const crypto = require('crypto')
 const { Router } = require('express')
-const { supabase, isConfigured } = require('../supabaseClient')
+const { isConfigured } = require('../supabaseClient')
 const waCloud = require('../whatsappCloudClient')
-const { encryptSecret } = require('../secretCrypto')
+const signup = require('../whatsapp/cloudSignup')
+const templates = require('../whatsapp/cloudTemplates')
+const { windowFor, digits } = require('../whatsapp/send')
+const usage = require('../usage')
 
 // Verify token e app secret podem ser próprios do WhatsApp ou reaproveitar os da
 // Meta (FB/IG) se o mesmo app Meta for usado.
@@ -66,76 +66,51 @@ webhookRouter.post('/', (req, res) => {
 
 /* ─── Rotas protegidas ─────────────────────────────────────────────────────── */
 const router = Router()
+const run = (fn) => async (req, res) => {
+  const userId = req.user?.sub
+  if (!userId) return res.status(401).json({ error: 'Sessão não identificada.' })
+  if (!isConfigured) return res.status(503).json({ error: 'Servidor sem banco de dados: canal indisponível.' })
+  try { res.json(await fn(req, userId)) } catch (err) {
+    if (!err.status) console.warn('[wa-cloud] rota:', err?.message ?? err)
+    res.status(err.status && err.status < 600 ? err.status : 400).json({ error: err.message || 'Não deu certo. Tente de novo.', ...(err.code ? { code: err.code } : {}) })
+  }
+}
+const invalid = (message) => Object.assign(new Error(message), { status: 400, code: 'INVALID' })
 
-// POST /connect — Body: { phoneNumberId, token, wabaId? }. userId vem do JWT.
-router.post('/connect', async (req, res) => {
+// Conexão manual: { phoneNumberId, token, wabaId? }.
+router.post('/connect', run((req, userId) => {
   const { phoneNumberId, token, wabaId } = req.body || {}
-  const userId = req.user?.sub || (process.env.NODE_ENV !== 'production' ? req.body?.userId : null)
-  if (!userId || !phoneNumberId || !token) {
-    return res.status(400).json({ error: 'phoneNumberId e token são obrigatórios, e a sessão deve estar autenticada.' })
-  }
-  if (!isConfigured) {
-    return res.status(503).json({ error: 'Backend sem SUPABASE_SERVICE_ROLE_KEY — canal WhatsApp Cloud indisponível.' })
-  }
-  try {
-    // Valida credenciais de verdade na Graph (e resolve o número/nome exibido).
-    const info = await waCloud.verifyCredentials({ phoneNumberId: String(phoneNumberId).trim(), token: String(token).trim() })
+  if (!phoneNumberId || !token) throw invalid('O ID do número e o token são obrigatórios.')
+  return signup.connectManual({ userId, phoneNumberId: String(phoneNumberId).trim(), token: String(token).trim(), wabaId: wabaId ? String(wabaId).trim() : null }).then((r) => ({ ok: true, ...r }))
+}))
+// Fim da conexão pelo fluxo da Meta (mesmo número no celular e no CRM).
+router.post('/signup/finish', run((req, userId) => {
+  const { code, phoneNumberId, wabaId, coexist } = req.body || {}
+  const id = (v) => (/^\d{5,25}$/.test(String(v || '')) ? String(v) : null)
+  return signup.finishSignup({ userId, code: String(code || ''), phoneNumberId: id(phoneNumberId), wabaId: id(wabaId), coexist: coexist === true }).then((r) => ({ ok: true, ...r }))
+}))
+router.post('/disconnect', run((req, userId) => signup.disconnect(userId).then(() => ({ ok: true }))))
+router.get('/status', run(async (req, userId) => ({ ...waCloud.getStatus(userId), signup: signup.signupConfig() })))
 
-    const { error } = await supabase.from('integrations').upsert(
-      {
-        user_id: userId, type: 'whatsapp_cloud', status: 'connected',
-        config: {
-          phone_number_id: String(phoneNumberId).trim(),
-          token: encryptSecret(String(token).trim()), // cifrado em repouso; registerNumber recebe o texto puro
-          waba_id: wabaId ? String(wabaId).trim() : null,
-          display_number: info.displayNumber,
-          verified_name: info.verifiedName,
-        },
-        connected_at: new Date().toISOString(),
-      },
-      { onConflict: 'user_id,type' }
-    )
-    if (error) throw error
+// Janela de 24 h de um contato (o Chat avisa quando só cabe modelo aprovado).
+router.get('/window', run((req, userId) => windowFor(userId, String(req.query.phone || ''))))
 
-    waCloud.registerNumber({ userId, phoneNumberId: String(phoneNumberId).trim(), token: String(token).trim(), wabaId, displayNumber: info.displayNumber })
-    waCloud.emitIntegrationConnected(userId)
-    res.json({ ok: true, displayNumber: info.displayNumber, verifiedName: info.verifiedName })
-  } catch (err) {
-    const g = err.response?.data?.error
-    res.status(400).json({ ok: false, error: g ? `Meta: ${g.message}` : (err.message || 'Falha ao conectar o número.') })
-  }
-})
+// Modelos aprovados.
+router.get('/templates', run(async (req, userId) => ({ templates: await waCloud.listTemplates(userId, { fresh: req.query.fresh === '1' }) })))
+router.post('/templates', run((req, userId) => waCloud.createTemplate(userId, req.body || {})))
+router.delete('/templates/:name', run((req, userId) => waCloud.deleteTemplate(userId, req.params.name).then(() => ({ ok: true }))))
 
-// POST /disconnect — userId vem do JWT.
-router.post('/disconnect', async (req, res) => {
-  const userId = req.user?.sub || (process.env.NODE_ENV !== 'production' ? req.body?.userId : null)
-  if (!userId) return res.status(401).json({ error: 'Usuário não identificado no token.' })
-  waCloud.unregisterFor(userId)
-  if (isConfigured) {
-    await supabase.from('integrations')
-      .update({ status: 'disconnected', config: {} })
-      .eq('user_id', userId).eq('type', 'whatsapp_cloud')
-  }
-  res.json({ ok: true })
-})
-
-// GET /status — estado em memória (userId do JWT).
-router.get('/status', (req, res) => {
-  const userId = req.user?.sub || (process.env.NODE_ENV !== 'production' ? req.query.userId : null)
-  res.json(waCloud.getStatus(userId))
-})
-
-// POST /send — envio direto (diagnóstico). Body: { number, text }.
-router.post('/send', async (req, res) => {
-  const { number, text } = req.body || {}
-  const userId = req.user.sub
-  if (!number || !text) return res.status(400).json({ error: 'number e text são obrigatórios.' })
-  try {
-    res.json(await waCloud.sendTextTo(number, text, userId))
-  } catch (err) {
-    res.status(400).json({ error: err.message })
-  }
-})
+// Envia um modelo para um contato, pelo Chat: { number, name, language, values, contactName }.
+router.post('/send-template', run(async (req, userId) => {
+  const { number, name, language, values, contactName } = req.body || {}
+  if (digits(number).length < 10) throw invalid('Número inválido.')
+  const tpl = await waCloud.findTemplate(userId, String(name || ''), language)
+  if (tpl.category === 'MARKETING' && !(await require('../lgpd/consent').canMarket(userId, { phone: number }))) throw invalid('Este contato pediu para não receber mensagens (LGPD).')
+  const out = await usage.metered(userId, () => waCloud.sendTemplate(userId, number, tpl, templates.contactValues(tpl, { name: contactName, phone: digits(number) }, values || {})))
+  require('../handoff').onCrmSend(userId, number).catch(() => {})
+  await require('../flowEngine').saveSentMessage({ jid: digits(number), userId, contact: { name: contactName }, sender: req.user }, out.text, out.key?.id)
+  return { ok: true, text: out.text }
+}))
 
 module.exports = router
 module.exports.webhookRouter = webhookRouter

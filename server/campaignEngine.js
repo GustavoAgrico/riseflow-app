@@ -2,7 +2,9 @@
 // Roda no processo Express — verifica campanhas agendadas a cada minuto e retoma
 // campanhas que estavam enviando quando o servidor foi reiniciado.
 const { supabase, isConfigured } = require('./supabaseClient')
-const { baileys } = require('./baileysClient')
+const { sendText, sendMediaUrl } = require('./whatsapp/send')
+const waCloud = require('./whatsappCloudClient')
+const waTemplates = require('./whatsapp/cloudTemplates')
 const { sendMailForUser } = require('./emailClient')
 const consent = require('./lgpd/consent')
 
@@ -72,9 +74,27 @@ async function runCampaign(campaign) {
     console.log(`[campaign] ${campId} sem destinatários liberados (LGPD)`)
     return
   }
-  let i = 0
+  // Modelo aprovado (WhatsApp oficial): confere uma vez, antes do primeiro envio.
+  let tpl = null
+  if (campaign.message_type === 'template') {
+    const pick = campaign.audience_filter?.template || {}
+    try {
+      tpl = await waCloud.findTemplate(campaign.user_id, pick.name, pick.language)
+      if (!tpl.usable) throw new Error(`O modelo "${tpl.name}" não pode ser enviado (${tpl.unsupported || tpl.statusLabel}).`)
+    } catch (err) { return stopCampaign(campaign, queue[0].id, err.message) }
+  }
+  // Retomada depois de uma pausa: continua a contagem de onde parou.
+  const before = Math.max(0, (campaign.total || msgs.length) - msgs.length)
+  let i = 0, busy = false
 
+  // Um envio por vez: com a internet lenta, o seguinte espera o anterior terminar.
   const intervalId = setInterval(async () => {
+    if (busy || (campaign.audience_filter?.businessHours && !inBusinessHours())) return
+    busy = true
+    try { await step() } catch (e) { console.warn('[campaign]', e?.message ?? e) } finally { busy = false }
+  }, (campaign.interval_seconds ?? 3) * 1000)
+
+  async function step() {
     if (i >= queue.length) {
       clearInterval(intervalId)
       _running.delete(campId)
@@ -96,11 +116,11 @@ async function runCampaign(campaign) {
     // Pode ter respondido SAIR durante a campanha.
     if (!(await consent.canMarket(campaign.user_id, { phone: isEmail ? null : m.phone, email: isEmail ? m.email : null }))) {
       await supabase.from('campaign_messages').update({ status: 'skipped', error: 'Pediu para não receber (LGPD).' }).eq('id', m.id)
-      await supabase.from('campaigns').update({ sent: i }).eq('id', campId)
+      await supabase.from('campaigns').update({ sent: before + i }).eq('id', campId)
       return
     }
     const text = consent.withFooter(sub(campaign.message, m), lgpd, isEmail ? 'email' : 'whatsapp')
-    let ok = false, errMsg = null
+    let ok = false, errMsg = null, sentId = null, rendered = null, fatal = false
 
     try {
       if (isEmail) {
@@ -110,11 +130,27 @@ async function runCampaign(campaign) {
           text,
         })
       } else {
-        await baileys.post('/send/text', { userId: campaign.user_id, number: m.phone, text })
+        // Modelo aprovado: os campos saem do cadastro do contato; o rodapé já faz parte do modelo.
+        const out = tpl
+          ? await waCloud.sendTemplate(campaign.user_id, m.phone, tpl, waTemplates.contactValues(tpl, { name: m.contact_name, company: m.contact_company, phone: m.phone }, campaign.audience_filter?.template?.values))
+          : MEDIA[campaign.message_type] && campaign.media_url
+            ? await sendMediaUrl(campaign.user_id, m.phone, { kind: campaign.message_type, url: campaign.media_url, text })
+            : await sendText(campaign.user_id, m.phone, text)
+        if (tpl || out.provider === 'cloud') { sentId = out.key?.id || null; rendered = out.text || text }
       }
       ok = true
     } catch (e) {
       errMsg = e?.response?.data?.error || e?.message || 'Erro desconhecido'
+      fatal = Boolean(e?.fatal)
+    }
+
+    // Problema da conta (acesso vencido, cartão, modelo pausado): os próximos falhariam igual.
+    // Para aqui e deixa este contato na fila, para continuar depois de resolver.
+    if (fatal) {
+      clearInterval(intervalId)
+      _running.delete(campId)
+      await stopCampaign(campaign, m.id, errMsg)
+      return
     }
 
     await supabase.from('campaign_messages').update({
@@ -122,14 +158,34 @@ async function runCampaign(campaign) {
       error:   errMsg,
       sent_at: ok ? new Date().toISOString() : null,
     }).eq('id', m.id)
+    if (sentId) await linkReceipt(m.id, sentId, rendered)
 
-    await supabase.from('campaigns').update({ sent: i }).eq('id', campId)
+    await supabase.from('campaigns').update({ sent: before + i }).eq('id', campId)
 
     if (ok && !isEmail) await incrementUsage(campaign.user_id)
-  }, (campaign.interval_seconds ?? 3) * 1000)
+  }
 
   _running.set(campId, intervalId)
   console.log(`[campaign] iniciando ${campId} — ${queue.length} mensagens, canal: ${campaign.channel ?? 'whatsapp'}`)
+}
+
+const MEDIA = { image: true, document: true }
+// Das 8h às 18h de Brasília; fora disso a campanha espera e continua sozinha.
+const inBusinessHours = (at = Date.now()) => { const h = new Date(at - 3 * 3600_000).getUTCHours(); return h >= 8 && h < 18 }
+
+// Liga o recibo da Meta (entregue, lido) ao destinatário. Requer supabase/whatsapp_official.sql;
+// sem as colunas, a campanha sai do mesmo jeito e só não conta entregues e lidos.
+async function linkReceipt(id, externalId, rendered) {
+  const { error } = await supabase.from('campaign_messages').update({ external_id: externalId, rendered: String(rendered || '').slice(0, 4000) }).eq('id', id)
+  if (error) console.warn('[campaign] sem recibos (rode supabase/whatsapp_official.sql):', error.message)
+}
+
+// Para a campanha e diz o motivo na lista de destinatários e nas notificações.
+async function stopCampaign(campaign, messageId, reason) {
+  await supabase.from('campaign_messages').update({ error: reason }).eq('id', messageId)
+  await supabase.from('campaigns').update({ status: 'paused' }).eq('id', campaign.id)
+  console.warn(`[campaign] ${campaign.id} parada: ${reason}`)
+  await require('./whatsapp/cloudWebhook').notify(campaign.user_id, 'Campanha pausada', `"${campaign.name}": ${reason}`, '/campaigns').catch(() => {})
 }
 
 // Separa quem pode receber; os barrados ficam 'skipped' com o motivo (aparece no relatório).

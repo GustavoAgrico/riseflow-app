@@ -123,6 +123,10 @@ describe('Prospecção — Diagnóstico IA', () => {
     await loadList()
     fireEvent.click(screen.getByRole('button', { name: 'Diagnosticar Acme' }))
     expect(await screen.findByText(/rode a migração supabase\/lead_diagnoses.sql/)).toBeInTheDocument()
+    // A busca automática de redes sociais começa logo depois e não pode apagar o aviso.
+    await waitFor(() => expect(calls.some(c => c.url === '/prospecting/enrich')).toBe(true))
+    await new Promise(r => setTimeout(r, 100))
+    expect(screen.getByText(/rode a migração supabase\/lead_diagnoses.sql/)).toBeInTheDocument()
   })
 
   it('diagnósticos já feitos aparecem ao abrir a lista; perfil pede o que você vende', async () => {

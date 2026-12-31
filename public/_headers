@@ -7,6 +7,11 @@
   Permissions-Policy: camera=(), geolocation=(), payment=(), usb=(), microphone=(self)
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' data: blob: https://*.supabase.co wss://*.supabase.co __API__; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
 
+# Única página que carrega o script da Meta (conexão do WhatsApp com o número do celular).
+/whatsapp/conectar
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https://*.facebook.com https://connect.facebook.net data: blob: https://*.supabase.co wss://*.supabase.co __API__; worker-src 'self' blob:; object-src 'none'; frame-src https://*.facebook.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 

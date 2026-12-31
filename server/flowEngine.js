@@ -191,7 +191,15 @@ async function startExecution(flow, triggerNode, ctx) {
 /* Espelha a mensagem enviada em conversations/messages para aparecer no chat
    da UI (a Edge Function ignora eventos fromMe, então ninguém mais salva).
    userId = dono do funil (flow.user_id). Falha aqui não interrompe o funil. */
-async function saveSentMessage(ctx, text) {
+// Quem mandou: a pessoa logada (ctx.sender, modelo enviado pelo Chat) ou a automação.
+async function senderFields(user) {
+  const s = require('./team/senderName')
+  if (!user) return s.automationFields()
+  const name = (await s.hasColumn()) ? await s.nameFor(user) : null
+  return name ? { sender_name: name } : {}
+}
+
+async function saveSentMessage(ctx, text, externalId = null) {
   if (!ctx.userId || !text) return
   const phone = jidToNumber(ctx.jid)
   try {
@@ -210,11 +218,11 @@ async function saveSentMessage(ctx, text) {
       content: text,
       direction: 'outbound',
       type: 'text',
-      external_id: `flow-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      external_id: externalId || `flow-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       status: 'sent',
       read: true,
       created_at: nowIso(),
-      ...(await require('./team/senderName').automationFields()),
+      ...(await senderFields(ctx.sender)),
     })
   } catch (e) {
     console.warn('[flowEngine] não espelhou msg enviada:', e?.message ?? e)
@@ -231,11 +239,11 @@ async function sendText(ctx, text) {
     await require('./telegramClient').sendTextTo(number, text, ctx.userId || null)
   } else if (require('./metaClient').isMetaNumber(number)) {
     await require('./metaClient').sendTextTo(number, text, ctx.userId || null)
-  } else if (require('./whatsappCloudClient').isActiveFor(ctx.userId)) {
-    // WhatsApp Cloud (oficial): usuário com número Cloud conectado envia por ele.
-    await require('./whatsappCloudClient').sendTextTo(number, text, ctx.userId || null)
   } else {
-    await baileys.post('/send/text', { userId: ctx.userId, number, text })
+    // WhatsApp: pelo oficial (Cloud API) ou pelo QR, o que estiver conectado (whatsapp/send.js).
+    const r = await require('./whatsapp/send').sendText(ctx.userId, number, text)
+    // Com o id da Meta, o Chat recebe "entregue" e "lido" de verdade.
+    if (r.provider === 'cloud') return saveSentMessage(ctx, text, r.key?.id)
   }
   await saveSentMessage(ctx, text)
 }
@@ -249,6 +257,11 @@ async function sendMedia(ctx, data = {}) {
   try { assertPublicUrl(media) } catch (e) { console.warn('[flowEngine] arquivo bloqueado:', e.message); return }
   const number = jidToNumber(ctx.jid)
   const ft = String(data.fileType || '')
+  if (await require('./whatsapp/send').providerFor(ctx.userId, number) === 'cloud') {
+    const kind = /^image\/(jpe?g|png|webp)/.test(ft) ? 'image' : 'document'
+    const r = await require('./whatsappCloudClient').sendMediaLink(ctx.userId, number, { kind, url: media, caption: data.caption, filename: data.fileName })
+    return saveSentMessage(ctx, data.caption || `📎 ${data.fileName || 'Arquivo'}`, r.key?.id)
+  }
   if (ft.startsWith('image')) {
     await baileys.post('/send/image', { userId: ctx.userId, number, url: media, caption: data.caption || '' })
   } else {

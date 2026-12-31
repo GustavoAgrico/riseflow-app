@@ -5,13 +5,13 @@ const { Router } = require('express')
 const { baileys } = require('../baileysClient')
 const telegram = require('../telegramClient')
 const meta = require('../metaClient')
-const waCloud = require('../whatsappCloudClient')
+const { sendText } = require('../whatsapp/send')
 
 const usage = require('../usage')
 const { assertPublicUrl } = require('../security/publicUrl')
 
 const router = Router()
-const fail = (res, err) => res.status(err.status || 400).json({ error: err.message, ...(err.code === 'PLAN_LIMIT' ? { code: err.code } : {}) })
+const fail = (res, err) => res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) })
 
 // GET /api/messages → histórico de TODAS as mensagens (usado na sincronização/stats).
 // O Baileys (multi-file auth) NÃO persiste histórico: as mensagens recebidas/enviadas
@@ -58,21 +58,10 @@ router.post('/send', async (req, res, next) => {
       }
     }
 
-    // WhatsApp Cloud (oficial): usuário com número Cloud conectado envia por ele
-    // em vez do Baileys (mesmo número/contato, provider diferente).
-    if (waCloud.isActiveFor(req.user?.sub)) {
-      try {
-        return res.json(await usage.metered(req.user.sub, () => waCloud.sendTextTo(number, text, req.user.sub)))
-      } catch (err) {
-        return fail(res, err)
-      }
-    }
-
-    // Baileys server (multi-sessão): { userId, number, text } → { success, key }
-    const { data } = await usage.metered(req.user.sub, () => baileys.post('/send/text', { userId: req.user.sub, number, text }))
-    res.json(data)
+    // WhatsApp: oficial (Cloud API) ou QR, o que estiver conectado → { success, key, provider }
+    res.json(await usage.metered(req.user.sub, () => sendText(req.user.sub, number, text)))
   } catch (err) {
-    if (err.code === 'PLAN_LIMIT') return fail(res, err)
+    if (err.code) return err.isAxiosError ? next(err) : fail(res, err)
     next(err)
   }
 })
@@ -97,6 +86,18 @@ router.post('/send-audio', async (req, res, next) => {
   } catch (err) {
     if (err.code === 'PLAN_LIMIT') return fail(res, err)
     next(err)
+  }
+})
+
+// POST /api/messages/send-media → áudio, foto ou arquivo mandado pelo Chat.
+// Body: { number, kind: 'audio'|'image'|'document', data: base64, mime, filename, caption, name }
+router.post('/send-media', async (req, res) => {
+  try {
+    const saved = await require('../whatsapp/chatMedia').send(req.user, req.body || {})
+    res.json(saved)
+  } catch (err) {
+    const detail = err.response?.data?.error
+    fail(res, detail ? new Error(detail) : err)
   }
 })
 

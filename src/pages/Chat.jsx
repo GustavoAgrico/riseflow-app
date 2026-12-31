@@ -3,8 +3,11 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { Paperclip, Send, Mic, Trash2, Play, Pause, Image as ImageIcon, FileText, Download, RefreshCw, Check, CheckCheck, Clock, ArrowLeft, PanelRight, ArrowRightLeft, Plus, Sparkles, Bot, Loader2, Pencil, MessageSquareText, Save, User, Phone, Mail, Tag, Bell, X, AlertCircle, Lock } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { usageService } from '@services/usageService'
-import { fetchConversations, fetchMessages, sendChatMessage, markConversationRead, deleteConversation, loadConversationMessages, createConversation } from '@services/chatService'
+import { fetchConversations, fetchMessages, sendChatMessage, sendChatMedia, markConversationRead, deleteConversation, loadConversationMessages, createConversation } from '@services/chatService'
 import { getDirectAccess } from '@services/metaService'
+import { getWhatsAppCloudStatus, getWindow } from '@services/whatsappCloudService'
+import { SendTemplateModal } from '@components/WhatsApp/SendTemplateModal'
+import { recorderType, toVoice } from '@lib/webmToOgg'
 import { listTemplates, incrementTemplateUse } from '@services/templatesService'
 import { logger } from '@services/activityLogger'
 import { PaywallModal } from '@components/PaywallModal'
@@ -128,6 +131,10 @@ export const Chat = () => {
   // contato pré-selecionado vindo do CRM (state) ou do link do aviso "cliente precisa de você" (?phone=)
   const pendingContactRef = useRef(location.state?.contact ?? (new URLSearchParams(location.search).get('phone') ? { phone: new URLSearchParams(location.search).get('phone') } : null))
   const [humanBusy, setHumanBusy] = useState(false)
+  // WhatsApp oficial: fora das 24 h da última mensagem do cliente, só sai modelo aprovado.
+  const [official, setOfficial] = useState(false)
+  const [win, setWin] = useState(null) // { phone, official, open, until }
+  const [showOfficial, setShowOfficial] = useState(false)
   const fmtSecs = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
   const sel = conversations.find(c => c.id === selectedId)
@@ -527,7 +534,8 @@ export const Chat = () => {
      Atualizamos APENAS a conversa afetada — sem varrer todas a cada 10s. */
   useEffect(() => {
     const onNewMessage = ({ jid, message }) => {
-      if (!jid || message?.fromMe) return // ignora as próprias mensagens (já exibidas no envio)
+      // Ignora as próprias (já exibidas no envio), menos as mandadas pelo celular no WhatsApp oficial (echo).
+      if (!jid || (message?.fromMe && !message.echo)) return
       const phone = onlyDigits(String(jid).split('@')[0])
       const conv = convsRef.current.find(c => onlyDigits(c.phone) === phone)
       // Contato ainda não está na lista → recarrega para ele aparecer.
@@ -547,7 +555,7 @@ export const Chat = () => {
               const cur = p[cid] || []
               const id = message?.id || ('w' + t)
               if (cur.some(x => x.id === id)) return p
-              return { ...p, [cid]: [...cur, { id, dir: 'in', type: 'text', text, t, s: 'delivered' }] }
+              return { ...p, [cid]: [...cur, { id, dir: message?.fromMe ? 'out' : 'in', type: 'text', text, t, s: 'delivered' }] }
             })
           })
         setConversations(cs => cs.map(c => c.id === cid ? { ...c, preview: text || c.preview, lt: t } : c))
@@ -555,10 +563,10 @@ export const Chat = () => {
         // Conversa fechada: sobe na lista, incrementa badge e faz piscar.
         setConversations(cs => {
           const i = cs.findIndex(c => c.id === cid); if (i < 0) return cs
-          const up = { ...cs[i], preview: text || cs[i].preview, lt: t, unread: (cs[i].unread || 0) + 1 }
+          const up = { ...cs[i], preview: text || cs[i].preview, lt: t, unread: (cs[i].unread || 0) + (message?.fromMe ? 0 : 1) }
           return [up, ...cs.filter(c => c.id !== cid)]
         })
-        flash(cid)
+        if (!message?.fromMe) flash(cid)
       }
     }
     const onNewChat = () => loadConvs(userRef.current)
@@ -596,7 +604,26 @@ export const Chat = () => {
     }
   }, [])
 
-  const upd = (id, s) => setMessages(p => ({ ...p, [selectedId]: (p[selectedId] || []).map(m => m.id === id ? { ...m, s } : m) }))
+  useEffect(() => {
+    if (isDemoMode || !userId) return
+    getWhatsAppCloudStatus().then(s => setOfficial(Boolean(s?.connected))).catch(() => {})
+  }, [userId, isDemoMode])
+  const selPhone = sel?.phone, lastIn = [...msgs].reverse().find(m => m.dir === 'in')?.id
+  useEffect(() => {
+    setWin(null)
+    if (!official || !selPhone || channelOf(selPhone) !== 'whatsapp') return undefined
+    let on = true
+    getWindow(selPhone).then(w => { if (on) setWin({ ...w, phone: selPhone }) }).catch(() => {})
+    return () => { on = false }
+  }, [official, selPhone, lastIn])
+  const closedWindow = Boolean(win?.official && !win.open && win.phone === selPhone)
+
+  // Avisos do WhatsApp oficial: mensagem que não foi entregue, com o motivo.
+  useEffect(() => {
+    const onFailed = ({ id, reason } = {}) => setMessages(p => Object.fromEntries(Object.entries(p).map(([cid, list]) => [cid, list.map(m => (m.id === id ? { ...m, s: 'failed', why: reason } : m))])))
+    socket.on('message_failed', onFailed)
+    return () => socket.off('message_failed', onFailed)
+  }, [])
 
   /* PASSO 4: enviar mensagem real (salva no Supabase + Evolution via chatService) */
   const send = async () => {
@@ -633,9 +660,11 @@ export const Chat = () => {
       logger.log(uid, 'message_sent', { category: 'messages', description: 'Mensagem enviada para ' + (conversations.find(c => c.id === selectedId)?.name || 'contato') })
     } catch (e) {
       console.warn('[Chat] envio falhou:', e?.message ?? e)
-      window.alert('Não foi possível enviar pelo WhatsApp:\n' + (e?.message ?? e))
       const saved = e?.savedMsg
-      setMessages(p => ({ ...p, [selectedId]: (p[selectedId] || []).map(x => x.id === tmp ? { ...x, id: saved?.id ?? x.id, s: 'sent' } : x) }))
+      setMessages(p => ({ ...p, [selectedId]: (p[selectedId] || []).map(x => x.id === tmp ? { ...x, id: saved?.id ?? x.id, s: 'failed', why: e?.message } : x) }))
+      if (e?.code === 'WINDOW_CLOSED') setWin({ phone: selPhone, official: true, open: false, until: null })
+      else window.alert('Não foi possível enviar:\n' + (e?.message ?? e))
+      return
     }
     if (uid) {
       try { const sent = await usageService.increment(uid); setUsage(u => ({ ...u, messages_sent: sent })) }
@@ -742,24 +771,36 @@ export const Chat = () => {
     setTimeout(() => setTransferMsg(''), 2800)
   }
 
-  /* Gravação de áudio real via MediaRecorder */
-  const pushAudio = (url) => {
-    const id = 'a' + Date.now()
-    setMessages(p => ({ ...p, [selectedId]: [...(p[selectedId] || []), { id, dir: 'out', type: 'audio', src: url, dur: '0:00', t: Date.now(), s: 'sending' }] }))
-    setTimeout(() => upd(id, 'delivered'), 1000)
-    setTimeout(() => upd(id, 'read'), 3000)
+  /* Áudio, foto e arquivo: aparece na hora como "enviando" e só vira enviado quando sai de verdade. */
+  const sendMedia = async (kind, blob, { filename, caption, view } = {}) => {
+    const cid = selectedId, phone = sel?.phone
+    if (!cid || !phone) return
+    const id = 'f' + Date.now()
+    const patch = (v) => setMessages(p => ({ ...p, [cid]: (p[cid] || []).map(m => m.id === id ? { ...m, ...v } : m) }))
+    setMessages(p => ({ ...p, [cid]: [...(p[cid] || []), { id, dir: 'out', type: kind, src: URL.createObjectURL(blob), t: Date.now(), s: 'sending', ...view }] }))
+    const problem = isDemoMode ? 'No modo demo nada é enviado.' : blob.size > 10 * 1024 * 1024 ? 'O arquivo passou de 10 MB.' : null
+    try {
+      if (problem) throw new Error(problem)
+      const saved = await sendChatMedia(phone, { kind, blob: kind === 'audio' ? await toVoice(blob) : blob, filename, caption })
+      setMessages(p => ({ ...p, [cid]: (p[cid] || []).filter(m => m.id !== saved?.id).map(m => m.id === id ? { ...m, id: saved?.id || id, s: 'sent' } : m) }))
+      setConversations(cs => cs.map(c => c.id === cid ? { ...c, preview: saved?.content || c.preview, lt: Date.now() } : c))
+    } catch (e) {
+      patch({ s: 'failed', why: e.message })
+      if (e.code === 'PLAN_LIMIT') setShowPaywall(true)
+      if (e.code === 'WINDOW_CLOSED') setWin({ phone, official: true, open: false, until: null })
+    }
   }
   const startRec = async () => {
     if (recording) return
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } }) // voz do WhatsApp é mono
       streamRef.current = stream
-      const mr = new MediaRecorder(stream); chunksRef.current = []; sendOnStop.current = true
+      const mimeType = recorderType(), mr = new MediaRecorder(stream, mimeType ? { mimeType } : {}); chunksRef.current = []; sendOnStop.current = true
       mr.ondataavailable = e => { if (e.data?.size) chunksRef.current.push(e.data) }
       mr.onstop = () => {
         streamRef.current?.getTracks().forEach(t => t.stop())
-        const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
-        if (sendOnStop.current && blob.size) pushAudio(URL.createObjectURL(blob))
+        const blob = new Blob(chunksRef.current, { type: mr.mimeType || mimeType })
+        if (sendOnStop.current && blob.size) sendMedia('audio', blob, { view: { dur: '0:00' } })
       }
       mr.start(); recRef.current = mr; setRecording(true); setRecSecs(0)
       recTimer.current = setInterval(() => setRecSecs(s => s + 1), 1000)
@@ -775,14 +816,9 @@ export const Chat = () => {
   const pickFile = (kind) => { attachKind.current = kind; fileRef.current.accept = kind === 'image' ? 'image/*' : '*/*'; fileRef.current.value = ''; fileRef.current.click(); setShowAttach(false) }
   const onFile = (e) => {
     const file = e.target.files?.[0]; if (!file) return
-    const id = 'f' + Date.now(), base = { id, dir: 'out', t: Date.now(), s: 'sending' }
-    const isImg = attachKind.current === 'image' && file.type.startsWith('image/')
-    const msg = isImg
-      ? { ...base, type: 'image', src: URL.createObjectURL(file), cap: file.name }
-      : { ...base, type: 'document', src: URL.createObjectURL(file), fn: file.name, fs: file.size < 1048576 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / 1048576).toFixed(1)} MB` }
-    setMessages(p => ({ ...p, [selectedId]: [...(p[selectedId] || []), msg] }))
-    setTimeout(() => upd(id, 'delivered'), 1000)
-    setTimeout(() => upd(id, 'read'), 3000)
+    // Foto em formato que o WhatsApp não mostra (HEIC, GIF…) vai como arquivo.
+    if (attachKind.current === 'image' && /^image\/(jpeg|png|webp)$/.test(file.type)) return sendMedia('image', file)
+    sendMedia('document', file, { filename: file.name, view: { fn: file.name, fs: file.size < 1048576 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / 1048576).toFixed(1)} MB` } })
   }
 
   const [filterStatus, setFilterStatus] = useState('all')
@@ -1033,6 +1069,7 @@ export const Chat = () => {
                     <span style={{ fontSize: 11, opacity: .6 }}>{hm(m.t)}</span>
                     {out && <Tick s={m.s} />}
                   </div>
+                  {out && m.s === 'failed' && <p role="alert" style={{ margin: '4px 0 0', fontSize: 11.5, color: '#FECACA' }}>Não enviada{m.why ? `: ${m.why}` : ''}</p>}
                 </div>
               </div>
             )
@@ -1049,6 +1086,18 @@ export const Chat = () => {
             </button>
           </div>
         )}
+
+        {closedWindow && !noteMode && (
+          <div role="status" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '8px 16px', borderTop: `1px solid ${C.border}`, background: 'rgba(234,179,8,.08)', fontSize: 12, color: C.text }}>
+            <Clock size={14} color="#EAB308" style={{ flexShrink: 0 }} />
+            <span style={{ flex: '1 1 200px' }}><b>Passaram 24 horas da última mensagem do cliente.</b> A Meta só aceita um modelo aprovado até ele responder.</span>
+            <button onClick={() => setShowOfficial(true)} style={{ padding: '6px 12px', borderRadius: 7, border: 'none', background: C.purple, color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}>Enviar modelo</button>
+          </div>
+        )}
+        {showOfficial && <SendTemplateModal contact={{ name: sel.name, phone: sel.phone }} onClose={() => setShowOfficial(false)} onSent={() => {
+          setShowOfficial(false)
+          loadConversationMessages(userRef.current, sel.id, sel.phone).then(rows => setMessages(p => ({ ...p, [sel.id]: rows.map(mapMsg) }))).catch(() => {})
+        }} />}
 
         <div style={{ padding: '10px 16px', borderTop: `1px solid ${C.border}`, background: C.panel, display: 'flex', alignItems: 'center', gap: 10 }}>
           <input ref={fileRef} type="file" onChange={onFile} style={{ display: 'none' }} />
@@ -1083,6 +1132,7 @@ export const Chat = () => {
                   <>
                     <div onClick={() => setShowTemplates(false)} style={{ position: 'fixed', inset: 0, zIndex: 20 }} />
                     <div style={{ position: 'absolute', bottom: '100%', left: 0, marginBottom: 8, width: 280, maxHeight: 320, overflowY: 'auto', background: '#233138', border: `1px solid ${C.border}`, borderRadius: 12, padding: '6px 0', zIndex: 21, boxShadow: '0 8px 24px rgba(0,0,0,.45)' }}>
+                      {official && channelOf(sel.phone) === 'whatsapp' && <button onClick={() => { setShowTemplates(false); setShowOfficial(true) }} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '10px 16px', background: 'none', border: 'none', borderBottom: `1px solid ${C.border}`, color: '#A78BFA', cursor: 'pointer', fontSize: 13, fontWeight: 700, fontFamily: F }}>Modelo aprovado pela Meta…</button>}
                       {templates.length === 0 ? (
                         <div style={{ padding: '12px 16px', fontSize: 12, color: C.muted }}>Nenhum template. Crie em Templates.</div>
                       ) : templates.map(t => (
